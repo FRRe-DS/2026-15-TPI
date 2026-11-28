@@ -1,67 +1,61 @@
-# Contrato: operaciones de M3 nuevas o ajustadas
+# Contrato: operaciones de M3 que se implementan
 
-Resumen de lo que M3 expone. La fuente de verdad es `docs/contract/openapi.yaml`: las operaciones 1 a 3 ya están en la versión 2.0.0; las demás entran en la **2.1.0** (PR 1).
+Resumen de lo que M3 expone. La fuente de verdad es `docs/contract/openapi.yaml` **3.0.0** (PR #126): todo lo de esta tabla ya está en el contrato y falta en el código.
 
-| # | Operación | Roles | Estado en el contrato | PR |
-|---|---|---|---|---|
-| 1 | `POST /conductores/{id_conductor}/solicitudes` (`crearSolicitudConductor`) | `servicio` | 2.0.0 | 2 |
-| 2 | `GET /conductores/{id_conductor}/solicitudes` con campos nuevos | `conductor`, `operador` | 2.0.0 (campos ya definidos) | 2 |
-| 3 | `POST /solicitudes/{id_solicitud}` (`responderSolicitud`) | — | **se retira** en 2.1.0: aceptar o rechazar es de M5 | 1 |
-| 4 | `POST /conductores/{id_conductor}/calificaciones` (`calificarConductor`) | `servicio` | 2.0.0 | 3 |
-| 5 | `POST /conductores/{id_conductor}/viaje/llegada` | `conductor`, `operador` | **propuesta** 2.1.0 | 4 |
-| 6 | `POST /conductores/{id_conductor}/viaje/finalizacion` | `conductor`, `operador` | **propuesta** 2.1.0 | 4 |
-| 7 | `POST /conductores/{id_conductor}/viaje/cancelacion` | `conductor`, `operador` | **propuesta** 2.1.0 | 4 |
-| 8 | `POST /conductores/{id_conductor}/viaje/calificacion-cliente` | `conductor`, `operador` | **propuesta** 2.1.0 | 4 |
+| # | Operación | Roles | PR |
+|---|---|---|---|
+| 1 | `POST /solicitudes` (`recibirOfertas`) | `servicio` (M5) | 2 |
+| 2 | `GET /conductores/{id_conductor}/solicitudes` con `Solicitud` | `conductor` (propio), `operador` | 2 |
+| 3 | `POST /conductores/{id_conductor}/calificaciones` (`calificarConductor`) | `servicio` (M2) | 3 |
+| 4 | `POST /conductores/{id_conductor}/calificaciones-cliente` (`calificarCliente`) | `conductor` (propio), `operador` | 4 |
+| 5 | `PATCH /conductores/{id_conductor}/estado` con `OCUPADO` | `conductor` (propio), `operador` | 1 |
+| 6 | `POST /solicitudes/{id_solicitud}` (`responderSolicitud`) | — | 1: se retira del código |
 
-Las rutas 5 a 8 son una propuesta de Backend: se confirman con Frontend (que las usa) y con M6 antes de escribirlas en el contrato.
+## 1. Recibir ofertas (M5 → M3)
 
-## 1. Crear oferta (M5 → M3)
-
-Cuerpo, respuestas y ejemplos: ver el contrato 2.0.0. Resumen de errores:
+Cuerpo: `{ solicitud_id, tipo_vehiculo, origen_latitud, origen_longitud, destino_latitud, destino_longitud, vence_en, ofertas: [{ oferta_id, conductor_id }] }` (hasta 50). Respuesta `200`: `{ solicitud_id, ofertas_recibidas }`.
 
 | Caso | HTTP | Código |
 |---|---|---|
-| id de path no UUID o cuerpo mal formado | 400 | `SOLICITUD_INVALIDA` |
+| cuerpo mal formado | 400 | `SOLICITUD_INVALIDA` |
 | sin token o inválido | 401 | `NO_AUTENTICADO` |
 | rol distinto de `servicio` | 403 | `SIN_PERMISOS` |
-| conductor inexistente | 404 | `NO_ENCONTRADO` |
-| mismo `id_solicitud_m5` o (conductor, `id_viaje`) con datos distintos | 409 | `SOLICITUD_DUPLICADA` |
-| conductor no habilitado o no `DISPONIBLE` | 422 | `CONDUCTOR_NO_HABILITADO` |
-| datos inválidos (rango, tipo, `vence_en` pasado) | 422 | `DATOS_INVALIDOS` |
-| reenvío idéntico | 201 | la oferta existente |
+| algún conductor no existe | 404 | `NO_ENCONTRADO` |
+| `oferta_id` existente con otros datos | 409 | `SOLICITUD_DUPLICADA` |
+| duplicados en el lote, más de 50, rangos, tipo o `vence_en` (si no es reenvío) | 422 | `DATOS_INVALIDOS` |
+| reenvío idéntico (aunque `vence_en` haya pasado) | 200 | sin crear ofertas |
 
-## 3. Retiro de `responderSolicitud`
+Lote completo o ninguno. M3 no exige que el conductor esté `DISPONIBLE` ni habilitado.
 
-La PR 1 elimina del contrato la operación `POST /solicitudes/{id_solicitud}`, sus respuestas `410`, `409 SOLICITUD_YA_RESPONDIDA`, `502 M5_NO_DISPONIBLE` y los textos que solo ella usaba. La descripción del contrato aclara que el conductor acepta o rechaza en M5. La ruta deja de existir en la API (`404`).
+## 2. Listar solicitudes
 
-## 4. Calificar al conductor (M6 → M3)
+`Solicitud`: `oferta_id`, `solicitud_id`, `id_conductor`, `tipo_vehiculo`, `origen_latitud`, `origen_longitud`, `destino_latitud`, `destino_longitud`, `estado` (`PENDIENTE` o `VENCIDA`) y `vence_en`. Filtro `estado`. Un conductor ajeno recibe `403 ACCESO_PROHIBIDO`.
 
-Cuerpo `{ id_viaje, puntaje }`; respuesta `201` con `{ id, id_viaje, id_conductor, puntaje, fecha }`. Errores: `404 NO_ENCONTRADO` (sin oferta `ACEPTADO` de ese conductor y viaje), `409 CALIFICACION_DUPLICADA`, `422 DATOS_INVALIDOS` (puntaje fuera de 1..5 o no entero, `id_viaje` ausente), `403` para `conductor` y `operador`.
+## 3. Calificar al conductor (M2 → M3)
 
-## 5 a 8. Acciones del viaje (propuesta)
+Cuerpo `{ id_viaje, puntaje }`; respuesta `201` con `{ id, id_viaje, id_conductor, puntaje, fecha }`. Errores: `404` (conductor), `409 CALIFICACION_DUPLICADA` (otro puntaje para el mismo viaje), `422 DATOS_INVALIDOS`, `403` para `conductor` y `operador`. Reenvío idéntico: `201` con la existente. No se valida contra una oferta.
 
-Sin cuerpo, salvo `calificacion-cliente`, que lleva `{ puntaje }` (entero de 1 a 5). El viaje es la oferta `ACEPTADO` más reciente del conductor mientras esté `OCUPADO` (decisión 7 de [research.md](../research.md)).
+## 4. Calificar al cliente
 
-| Operación | Respuesta con `200` de M6 | Efecto en M3 |
-|---|---|---|
-| `llegada` | 200 con el estado del conductor | ninguno |
-| `finalizacion` | 200 con el estado del conductor | `OCUPADO` → `DISPONIBLE` |
-| `cancelacion` | 200 con el estado del conductor | `OCUPADO` → `DISPONIBLE` |
-| `calificacion-cliente` | 200 con el estado del conductor | ninguno; no se guarda el puntaje |
+Cuerpo `{ id_viaje, id_cliente, puntaje_cli (1..5), comentario_cli (opcional, hasta 500) }`; respuesta `201` con la calificación. Errores: `404`, `403` (conductor ajeno o `servicio`), `409 CALIFICACION_DUPLICADA` (mismo viaje con otro puntaje o comentario), `422`. M3 solo guarda.
 
-| Caso | HTTP | Código |
-|---|---|---|
-| sin viaje aceptado (conductor no `OCUPADO` o sin oferta `ACEPTADO`) | 409 | `TRANSICION_INVALIDA` |
-| conductor distinto del dueño | 403 | `ACCESO_PROHIBIDO` |
-| `servicio` | 403 | `SIN_PERMISOS` |
-| M6 no responde o falla | 502 | `M6_NO_DISPONIBLE` |
-| puntaje inválido | 422 | `DATOS_INVALIDOS` |
+## 5. `PATCH` de estado con `OCUPADO`
+
+| Estado actual | Resultado |
+|---|---|
+| `DISPONIBLE` | 200, queda `OCUPADO` |
+| `OCUPADO` | 200 sin cambios |
+| `DESCONECTADO` o `CONECTADO` | 409 `TRANSICION_INVALIDA` |
+
+## 6. Retiro de `responderSolicitud`
+
+La ruta deja de existir en la API (`404`). Se eliminan caso de uso, router, esquemas, errores propios y pruebas. La paridad de rutas deja de tener `RETIRADAS_DEL_CONTRATO` y el `xfail` de `OCUPADO` pasa.
 
 ## Matriz de roles (filas que cambian)
 
 | Operación | conductor | operador | servicio |
 |---|---|---|---|
-| Crear oferta | 403 | 403 | permitido |
+| Recibir ofertas | 403 | 403 | permitido |
 | Calificar al conductor | 403 | 403 | permitido |
-| Acciones del viaje | propias | permitido | 403 |
+| Calificar al cliente | propio | permitido | 403 |
 | Lecturas de M4 (listado, conductor, estado, ubicación) | sin cambios | sin cambios | permitido |

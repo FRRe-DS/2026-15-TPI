@@ -1,65 +1,75 @@
-# Modelo de datos (Fase 1): Integraciones de M3 con M4, M5 y M6
+# Modelo de datos (Fase 1): Integraciones de M3 con M2, M4, M5 y M6
 
-Este documento es la **interfaz con el grupo de Datos y seguridad** ([#123](https://github.com/FRRe-DS/2026-15-TPI/issues/123)): qué necesita el backend de la base. La migración (reversible, siguiente a `0003_ids_uuid`), el modelo ORM de `modelos.py` y el seed son de ese grupo. Los ids son UUID v4 generados por la base con `gen_random_uuid()`.
+Este documento es la **interfaz con el grupo de Datos y seguridad** ([#125](https://github.com/FRRe-DS/2026-15-TPI/issues/125) y [#123](https://github.com/FRRe-DS/2026-15-TPI/issues/123)): qué necesita el backend de la base. La migración (reversible, siguiente a `0003_ids_uuid`), el modelo ORM de `modelos.py` y el seed son de ese grupo. Los ids son UUID v4 generados por la base con `gen_random_uuid()`.
 
-## Solicitud (oferta de viaje) — cambia
+## Solicitud (oferta de M5) — cambia
 
-Tabla `solicitud`. Hoy tiene `id_solicitud`, `id_conductor`, `id_viaje` (nulo permitido), `estado`, `vence_en`, `respuesta` y `hora_rta`.
+Tabla `solicitud`. Una fila por oferta; el lote de M5 se descompone en una oferta por conductor.
 
 | Campo | Tipo | Regla |
 |---|---|---|
-| `id_solicitud` | uuid, PK | sin cambios |
-| `id_conductor` | uuid, FK a `conductor` | sin cambios |
-| `id_viaje` | uuid, **NOT NULL** | cambia: hoy es opcional |
-| `id_solicitud_m5` | uuid, NOT NULL | nuevo: id de la oferta en M5 |
-| `tipo_servicio` | texto, NOT NULL | nuevo: mismos valores que `TipoServicio` del vehículo (CHECK) |
-| `origen_latitud`, `origen_longitud` | doble precisión, NOT NULL | nuevos; CHECK −90..90 y −180..180 |
-| `origen_direccion` | texto, hasta 300, nulo permitido | nuevo |
-| `destino_latitud`, `destino_longitud` | doble precisión, NOT NULL | nuevos; mismos CHECK |
-| `destino_direccion` | texto, hasta 300, nulo permitido | nuevo |
-| `estado`, `vence_en`, `respuesta`, `hora_rta` | sin cambios | se mantienen los CHECK existentes |
+| `oferta_id` | uuid, **único** | id de la oferta en M5; clave de idempotencia. Puede ser la PK |
+| `solicitud_id` | uuid, NOT NULL | solicitud de M5 |
+| `id_conductor` | uuid, FK a `conductor` | NOT NULL |
+| `tipo_vehiculo` | texto, NOT NULL | CHECK `AUTO` o `MOTO` |
+| `origen_latitud`, `origen_longitud` | doble precisión, NOT NULL | CHECK −90..90 y −180..180 |
+| `destino_latitud`, `destino_longitud` | doble precisión, NOT NULL | mismos CHECK |
+| `estado` | texto, NOT NULL | `PENDIENTE`; `VENCIDA` se calcula y no se guarda |
+| `vence_en` | timestamptz, NOT NULL | |
 
-**Restricciones únicas**
-- `id_solicitud_m5` único en toda la tabla.
-- (`id_conductor`, `id_viaje`) único.
+- **Se quitan** `id_viaje`, `respuesta` y `hora_rta`, y la unicidad por (`id_conductor`, `id_viaje`): aceptar o rechazar es de M5 y M3 no conoce el viaje.
+- **Índice** por `id_conductor` para el listado.
+- **Datos existentes**: no hay que preservarlos. Las filas con `ACEPTADO` o `RECHAZADO` se descartan o se llevan a `PENDIENTE`; lo decide Datos y seguridad.
 
-**Índice** nuevo (`id_conductor`, `estado`, `hora_rta`) o equivalente, para buscar la oferta `ACEPTADO` más reciente de un conductor (decisión 7 de [research.md](./research.md)).
+## Calificación del conductor — nueva o ajustada
 
-**Reglas de dominio** (no son de la base): `vence_en` posterior a la hora del servidor al crearla; origen y destino válidos. Transiciones: `PENDIENTE` → `ACEPTADO` o `RECHAZADO`; `VENCIDA` se calcula, no se guarda.
-
-**Datos existentes**: no hay que preservarlos (solo datos de prueba). La migración puede vaciar `solicitud` o rellenar los campos nuevos con valores fijos de seed; lo decide Datos y seguridad.
-
-## Calificación — nueva
-
-Tabla `calificacion`: una fila por viaje calificado.
+Tabla `calificacion`: una fila por viaje calificado por M2.
 
 | Campo | Tipo | Regla |
 |---|---|---|
 | `id_calificacion` | uuid, PK | `gen_random_uuid()` |
 | `id_conductor` | uuid, FK a `conductor` | NOT NULL |
-| `id_viaje` | uuid, NOT NULL | **único**: un viaje se califica una sola vez |
-| `puntaje` | entero, NOT NULL | CHECK 1..5 |
-| `fecha` | timestamptz, NOT NULL | la fija el servidor al registrar |
+| `id_viaje` | uuid, NOT NULL | **único**; es el viaje de M6, sin FK |
+| `puntaje` | smallint, NOT NULL | CHECK 1..5 |
+| `fecha` | timestamptz, NOT NULL | la fija el servidor |
 
-Sin columna de comentario (fuera de alcance). El `id_viaje` es de M6: **no** lleva FK a otra tabla; el vínculo con la oferta se valida en el caso de uso.
+Sin comentario. No se valida contra ninguna oferta.
+
+## Calificación del cliente — nueva
+
+Tabla `calificacion_cliente`.
+
+| Campo | Tipo | Regla |
+|---|---|---|
+| `id_calificacion_cliente` | uuid, PK | `gen_random_uuid()` |
+| `id_conductor` | uuid, FK a `conductor` | NOT NULL |
+| `id_viaje` | uuid, NOT NULL | viaje de M6, sin FK |
+| `id_cliente` | uuid, NOT NULL | cliente de M2, sin FK |
+| `puntaje_cli` | smallint, NOT NULL | CHECK 1..5 |
+| `comentario_cli` | texto, nulo permitido | hasta 500 caracteres |
+| `fecha` | timestamptz, NOT NULL | la fija el servidor |
+
+**Única** por (`id_conductor`, `id_viaje`).
 
 ## Conductor — sin cambios de esquema
 
-`suma_puntajes` y `cantidad_calificaciones` ya existen y se actualizan con cada calificación. `estado` ya admite `OCUPADO` y `DISPONIBLE`.
+`suma_puntajes` y `cantidad_calificaciones` ya existen. `estado` ya admite `OCUPADO`.
 
 ## Entidades del dominio (Backend)
 
-- **`Solicitud`** (`dominio/solicitud.py`): suma `id_solicitud_m5`, `tipo_servicio`, `origen`, `destino` (`PuntoViaje`: latitud, longitud, dirección opcional) y hace `id_viaje` obligatorio. Método de fábrica `crear(...)` que valida rango y vigencia. Comparación `mismos_datos(otra)` para el reenvío idéntico.
-- **`Calificacion`** (`dominio/calificacion.py`): `id`, `id_conductor`, `id_viaje`, `puntaje` (1..5), `fecha`. `crear(...)` valida el puntaje entero.
+- **`Solicitud`** (`dominio/solicitud.py`): `oferta_id`, `solicitud_id`, `id_conductor`, `tipo_vehiculo`, origen y destino (latitud y longitud), `vence_en`, `estado`. Fábrica `crear(...)` que valida rangos y vigencia; `estado_efectivo(ahora)` calcula `VENCIDA`; `mismos_datos(otra)` para el reenvío idéntico. Se elimina `responder`.
+- **`Calificacion`** (`dominio/calificacion.py`): `id`, `id_conductor`, `id_viaje`, `puntaje`, `fecha`; valida el puntaje entero.
+- **`CalificacionCliente`**: `id`, `id_conductor`, `id_viaje`, `id_cliente`, `puntaje_cli`, `comentario_cli`, `fecha`; valida puntaje y largo del comentario.
 - **`Conductor.registrar_calificacion(puntaje)`**: valida el rango, suma el puntaje y la cantidad.
-- **`disponibilidad.liberar_conductor(conductor, ahora)`**: `OCUPADO` → `DISPONIBLE`; si no estaba `OCUPADO`, `ConductorNoHabilitado`/error de transición.
+- **`disponibilidad`**: suma la transición `DISPONIBLE → OCUPADO` (y `OCUPADO → OCUPADO` sin cambios).
 
 ## Puertos de repositorio que cambian
 
-- `RepositorioSolicitudes`: `guardar` (con los campos nuevos), `obtener_por_id_solicitud_m5(id)`, `obtener_por_conductor_y_viaje(id_conductor, id_viaje)`, `obtener_aceptada_mas_reciente(id_conductor)`. `listar_por_conductor` no cambia.
+- `RepositorioSolicitudes`: `guardar_lote(ofertas)` (atómico), `listar_por_oferta_ids(ids)`, `listar_por_conductor(id)`. Se elimina `obtener` por id propio si ya nadie lo usa.
 - `RepositorioCalificaciones` (nuevo): `guardar`, `obtener_por_viaje(id_viaje)`.
-- `UnidadDeTrabajo`: suma `calificaciones`.
+- `RepositorioCalificacionesCliente` (nuevo): `guardar`, `obtener_por_conductor_y_viaje(id_conductor, id_viaje)`.
+- `UnidadDeTrabajo`: suma `calificaciones` y `calificaciones_cliente`.
 
 ## Seed
 
-Ofertas de ejemplo con los campos nuevos (una `PENDIENTE` vigente, una `ACEPTADO`, una vencida) y, si hace falta para las pruebas de punta a punta, una calificación. Los ids siguen siendo fijos en el seed.
+Ofertas de ejemplo con los campos nuevos (una `PENDIENTE` vigente y una vencida) y, si hace falta para las pruebas de punta a punta, una calificación de cada tipo. Los ids siguen siendo fijos en el seed.

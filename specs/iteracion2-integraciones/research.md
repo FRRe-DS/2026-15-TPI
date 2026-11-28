@@ -1,73 +1,56 @@
-# Investigación (Fase 0): Integraciones de M3 con M4, M5 y M6
+# Investigación (Fase 0): Integraciones de M3 con M2, M4, M5 y M6
 
-Decisiones de diseño con su razón y las alternativas descartadas. No quedan `NEEDS CLARIFICATION`: lo que depende de M5 y M6 se resuelve con puertos y supuestos explícitos.
+Decisiones de diseño con su razón y las alternativas descartadas. No quedan `NEEDS CLARIFICATION`: lo que depende de otros módulos está como dependencia explícita en el spec.
 
-## 1. Cliente HTTP: `httpx2`, síncrono
+## 1. M3 no llama a otros módulos
 
-- **Decisión**: los adaptadores de M5 y M6 usan `httpx2` con cliente síncrono, `timeout` de 2 s (conexión y lectura) y sin reintentos.
-- **Razón**: ya está declarado en el grupo `api` de `backend/pyproject.toml`, así que no suma dependencias. Los endpoints de FastAPI del proyecto son síncronos (corren en el pool de hilos), igual que el acceso a la base.
-- **Alternativas**: `requests` (dependencia nueva); `httpx` (solo está en el grupo `test`); cliente asíncrono (obligaría a cambiar casos de uso y unidad de trabajo, que son síncronos).
+- **Decisión**: no hay clientes HTTP ni puertos hacia M5, M6 o M2. El conductor responde la oferta en M5 y opera el viaje en M6 desde la app, que después informa el estado con `PATCH /conductores/{id}/estado`.
+- **Razón**: lo decidió el equipo (opción C de [#124](https://github.com/FRRe-DS/2026-15-TPI/issues/124)). Evita que M3 dependa de la disponibilidad de otro módulo y no suma dependencias, variables de entorno ni tokens salientes.
+- **Costo aceptado**: M3 no verifica que la aceptación o el viaje hayan ocurrido; si la app falla entre M5/M6 y M3, el estado queda desfasado.
+- **Alternativas**: A (M3 reenvía a M5 o M6) y B (los módulos avisan a M3 con rol `servicio`); ver #124.
 
-## 2. Puerto `ClienteM6`; M5 queda pendiente
+## 2. M4 consulta por `GET`
 
-- **Decisión**: un puerto `ClienteM6` en `aplicacion/puertos/` con una operación por acción del viaje. Resultado y errores de dominio, sin tipos HTTP: devuelve normalmente con el `200` de M6 y lanza `M6NoDisponible` en cualquier falla. Para M5 no se define puerto todavía.
-- **Razón**: los contratos de M6 (y de M5) no existen. Con un puerto, el dominio y los casos de uso quedan estables y solo cambia el adaptador cuando M6 publique ruta y cuerpo. Se prueba con simulados.
-- **Orden**: los endpoints de M3 se cierran primero contra el simulado (por defecto responde «no disponible»); el adaptador HTTP va en las últimas PRs.
-- **Alternativas**: llamar a `httpx2` desde el caso de uso (ata la lógica al transporte y no se prueba sin red).
+- **Decisión**: M3 no empuja ubicación ni estado a M4; M4 los consulta con los `GET` que ya existen.
+- **Razón**: lo acordó el equipo con M4. No hay trabajo nuevo de backend.
 
-## 3. Aceptar o rechazar se retira de M3
+## 3. Retiro de `responderSolicitud`
 
-- **Decisión**: se elimina `POST /solicitudes/{id_solicitud}` (`responderSolicitud`) del contrato (2.1.0) y del código: caso de uso `ResponderSolicitud`, router, esquemas de respuesta y pruebas. El método `Solicitud.responder` y las reglas de vencimiento quedan solo si algo los sigue usando; si no, se eliminan.
-- **Razón**: el conductor acepta o rechaza en M5, que expone esa operación. M3 no la ofrece.
-- **Consecuencia**: ninguna pieza de M3 pasa hoy una oferta a `ACEPTADO` ni al conductor a `OCUPADO`. La calificación (FR-018) sigue exigiendo una oferta `ACEPTADO`, así que depende de lo que se acuerde con M5 (PR 6).
-- **Opciones a acordar con M5** (no se decide acá): que M5 avise a M3 con un endpoint nuevo; que M3 consulte a M5; o que M3 no lleve ese estado y la calificación se valide de otra forma.
-- **Impacto**: `frontend/` responde ofertas contra esta ruta (`responderSolicitud` en `frontend/src/lib/api.ts` y la pantalla de solicitudes). Se avisa en la PR 1 y se coordina con Frontend.
+- **Decisión**: se elimina del código el caso de uso, el router, los esquemas, los errores propios (`SolicitudVencida`, `SolicitudYaRespondida` y los códigos que solo usaba) y las pruebas. `Solicitud.responder` se elimina cuando se rehace la oferta (PR 2).
+- **Razón**: aceptar o rechazar es de M5. El contrato ya no la tiene y la paridad de rutas lo exige.
+- **Consecuencia**: una oferta nunca pasa a `ACEPTADO` o `RECHAZADO` en M3; el estado guardado es `PENDIENTE` y `VENCIDA` se calcula.
+- **Impacto**: `frontend/` usa la ruta (`frontend/src/lib/api.ts`, `frontend/src/app/solicitudes/page.tsx`); lo ajusta Frontend.
 
-## 4. Llamada a M6 dentro de la transacción
+## 4. `OCUPADO` por `PATCH`
 
-- **Decisión**: la acción del viaje bloquea al conductor, valida el viaje aceptado, llama a M6 y, con el `200`, guarda el cambio (`DISPONIBLE` en finalización y cancelación) y confirma. Ante un error no escribe nada.
-- **Razón**: una sola llamada por acción y un solo estado final, sin protocolo de compensación. Costo: retener la fila del conductor hasta 2 s.
-- **Riesgo**: si M6 responde `200` y M3 no puede guardar, M6 ya registró la acción; se acuerda con M6 cómo reintentar sin duplicar.
+- **Decisión**: la transición `DISPONIBLE → OCUPADO` se suma a `disponibilidad.py`, donde ya viven las demás; `OCUPADO → OCUPADO` es un no-op con `200`; desde `DESCONECTADO` o `CONECTADO`, `409 TRANSICION_INVALIDA`.
+- **Razón**: un solo lugar decide los cambios de estado, y la idempotencia permite que la app reintente.
 
-## 5. Idempotencia de la oferta y de la calificación
+## 5. Lote de ofertas: atómico e idempotente por `oferta_id`
 
-- **Decisión**: un reenvío idéntico devuelve `201` con el registro existente; con datos distintos, `409`. La detección es por unicidad en la base (`id_solicitud_m5`, y par conductor-`id_viaje`; `id_viaje` en calificación) más una lectura previa. Si dos pedidos iguales chocan, el que pierde la carrera relee el ganador y compara.
-- **Razón**: M5 y M6 pueden reenviar ante un timeout. Se reutiliza el patrón del proyecto: `flush_aislado` (SAVEPOINT) y `nombre_de_restriccion` para traducir `IntegrityError`, como en DNI y patente.
-- **Alternativas**: lectura previa sin restricción única (no es seguro con concurrencia); `INSERT ... ON CONFLICT DO NOTHING` (esconde si los datos coinciden).
+- **Decisión**: un caso de uso `RecibirOfertas` abre una transacción, valida el lote (duplicados internos, máximo de 50, rangos, `tipo_vehiculo`), verifica que existan todos los conductores, busca las ofertas por `oferta_id` y: si existen idénticas las deja; si existen con otros datos, `409`; las nuevas las inserta. Si falla algo, se revierte todo. La idempotencia se evalúa antes que `vence_en`.
+- **Razón**: M5 puede reenviar ante un timeout y exige 200 en un reenvío. La unicidad de `oferta_id` en la base cubre dos lotes simultáneos: quien pierde la carrera relee al ganador y compara.
+- **Patrón del proyecto**: `flush_aislado` (SAVEPOINT) y `nombre_de_restriccion` para traducir `IntegrityError`, como en DNI y patente.
+- **Alternativas**: `INSERT ... ON CONFLICT DO NOTHING` (esconde si los datos coinciden); una transacción por oferta (no da todo o nada).
 
-## 6. Calificación: totales dentro de la misma transacción
+## 6. Comparación de «mismos datos»
 
-- **Decisión**: el caso de uso bloquea al conductor (`bloquear_conductor`), verifica la oferta `ACEPTADO` del par conductor-`id_viaje`, inserta la calificación y llama a `conductor.registrar_calificacion(puntaje)` (suma y cantidad). Todo en una transacción.
-- **Razón**: 20 calificaciones simultáneas deben sumar 20 (SC-004); el bloqueo de la fila del conductor las serializa, como ya pasa con el estado. El promedio se sigue calculando en el dominio.
-- **Alternativas**: `UPDATE ... SET suma = suma + :p` sin bloqueo (más corto, pero el dominio dejaría de validar el rango y la invariante de los totales).
+- **Decisión**: la oferta compara `solicitud_id`, `id_conductor`, `tipo_vehiculo`, las cuatro coordenadas y `vence_en`. Un método `mismos_datos(otra)` del dominio la hace.
+- **Razón**: son los campos del lote; el reenvío de M5 es siempre el mismo lote.
 
-## 7. Qué es un «viaje aceptado» para las acciones de M6
+## 7. Calificaciones: solo guardar
 
-- **Decisión**: el viaje en curso del conductor es su oferta `ACEPTADO` más reciente mientras el conductor esté `OCUPADO`. Las acciones del viaje se rechazan sin llamar a M6 si no existe.
-- **Razón**: M3 no guarda el viaje como entidad; solo conoce la oferta. Evita pedir un `id_viaje` al cliente que la app ya no tiene que recordar.
-- **Alternativa**: que la app mande el `id_viaje` en cada acción y M3 lo valide contra la oferta. Se adopta si M6 lo exige o si hace falta soportar más de un viaje por conductor.
-- **Orden de las ofertas aceptadas**: se necesita un criterio de «más reciente»; los ids son UUID sin orden. Se usa `hora_rta` de la oferta (ver [data-model.md](./data-model.md)).
+- **Decisión**: dos casos de uso separados (`CalificarConductor`, `CalificarCliente`) con repositorios propios. M3 no valida el viaje, el cliente ni una oferta. La del conductor bloquea la fila del conductor (`bloquear_conductor`), inserta la calificación y llama a `conductor.registrar_calificacion(puntaje)`; todo en una transacción.
+- **Razón**: M3 no conoce el viaje. 20 calificaciones simultáneas deben sumar 20 (SC-003); el bloqueo de fila las serializa, como ya pasa con el estado.
+- **Idempotencia**: unicidad por `id_viaje` (conductor) y por (`id_conductor`, `id_viaje`) (cliente); un reenvío idéntico devuelve la existente, otros datos `409`.
+- **Alternativas**: `UPDATE ... SET suma = suma + :p` sin bloqueo (el dominio dejaría de validar el rango y los totales).
 
-## 8. Liberar al conductor con el `200` de M6
+## 8. Rol `servicio`: una sola cuenta, dos escrituras
 
-- **Decisión**: con el `200` a finalización o cancelación, `disponibilidad.liberar_conductor(...)` pasa `OCUPADO` a `DISPONIBLE`, en una transacción con el conductor bloqueado. M6 se llama primero; si M3 no puede guardar después, el conductor queda `OCUPADO` y M3 responde error (caso borde del spec).
-- **Razón**: el spec pide que la respuesta de M6 gobierne el estado. Reutiliza las reglas de `disponibilidad.py` (un solo lugar decide los cambios de estado).
-- **Pendiente**: si M6 debe poder reintentar sin duplicar (idempotencia de finalización). Se acuerda con M6.
+- **Decisión**: una dependencia `requerir_servicio` (solo `servicio`) en `POST /solicitudes` y `POST .../calificaciones`. En `calificaciones-cliente` rige el acceso del conductor dueño y el operador. No se toca la matriz del resto.
+- **Razón**: el contrato define una cuenta compartida por M4, M5 y M2. La matriz de roles agrega estas filas con `403` para los roles que no corresponden.
+- **Riesgo aceptado**: cualquier módulo con ese token puede calificar a cualquier conductor. Separar roles o claims por módulo lo ve Datos y seguridad.
 
-## 9. Configuración de M5 y M6
+## 9. Token
 
-- **Decisión**: `Settings` suma `M6_URL` y `M6_TOKEN` (`SecretStr`), ambos opcionales, más `M6_TIMEOUT_SEGUNDOS` con default 2 (las de M5 se suman cuando se acuerde con ese grupo). Sin URL configurada, el adaptador responde `M6NoDisponible` («no configurado»), así que la API arranca igual. Todo en `.env.example`, sin valores reales.
-- **Razón**: no se sabe cómo autentica M5 ni M6; un token fijo por variable es lo más chico que sirve de punto de partida y se cambia al conocer el contrato.
-- **Alternativa**: *client credentials* contra el Keycloak del módulo vecino: depende del grupo de seguridad y de lo que acuerde cada módulo. Se evalúa con el issue [#123](https://github.com/FRRe-DS/2026-15-TPI/issues/123).
-
-## 10. Rol `servicio`: una sola cuenta, dos escrituras
-
-- **Decisión**: dependencia nueva `requerir_servicio` en `seguridad.py` (solo `servicio`), usada en `POST .../solicitudes` y `POST .../calificaciones`. No se toca la matriz del resto, donde `servicio` sigue sin escribir.
-- **Razón**: el contrato 2.0.0 define una cuenta compartida por M4, M5 y M6. Los tests de la matriz de roles agregan estas dos filas y verifican `403` para `conductor` y `operador`.
-
-## 11. Contrato 2.1.0 es la primera PR
-
-- **Decisión**: la PR 1 sube el contrato a 2.1.0: retira `responderSolicitud` y sus respuestas, suma las 4 acciones del viaje y el error `M6_NO_DISPONIBLE`, actualiza `info.version`, la versión de la app y las pruebas de paridad de rutas. Retira también el código que quedaría sin ruta.
-- **Razón**: API-first. El contrato se acuerda antes de implementar y evita que Frontend y otros módulos se integren con una ruta que se va.
-- **Nota de versión**: retirar una operación es un cambio incompatible; se mantiene 2.1.0 como se pidió y la descripción de la PR lo advierte.
-- **Rutas**: las de las acciones del viaje están en [contracts/operaciones.md](./contracts/operaciones.md) y se confirman con Frontend y M6 antes de mergear.
+- **Decisión**: fuera del alcance de Backend. M6 espera un token de M1 con rol `DRIVER`; el nuestro sale del realm `m3` con el claim `id_conductor`. Datos y seguridad lo resuelve o refactoriza.

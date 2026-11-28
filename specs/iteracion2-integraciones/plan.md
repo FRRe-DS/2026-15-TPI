@@ -1,41 +1,40 @@
-# Plan de Implementación: Integraciones de M3 con M4, M5 y M6 (backend)
+# Plan de Implementación: Integraciones de M3 con M2, M4, M5 y M6 (backend)
 
-**Rama**: a crear desde `dev` (propuesta: `docs/spec-integraciones-m5-m6`) | **Fecha**: 2026-11-24 | **Spec**: [spec.md](./spec.md)
+**Rama**: `docs/spec-integraciones-m5-m6` | **Fecha**: 2026-11-24 | **Reformado**: 2026-11-28 | **Spec**: [spec.md](./spec.md)
 
-**Entrada**: Especificación en `specs/iteracion2-integraciones/spec.md`. Continúa el [backend de la Iteración 2](../iteracion2-backend/plan.md). Contrato de referencia: `docs/contract/openapi.yaml` 2.0.0.
+**Entrada**: Especificación en `specs/iteracion2-integraciones/spec.md`. Continúa el [backend de la Iteración 2](../iteracion2-backend/plan.md). Contrato de referencia: `docs/contract/openapi.yaml` **3.0.0** (PR #126).
 
 ## Resumen
 
-M3 recibe ofertas de M5, registra las calificaciones que manda M6 y consume los endpoints de viaje de M6. Aceptar o rechazar es de M5: **se retira de M3**. Técnicamente:
+M3 solo **recibe**: no llama a M5, M6 ni M2. El conductor acepta o rechaza en M5 y opera el viaje en M6 desde la app, que después informa el estado a M3. Técnicamente, el código se alinea con el contrato 3.0.0:
 
-1. **Contrato 2.1.0 primero**: retira `responderSolicitud` (del contrato y del código) y suma las acciones del viaje.
-2. **Endpoints de entrada** (M5 y M6 llaman a M3): oferta de viaje (`POST /conductores/{id}/solicitudes`) y calificación (`POST /conductores/{id}/calificaciones`).
-3. **Acciones del viaje** con un puerto `ClienteM6` y un simulado: con el `200` de M6 a finalización o cancelación el conductor vuelve a `DISPONIBLE`; ante cualquier falla, nada cambia y se responde `502`.
-4. **Al final**, cuando haya contratos: el adaptador HTTP de M6 y lo pendiente con M5 (cómo se entera M3 de que el conductor aceptó). Hasta entonces los endpoints de M3 se cierran contra puertos y simulados.
+1. **Retirar** `responderSolicitud` y aceptar `OCUPADO` por `PATCH` (cierra la deuda que dejó la PR #126).
+2. **Ofertas**: `POST /solicitudes` recibe el lote de M5; la oferta cambia de modelo y el listado devuelve los campos nuevos.
+3. **Calificación del conductor** (M2) y **calificación del cliente** (app): dos endpoints de solo guardar, idempotentes.
 
-La migración, el seed y Keycloak son del grupo de Datos y seguridad ([#123](https://github.com/FRRe-DS/2026-15-TPI/issues/123)); la pantalla es de Frontend y las pruebas de contrato de Testing. Lo que Backend necesita de ellos está en [data-model.md](./data-model.md).
+No hay puertos ni clientes HTTP salientes, no se agregan dependencias ni variables de entorno. La migración, el seed y Keycloak son de Datos y seguridad ([#125](https://github.com/FRRe-DS/2026-15-TPI/issues/125), [#123](https://github.com/FRRe-DS/2026-15-TPI/issues/123)); la pantalla, de Frontend. Lo que Backend necesita de ellos está en [data-model.md](./data-model.md).
 
-El trabajo se reparte en **6 PRs chicas** contra `dev`, de una sola responsabilidad (ver *Reparto en PRs*).
+El trabajo se reparte en **4 PRs** contra `dev`, de una sola responsabilidad y de hasta unas 1500 líneas con tests (ver *Reparto en PRs*).
 
 ## Contexto Técnico
 
 **Lenguaje/Versión**: Python 3.12 (uv). Sin cambios.
 
-**Dependencias principales**: FastAPI, Pydantic 2, SQLAlchemy 2 (síncrono), PyJWT. Para llamar a M6 (y a M5 cuando se defina) se usa `httpx2`, que ya está en el grupo `api` de `backend/pyproject.toml` y hoy no se importa en `app/`. **No se agregan dependencias** (decisión 1 de [research.md](./research.md)).
+**Dependencias principales**: FastAPI, Pydantic 2, SQLAlchemy 2 (síncrono), PyJWT. **No se agregan.**
 
-**Almacenamiento**: PostgreSQL 17. Cambia la tabla `solicitud` y se suma `calificacion`: los hace Datos y seguridad.
+**Almacenamiento**: PostgreSQL 17. Cambia la tabla `solicitud` y se suman `calificacion` y `calificacion_cliente`: los hace Datos y seguridad.
 
-**Pruebas**: pytest + pytest-cov. Unitarios con repositorios y clientes en memoria; de API con `TestClient`; del adaptador HTTP contra un servidor simulado (`httpx2.MockTransport` o equivalente), sin red; integración de repositorios SQL contra PostgreSQL real, que corre solo en el CI.
+**Pruebas**: pytest + pytest-cov. Unitarios con repositorios en memoria; de API con `TestClient`; integración de repositorios SQL contra PostgreSQL real, solo en el CI. Las pruebas de contrato (`backend/tests/contrato/`) y la paridad de rutas (`backend/tests/api/test_paridad_rutas.py`) ya cubren las operaciones nuevas y hoy tienen deudas marcadas.
 
 **Plataforma objetivo**: Linux en contenedores. Sin cambios.
 
 **Tipo de proyecto**: Servicio web (API REST) en capas con dominio aislado.
 
-**Metas de rendimiento**: M6 con un plazo de 2 s por llamada. Sin otra meta cuantitativa.
+**Metas de rendimiento**: sin meta cuantitativa propia; el lote admite hasta 50 ofertas en una sola transacción.
 
-**Restricciones**: contrato OpenAPI como fuente de verdad (no se implementa un endpoint que no esté: hay que subir el contrato a 2.1.0 antes de las acciones del viaje); sin secretos en el repo; cobertura sobre el umbral vigente del CI.
+**Restricciones**: contrato OpenAPI como fuente de verdad; sin secretos en el repo; cobertura sobre el umbral vigente del CI.
 
-**Escala/Alcance**: 2 endpoints nuevos de entrada (contrato 2.0.0), 4 acciones del viaje (contrato 2.1.0), 1 operación que se retira (`responderSolicitud`), 1 entidad nueva (calificación), 1 ampliada (solicitud), 1 puerto de salida (M6).
+**Escala/Alcance**: 3 operaciones nuevas (`recibirOfertas`, `calificarConductor`, `calificarCliente`), 1 ajustada (`GET` de solicitudes), 1 con un valor nuevo (`PATCH` con `OCUPADO`), 1 retirada (`responderSolicitud`), 2 entidades nuevas (calificaciones) y 1 rehecha (oferta).
 
 ## Verificación contra la Constitución
 
@@ -43,19 +42,19 @@ El trabajo se reparte en **6 PRs chicas** contra `dev`, de una sola responsabili
 
 | Principio | Cómo lo cumple el plan | Estado |
 |---|---|---|
-| I. TDD | Cada PR empieza por tests que fallan; dominio y casos de uso se testean con fakes, sin servidor ni base | Cumple |
+| I. TDD | Cada PR empieza por tests que fallan; dominio y casos de uso se testean con fakes | Cumple |
 | II. Cobertura | Cada PR mantiene el umbral vigente | Cumple |
-| III. Pirámide de tests | Unitarios, de API, de adaptador HTTP y de integración de repositorios; contrato y concurrencia de punta a punta son de Testing | Cumple |
-| IV. API-first | La PR 1 actualiza el contrato a 2.1.0 antes de tocar código; ningún endpoint se implementa sin estar en el contrato | Cumple |
+| III. Pirámide de tests | Unitarios, de API e integración de repositorios; contrato y concurrencia de punta a punta son de Testing | Cumple |
+| IV. API-first | El contrato 3.0.0 ya está en la PR #126; el código lo sigue | Cumple |
 | V. Migraciones | El backend no cambia el esquema: lo pide a Datos y seguridad con [data-model.md](./data-model.md) | Cumple |
-| VI. Sin secretos | URLs y credenciales de M5 y M6 por variables de entorno con `.env.example` | Cumple |
+| VI. Sin secretos | No se suman credenciales ni URLs | Cumple |
 | VII. Código claro | ruff; un módulo por responsabilidad | Cumple |
-| VIII. Paralelización | Las PRs avanzan con fakes sin esperar la migración ni los contratos de M5 y M6 | Cumple |
+| VIII. Paralelización | Las PRs avanzan con fakes sin esperar la migración | Cumple |
 | IX. Documentación breve | Artefactos en `specs/iteracion2-integraciones/` | Cumple |
-| X. Propiedad de datos y modularidad | M3 solo toca sus tablas; a M5 y M6 llega solo por HTTP y por puertos | Cumple |
-| XI. Concurrencia | Bloqueo de fila del conductor y unicidad en la base (oferta y calificación) | Cumple |
+| X. Propiedad de datos y modularidad | M3 solo toca sus tablas; no llama a otros módulos | Cumple |
+| XI. Concurrencia | Unicidad en la base (oferta y calificaciones) y bloqueo de la fila del conductor al sumar puntajes | Cumple |
 
-**Resultado**: sin violaciones. Se reverificó tras el diseño de la Fase 1 y se mantiene.
+**Resultado**: sin violaciones.
 
 ## Estructura del Proyecto
 
@@ -67,10 +66,9 @@ specs/iteracion2-integraciones/
 ├── spec.md
 ├── research.md          # Fase 0: decisiones de diseño
 ├── data-model.md        # Fase 1: lo que Backend necesita de la base (interfaz con Datos y seguridad)
-├── quickstart.md        # Fase 1: cómo probar el flujo de punta a punta
-├── contracts/           # Fase 1
-│   ├── clientes-externos.md   # puerto hacia M6 y errores
-│   └── operaciones.md         # operaciones nuevas o ajustadas del contrato de M3
+├── quickstart.md        # Fase 1: cómo probar el flujo
+├── contracts/
+│   └── operaciones.md   # operaciones del contrato 3.0.0 que se implementan
 ├── checklists/
 │   └── requirements.md
 └── tasks.md             # Fase 2 (lo genera /speckit-tasks)
@@ -81,52 +79,45 @@ specs/iteracion2-integraciones/
 ```text
 backend/app/
 ├── dominio/
-│   ├── solicitud.py            # campos de la oferta (id_viaje obligatorio, id_solicitud_m5, tipo, origen, destino)
-│   ├── calificacion.py         # nuevo
+│   ├── solicitud.py            # oferta de M5 (oferta_id, solicitud_id, tipo_vehiculo, coordenadas); sin responder
+│   ├── calificacion.py         # nuevo: calificación del conductor y del cliente
 │   ├── conductor.py            # registrar_calificacion
-│   ├── disponibilidad.py       # liberar al conductor al terminar o cancelar el viaje
-│   └── errores.py              # SolicitudDuplicada, CalificacionDuplicada, M6NoDisponible
+│   ├── disponibilidad.py       # transición a OCUPADO (idempotente)
+│   └── errores.py              # SolicitudDuplicada, CalificacionDuplicada; se retiran los de responder
 ├── aplicacion/
-│   ├── casos_de_uso/           # crear_solicitud, calificar_conductor, accion_viaje; responder_solicitud se elimina
-│   └── puertos/                # cliente_m6, repositorio_calificaciones; repositorio_solicitudes y UnidadDeTrabajo cambian
+│   ├── casos_de_uso/           # recibir_ofertas, calificar_conductor, calificar_cliente; responder_solicitud se elimina
+│   └── puertos/                # repositorio_solicitudes cambia; repositorio_calificaciones (nuevo)
 ├── infraestructura/
-│   ├── clientes/               # nuevo (PR 5): cliente_m6_http.py
-│   └── repositorios/           # sql_calificaciones.py; sql_solicitudes.py cambia
+│   └── repositorios/           # sql_solicitudes.py cambia; sql_calificaciones.py (nuevo)
 └── api/
-    ├── configuracion.py        # M5_URL, M6_URL, timeouts y credenciales
-    ├── errores.py              # mapeo de los errores nuevos (409, 502)
-    ├── dependencias.py         # proveedores de los casos de uso y de los clientes
+    ├── errores.py              # mapeo de SOLICITUD_DUPLICADA y CALIFICACION_DUPLICADA (409)
+    ├── dependencias.py         # proveedores de los casos de uso
     ├── seguridad.py            # dependencia "solo servicio"
-    ├── esquemas/               # solicitud ampliada, calificación, acciones del viaje
-    └── routers/                # solicitudes.py, calificaciones.py (nuevo), viaje.py (nuevo)
+    ├── esquemas/               # lote, oferta, calificaciones
+    └── routers/                # solicitudes.py cambia; calificaciones.py (nuevo)
 
 backend/tests/
-├── unitarios/                  # dominio, casos de uso (con fakes de M5 y M6)
-├── api/                        # routers y matriz de roles
+├── unitarios/                  # dominio y casos de uso (con fakes)
+├── api/                        # routers, matriz de roles, paridad de rutas
 └── integracion/                # repositorios SQL (solo CI)
-docs/contract/openapi.yaml      # 2.1.0 en la PR 1
 ```
 
-**Decisión de estructura**: igual que en el resto del backend. Dominio y casos de uso no importan FastAPI, SQLAlchemy ni `httpx2`; los clientes viven en `infraestructura/clientes/`.
+**Decisión de estructura**: igual que en el resto del backend. Dominio y casos de uso no importan FastAPI ni SQLAlchemy.
 
 ## Reparto en PRs
 
-> **Estado (2026-11-24)**: mientras se decide con M5 y M6 cómo M3 se entera del estado del conductor ([#124](https://github.com/FRRe-DS/2026-15-TPI/issues/124)), `tasks.md` cubre solo las PRs de la oferta de viaje y la calificación recibida (filas 2 y 3 de esta tabla, numeradas como PR 1 y PR 2 en `tasks.md`), que ya están en el contrato 2.0.0. El resto de la tabla (contrato 2.1.0, acciones del viaje y adaptadores) queda como borrador hasta esa decisión.
-
-Todas contra `dev`, con 3 commits cada una (tests, implementación, `docs(specs)`) y la advertencia de ventana en la descripción cuando corresponda. Los adaptadores HTTP quedan al final, cuando haya contratos de M5 y M6.
+Todas contra `dev`, de una sola responsabilidad y de hasta unas 1500 líneas con tests. Cada PR avisa la ventana que corresponda (por ejemplo, SQL pendiente de la migración).
 
 | PR | Responsabilidad | Historia | Depende de |
 |---|---|---|---|
-| 1 | **Contrato 2.1.0**: retira `POST /solicitudes/{id}`; suma las 4 acciones del viaje y `M6_NO_DISPONIBLE`; sube `info.version` y la versión de la app; retira `ResponderSolicitud`, su router, sus pruebas y los errores que solo usaba; paridad de rutas | 2 | nada |
-| 2 | Oferta de viaje: dominio, `POST` de M5, listado con campos nuevos, rol `servicio` solo para esto | 1 | 1 y la migración de Datos y seguridad (con fakes se avanza antes) |
-| 3 | Calificación recibida: dominio, repositorio, `POST` de M6 | 3 | 2 (necesita ofertas `ACEPTADO`) |
-| 4 | Acciones del viaje: puerto `ClienteM6` con simulado (por defecto «no disponible»), casos de uso y los 4 endpoints | 5 | 1 y 2 |
-| 5 | Adaptador HTTP de M6 (`httpx2`, 2 s, sin reintentos) y su configuración | 5 | 4 y el contrato de M6 |
-| 6 | Lo pendiente con M5: cómo M3 pasa la oferta a `ACEPTADO` y al conductor a `OCUPADO` | — | acuerdo con M5 |
+| 1 | **Alinear el código con el contrato**: retirar `responderSolicitud` (caso de uso, router, esquemas, errores, pruebas) y aceptar `OCUPADO` por `PATCH`; sale `RETIRADAS_DEL_CONTRATO` y el `xfail` de `OCUPADO` | 3 y 2.4 | PR #126 mergeada |
+| 2 | **Ofertas**: dominio nuevo de la oferta, `POST /solicitudes` (lote idempotente y atómico), listado con `Solicitud`; rol `servicio` solo para esto | 1, 2 | 1; migración de Datos y seguridad para lo SQL (con fakes se avanza antes) |
+| 3 | **Calificación del conductor (M2)**: dominio, repositorio, `POST .../calificaciones`, totales en el conductor | 4 | migración para lo SQL |
+| 4 | **Calificación del cliente**: dominio, repositorio, `POST .../calificaciones-cliente` | 5 | migración para lo SQL |
 
-La historia 4 (M4 sigue de solo lectura) se cubre con la matriz de roles de las PRs 2 y 3, sin PR propia.
+La historia 6 (M4 sigue de solo lectura) se cubre con la matriz de roles de las PRs 2 y 3. Las PRs 3 y 4 no dependen entre sí: pueden ir en paralelo, y se juntan en una sola si el diff lo permite.
 
-**Aviso de la PR 1**: `frontend/` usa `POST /solicitudes/{id}` para responder ofertas. Hay que avisar en la descripción y acordar con Frontend qué pasa con esa pantalla.
+**Avisos de ventana**: mientras no esté la migración, los repositorios SQL de las PRs 2 a 4 quedan sin probar contra la base real; y `frontend/` sigue usando la ruta retirada hasta que Frontend ajuste la pantalla.
 
 ## Seguimiento de complejidad
 
