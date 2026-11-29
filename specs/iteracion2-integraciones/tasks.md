@@ -9,7 +9,7 @@
 
 **Numeración**: T801 en adelante.
 
-**Estado (2026-11-29)**: el backend ya implementa el contrato 3.0.1. La PR 1 entró como #129; las PRs 2 a 4 las cubrió la #128 de Datos y seguridad (ofertas en lote, calificaciones y migración) con los arreglos de revisión, y la ruta del lote pasó a `POST /solicitudes/ofertas/lotes` con la #132. Las casillas siguen sin marcar: revisar cada tarea contra el código antes de marcarla, en particular T825 (sacar el `xfail` de campos pendientes de `tests/contrato/conftest.py`) y las pruebas contra PostgreSQL.
+**Estado (2026-11-29)**: el backend implementa el contrato 3.0.1 y las 52 tareas están hechas. La PR 1 entró como #129; las PRs 2 a 4 las cubrió la #128 de Datos y seguridad con los arreglos de revisión, y la ruta del lote pasó a `POST /solicitudes/ofertas/lotes` con la #132. Siete tareas se resolvieron de otra forma y lo indican.
 
 ## Formato: `- [ ] ID [P] [Historia] Descripción con ruta`
 
@@ -67,30 +67,30 @@ Una responsabilidad por PR y hasta unas 1500 líneas con tests. Sin `Co-authored
 
 ### Dominio y casos de uso (con repositorios en memoria)
 
-- [ ] T812 [US1] Test (Red) en `backend/tests/unitarios/dominio/test_solicitud.py`: la oferta nueva (`oferta_id`, `solicitud_id`, `id_conductor`, `tipo_vehiculo` `AUTO` o `MOTO`, latitud −90..90, longitud −180..180, `vence_en`) con `estado` `PENDIENTE`; rangos y tipo inválidos lanzan `DatosInvalidos`; `estado_efectivo(ahora)` devuelve `VENCIDA` si `ahora > vence_en`; `mismos_datos(otra)` compara todos los campos menos el id propio. Quitar los tests de `responder`.
-- [ ] T813 [US1] Impl (Green) en `backend/app/dominio/solicitud.py`: reemplazar la entidad por la oferta de [data-model.md](./data-model.md) (sin `id_viaje`, `respuesta` ni `hora_rta`), con `crear(...)`, `estado_efectivo` y `mismos_datos`; eliminar `responder` y `RESPUESTAS_VALIDAS`. Cumple T812.
-- [ ] T814 [P] [US1] Test (Red) en `backend/tests/unitarios/aplicacion/test_recibir_ofertas.py` (fakes): lote válido guarda una oferta por conductor y devuelve `ofertas_recibidas` = cantidad del lote; reenvío idéntico no guarda nada aunque `vence_en` haya pasado; lote mixto guarda solo las nuevas; mismo `oferta_id` con otros datos lanza `SolicitudDuplicada` sin guardar nada; conductor inexistente lanza no encontrado sin guardar nada; `oferta_id` o `conductor_id` repetido, más de 50 ofertas y `vence_en` pasado (no reenvío) lanzan `DatosInvalidos`; el conductor no necesita estar `DISPONIBLE` ni habilitado.
-- [ ] T815 [US1] Impl (Green): `SolicitudDuplicada` en `backend/app/dominio/errores.py`; caso de uso `RecibirOfertas` en `backend/app/aplicacion/casos_de_uso/recibir_ofertas.py`; puerto `RepositorioSolicitudes` en `backend/app/aplicacion/puertos/repositorio_solicitudes.py` con `listar_por_oferta_ids`, `guardar_lote` (atómico) y `listar_por_conductor`, sin `obtener` por id propio; ajustar el fake en `backend/tests/unitarios/fakes/repositorios_en_memoria.py`. Cumple T814.
-- [ ] T816 [P] [US2] Test (Red) en `backend/tests/unitarios/aplicacion/test_listar_solicitudes_conductor.py`: el listado devuelve las ofertas del conductor con `PENDIENTE` o `VENCIDA` calculado y filtra por `estado`.
-- [ ] T817 [US2] Impl (Green) en `backend/app/aplicacion/casos_de_uso/listar_solicitudes_conductor.py`: adaptar a la oferta nueva. Cumple T816.
+- [x] T812 [US1] Test (Red) en `backend/tests/unitarios/dominio/test_solicitud.py`: la oferta nueva (`oferta_id`, `solicitud_id`, `id_conductor`, `tipo_vehiculo` `AUTO` o `MOTO`, latitud −90..90, longitud −180..180, `vence_en`) con `estado` `PENDIENTE`; rangos y tipo inválidos lanzan `DatosInvalidos`; `estado_efectivo(ahora)` devuelve `VENCIDA` si `ahora > vence_en`; `mismos_datos(otra)` compara todos los campos menos el id propio. Quitar los tests de `responder`. (Hecha distinto: el rango vive en el caso de uso `RecibirOfertas` y el tipo lo valida el enum del esquema de API, no en `Solicitud`; `test_solicitud.py` cubre `estado_efectivo` y `mismos_datos`.)
+- [x] T813 [US1] Impl (Green) en `backend/app/dominio/solicitud.py`: reemplazar la entidad por la oferta de [data-model.md](./data-model.md) (sin `id_viaje`, `respuesta` ni `hora_rta`), con `crear(...)`, `estado_efectivo` y `mismos_datos`; eliminar `responder` y `RESPUESTAS_VALIDAS`. Cumple T812. (Hecha distinto: la entidad no tiene fábrica `crear(...)`; `Solicitud.responder` ya no existe.)
+- [x] T814 [P] [US1] Test (Red) en `backend/tests/unitarios/aplicacion/test_recibir_ofertas.py` (fakes): lote válido guarda una oferta por conductor y devuelve `ofertas_recibidas` = cantidad del lote; reenvío idéntico no guarda nada aunque `vence_en` haya pasado; lote mixto guarda solo las nuevas; mismo `oferta_id` con otros datos lanza `SolicitudDuplicada` sin guardar nada; conductor inexistente lanza no encontrado sin guardar nada; `oferta_id` o `conductor_id` repetido, más de 50 ofertas y `vence_en` pasado (no reenvío) lanzan `DatosInvalidos`; el conductor no necesita estar `DISPONIBLE` ni habilitado.
+- [x] T815 [US1] Impl (Green): `SolicitudDuplicada` en `backend/app/dominio/errores.py`; caso de uso `RecibirOfertas` en `backend/app/aplicacion/casos_de_uso/recibir_ofertas.py`; puerto `RepositorioSolicitudes` en `backend/app/aplicacion/puertos/repositorio_solicitudes.py` con `listar_por_oferta_ids`, `guardar_lote` (atómico) y `listar_por_conductor`, sin `obtener` por id propio; ajustar el fake en `backend/tests/unitarios/fakes/repositorios_en_memoria.py`. Cumple T814. (Hecha distinto: el puerto tiene `guardar` y `obtener` por `oferta_id`, sin `guardar_lote` ni `listar_por_oferta_ids`; la atomicidad del lote la da la transacción de la unidad de trabajo.)
+- [x] T816 [P] [US2] Test (Red) en `backend/tests/unitarios/aplicacion/test_listar_solicitudes_conductor.py`: el listado devuelve las ofertas del conductor con `PENDIENTE` o `VENCIDA` calculado y filtra por `estado`.
+- [x] T817 [US2] Impl (Green) en `backend/app/aplicacion/casos_de_uso/listar_solicitudes_conductor.py`: adaptar a la oferta nueva. Cumple T816.
 
 ### API
 
-- [ ] T818 [P] [US1] Test (Red) en `backend/tests/api/test_solicitudes.py`: `POST /api/v1/solicitudes/ofertas/lotes` con token `servicio` da `200` con `{solicitud_id, ofertas_recibidas}`; reenvío `200`; `409 SOLICITUD_DUPLICADA`; `404`; `422 DATOS_INVALIDOS` (duplicados, más de 50, rango, tipo, `vence_en`); `400` cuerpo mal formado; `401` sin token; `403` para `conductor` y `operador`. Quitar los casos de `POST /conductores/{id}/solicitudes` si existen.
-- [ ] T819 [P] [US2] Test (Red) en `backend/tests/api/test_solicitudes.py`: `GET /conductores/{id}/solicitudes` devuelve `oferta_id`, `solicitud_id`, `id_conductor`, `tipo_vehiculo`, las cuatro coordenadas, `estado` y `vence_en`; filtro `estado=PENDIENTE|VENCIDA`; ajeno `403 ACCESO_PROHIBIDO`; operador permitido.
-- [ ] T820 [US1] Impl (Green) en `backend/app/api/esquemas/solicitud.py`: `LoteOfertas` (hasta 50 ofertas), `OfertaDelLote`, `ResultadoLoteOfertas` y `Solicitud` con los nombres del contrato.
-- [ ] T821 [US1] Impl (Green): `requerir_servicio` en `backend/app/api/seguridad.py`; proveedor en `backend/app/api/dependencias.py`; `POST /solicitudes/ofertas/lotes` en `backend/app/api/routers/solicitudes.py`; mapear `SolicitudDuplicada` a `409 SOLICITUD_DUPLICADA` en `backend/app/api/errores.py`. Cumple T818.
-- [ ] T822 [US2] Impl (Green) en `backend/app/api/routers/solicitudes.py`: el `GET` devuelve el esquema nuevo. Cumple T819.
-- [ ] T823 [US6] Test (Red) en `backend/tests/api/` (matriz de roles): `servicio` lee listado de conductores, conductor, estado y ubicación; recibe `403` en `PATCH` de estado, habilitación, documentación y alta de vehículo; `conductor` y `operador` reciben `403` en `POST /solicitudes/ofertas/lotes`.
-- [ ] T824 [US6] Impl (Green): ajustar la matriz en `backend/app/api/seguridad.py` si hace falta para T823.
-- [ ] T825 [US1] Contrato: en `backend/tests/contrato/conftest.py` quitar `_CAMPOS_PENDIENTES` y los helpers de xfail (`_errores_de_esquema`, `_solo_faltan_campos_pendientes`, `_pendiente_por_ofertas_m5`); las pruebas de ejemplos y de esquema de las ofertas pasan sin `xfail`. Verificar en el CI.
-- [ ] T826 [US1] Quitar de `backend/tests/api/test_paridad_rutas.py` cualquier excepción restante de `recibirOfertas`; la paridad exige la ruta.
+- [x] T818 [P] [US1] Test (Red) en `backend/tests/api/test_solicitudes.py`: `POST /api/v1/solicitudes/ofertas/lotes` con token `servicio` da `200` con `{solicitud_id, ofertas_recibidas}`; reenvío `200`; `409 SOLICITUD_DUPLICADA`; `404`; `422 DATOS_INVALIDOS` (duplicados, más de 50, rango, tipo, `vence_en`); `400` cuerpo mal formado; `401` sin token; `403` para `conductor` y `operador`. Quitar los casos de `POST /conductores/{id}/solicitudes` si existen. (Hecha distinto: el rango de coordenadas, el `tipo_vehiculo` inválido y `vence_en` sin zona los rechaza el esquema con `400 SOLICITUD_INVALIDA`; el 422 queda para duplicados, más de 50 y `vence_en` pasado.)
+- [x] T819 [P] [US2] Test (Red) en `backend/tests/api/test_solicitudes.py`: `GET /conductores/{id}/solicitudes` devuelve `oferta_id`, `solicitud_id`, `id_conductor`, `tipo_vehiculo`, las cuatro coordenadas, `estado` y `vence_en`; filtro `estado=PENDIENTE|VENCIDA`; ajeno `403 ACCESO_PROHIBIDO`; operador permitido.
+- [x] T820 [US1] Impl (Green) en `backend/app/api/esquemas/solicitud.py`: `LoteOfertas` (hasta 50 ofertas), `OfertaDelLote`, `ResultadoLoteOfertas` y `Solicitud` con los nombres del contrato.
+- [x] T821 [US1] Impl (Green): `requerir_servicio` en `backend/app/api/seguridad.py`; proveedor en `backend/app/api/dependencias.py`; `POST /solicitudes/ofertas/lotes` en `backend/app/api/routers/solicitudes.py`; mapear `SolicitudDuplicada` a `409 SOLICITUD_DUPLICADA` en `backend/app/api/errores.py`. Cumple T818.
+- [x] T822 [US2] Impl (Green) en `backend/app/api/routers/solicitudes.py`: el `GET` devuelve el esquema nuevo. Cumple T819.
+- [x] T823 [US6] Test (Red) en `backend/tests/api/` (matriz de roles): `servicio` lee listado de conductores, conductor, estado y ubicación; recibe `403` en `PATCH` de estado, habilitación, documentación y alta de vehículo; `conductor` y `operador` reciben `403` en `POST /solicitudes/ofertas/lotes`.
+- [x] T824 [US6] Impl (Green): ajustar la matriz en `backend/app/api/seguridad.py` si hace falta para T823.
+- [x] T825 [US1] Contrato: en `backend/tests/contrato/conftest.py` quitar `_CAMPOS_PENDIENTES` y los helpers de xfail (`_errores_de_esquema`, `_solo_faltan_campos_pendientes`, `_pendiente_por_ofertas_m5`); las pruebas de ejemplos y de esquema de las ofertas pasan sin `xfail`. Verificar en el CI.
+- [x] T826 [US1] Quitar de `backend/tests/api/test_paridad_rutas.py` cualquier excepción restante de `recibirOfertas`; la paridad exige la ruta.
 
 ### Repositorio SQL (depende de la migración de Datos y seguridad)
 
-- [ ] T827 [US1] Test de integración (Red) en `backend/tests/integracion/repositorios/` (solo CI): `guardar_lote` guarda todo o nada; unicidad de `oferta_id`; dos lotes iguales en simultáneo dejan una oferta por `oferta_id` (`backend/tests/integracion/concurrencia/`).
-- [ ] T828 [US1] Impl (Green) en `backend/app/infraestructura/repositorios/sql_solicitudes.py`: `guardar_lote` con `flush_aislado`; traducir `IntegrityError` con `nombre_de_restriccion` en `_errores_sql.py`; quien pierde la carrera relee al ganador y compara.
-- [ ] T829 [US1] `docs(specs)`: marcar T812–T828, correr la suite y avisar en la descripción la ventana de SQL hasta que la migración esté en `dev`.
+- [x] T827 [US1] Test de integración (Red) en `backend/tests/integracion/repositorios/` (solo CI): `guardar_lote` guarda todo o nada; unicidad de `oferta_id`; dos lotes iguales en simultáneo dejan una oferta por `oferta_id` (`backend/tests/integracion/concurrencia/`). (El rechazo por conductor inexistente se decide antes de guardar; la atomicidad ante una carrera perdida a mitad del lote se prueba con fakes en `test_recibir_ofertas.py`.)
+- [x] T828 [US1] Impl (Green) en `backend/app/infraestructura/repositorios/sql_solicitudes.py`: `guardar_lote` con `flush_aislado`; traducir `IntegrityError` con `nombre_de_restriccion` en `_errores_sql.py`; quien pierde la carrera relee al ganador y compara. (Hecha distinto: sin `guardar_lote`; `guardar` traduce la unicidad de `oferta_id` y el caso de uso relee y compara si otro lote igual gana la carrera.)
+- [x] T829 [US1] `docs(specs)`: marcar T812–T828, correr la suite y avisar en la descripción la ventana de SQL hasta que la migración esté en `dev`. (No aplicó la ventana de SQL: la migración entró en la misma #128.)
 
 **Checkpoint PR 2**: M5 envía un lote y los conductores lo ven; la oferta vieja deja de existir en el código.
 
@@ -100,18 +100,18 @@ Una responsabilidad por PR y hasta unas 1500 líneas con tests. Sin `Co-authored
 
 **Meta**: `POST /conductores/{id}/calificaciones`. **Prueba independiente**: con token `servicio`, calificar a un conductor y consultar su promedio.
 
-- [ ] T830 [P] [US4] Test (Red) en `backend/tests/unitarios/dominio/test_calificacion.py`: la calificación (`id_viaje`, `puntaje` entero 1..5, `fecha`) rechaza puntaje fuera de rango o no entero con `DatosInvalidos`.
-- [ ] T831 [P] [US4] Test (Red) en `backend/tests/unitarios/dominio/test_conductor.py`: `registrar_calificacion(puntaje)` suma el puntaje y la cantidad y valida el rango; el promedio se calcula con ellos.
-- [ ] T832 [US4] Impl (Green): `backend/app/dominio/calificacion.py`, `registrar_calificacion` en `backend/app/dominio/conductor.py`, `CalificacionDuplicada` en `backend/app/dominio/errores.py`. Cumple T830–T831.
-- [ ] T833 [US4] Test (Red) en `backend/tests/unitarios/aplicacion/test_calificar_conductor.py` (fakes): `201` con la calificación y totales sumados; reenvío idéntico devuelve la existente sin sumar; otro puntaje para el mismo `id_viaje` lanza `CalificacionDuplicada`; conductor inexistente lanza no encontrado; no se valida contra ninguna oferta.
-- [ ] T834 [US4] Impl (Green): puerto `backend/app/aplicacion/puertos/repositorio_calificaciones.py` (`guardar`, `obtener_por_viaje`), caso de uso `backend/app/aplicacion/casos_de_uso/calificar_conductor.py` (bloquea al conductor y suma en la misma transacción), `UnidadDeTrabajo` y fakes en memoria. Cumple T833.
-- [ ] T835 [US4] Test (Red) en `backend/tests/api/test_calificaciones.py`: `POST` con token `servicio` da `201`; reenvío `201`; `409 CALIFICACION_DUPLICADA`; `404`; `422 DATOS_INVALIDOS` (puntaje, `id_viaje` ausente o no UUID); `400` id del path no UUID; `401`; `403` para `conductor` y `operador`.
-- [ ] T836 [US4] Impl (Green): esquemas `CalificacionConductorRequest` y `CalificacionConductor` en `backend/app/api/esquemas/calificacion.py`, router `backend/app/api/routers/calificaciones.py` registrado en `backend/app/api/main.py`, proveedor en `backend/app/api/dependencias.py`, mapeo de `CalificacionDuplicada` a `409` en `backend/app/api/errores.py`. Cumple T835.
-- [ ] T837 [US6] Ajustar la matriz de roles (`backend/tests/api/`): `servicio` solo escribe en `POST /solicitudes/ofertas/lotes` y `POST .../calificaciones`.
-- [ ] T838 [US4] Quitar de `backend/tests/api/test_paridad_rutas.py` lo pendiente de `calificarConductor`; verificar que las pruebas de contrato de la operación pasan.
-- [ ] T839 [US4] Test de integración (Red) en `backend/tests/integracion/repositorios/` y `concurrencia/` (solo CI): unicidad de `id_viaje`; 20 calificaciones simultáneas suman 20 en cantidad y promedio.
-- [ ] T840 [US4] Impl (Green): `backend/app/infraestructura/repositorios/sql_calificaciones.py`, `UnidadDeTrabajo` SQL en `sql_unidad_de_trabajo.py`, traducción del `IntegrityError` de `id_viaje`.
-- [ ] T841 [US4] `docs(specs)`: marcar T830–T840 y avisar la ventana de SQL en la descripción.
+- [x] T830 [P] [US4] Test (Red) en `backend/tests/unitarios/dominio/test_calificacion.py`: la calificación (`id_viaje`, `puntaje` entero 1..5, `fecha`) rechaza puntaje fuera de rango o no entero con `DatosInvalidos`.
+- [x] T831 [P] [US4] Test (Red) en `backend/tests/unitarios/dominio/test_conductor.py`: `registrar_calificacion(puntaje)` suma el puntaje y la cantidad y valida el rango; el promedio se calcula con ellos.
+- [x] T832 [US4] Impl (Green): `backend/app/dominio/calificacion.py`, `registrar_calificacion` en `backend/app/dominio/conductor.py`, `CalificacionDuplicada` en `backend/app/dominio/errores.py`. Cumple T830–T831.
+- [x] T833 [US4] Test (Red) en `backend/tests/unitarios/aplicacion/test_calificar_conductor.py` (fakes): `201` con la calificación y totales sumados; reenvío idéntico devuelve la existente sin sumar; otro puntaje para el mismo `id_viaje` lanza `CalificacionDuplicada`; conductor inexistente lanza no encontrado; no se valida contra ninguna oferta.
+- [x] T834 [US4] Impl (Green): puerto `backend/app/aplicacion/puertos/repositorio_calificaciones.py` (`guardar`, `obtener_por_viaje`), caso de uso `backend/app/aplicacion/casos_de_uso/calificar_conductor.py` (bloquea al conductor y suma en la misma transacción), `UnidadDeTrabajo` y fakes en memoria. Cumple T833.
+- [x] T835 [US4] Test (Red) en `backend/tests/api/test_calificaciones.py`: `POST` con token `servicio` da `201`; reenvío `201`; `409 CALIFICACION_DUPLICADA`; `404`; `422 DATOS_INVALIDOS` (puntaje, `id_viaje` ausente o no UUID); `400` id del path no UUID; `401`; `403` para `conductor` y `operador`.
+- [x] T836 [US4] Impl (Green): esquemas `CalificacionConductorRequest` y `CalificacionConductor` en `backend/app/api/esquemas/calificacion.py`, router `backend/app/api/routers/calificaciones.py` registrado en `backend/app/api/main.py`, proveedor en `backend/app/api/dependencias.py`, mapeo de `CalificacionDuplicada` a `409` en `backend/app/api/errores.py`. Cumple T835.
+- [x] T837 [US6] Ajustar la matriz de roles (`backend/tests/api/`): `servicio` solo escribe en `POST /solicitudes/ofertas/lotes` y `POST .../calificaciones`.
+- [x] T838 [US4] Quitar de `backend/tests/api/test_paridad_rutas.py` lo pendiente de `calificarConductor`; verificar que las pruebas de contrato de la operación pasan.
+- [x] T839 [US4] Test de integración (Red) en `backend/tests/integracion/repositorios/` y `concurrencia/` (solo CI): unicidad de `id_viaje`; 20 calificaciones simultáneas suman 20 en cantidad y promedio.
+- [x] T840 [US4] Impl (Green): `backend/app/infraestructura/repositorios/sql_calificaciones.py`, `UnidadDeTrabajo` SQL en `sql_unidad_de_trabajo.py`, traducción del `IntegrityError` de `id_viaje`.
+- [x] T841 [US4] `docs(specs)`: marcar T830–T840 y avisar la ventana de SQL en la descripción. (No aplicó la ventana de SQL: la migración entró en la misma #128.)
 
 **Checkpoint PR 3**: M2 puede calificar y el promedio del conductor se actualiza.
 
@@ -121,17 +121,17 @@ Una responsabilidad por PR y hasta unas 1500 líneas con tests. Sin `Co-authored
 
 **Meta**: `POST /conductores/{id}/calificaciones-cliente`. **Prueba independiente**: como conductor, calificar a un cliente y repetir.
 
-- [ ] T842 [P] [US5] Test (Red) en `backend/tests/unitarios/dominio/test_calificacion_cliente.py`: `puntaje_cli` entero 1..5; `comentario_cli` opcional de hasta 500 caracteres; fuera de eso, `DatosInvalidos`.
-- [ ] T843 [US5] Impl (Green) en `backend/app/dominio/calificacion.py`: `CalificacionCliente` con `mismos_datos`. Cumple T842.
-- [ ] T844 [US5] Test (Red) en `backend/tests/unitarios/aplicacion/test_calificar_cliente.py` (fakes): guarda y devuelve la calificación; reenvío idéntico devuelve la existente; otro puntaje o comentario para el mismo (conductor, `id_viaje`) lanza `CalificacionDuplicada`; conductor inexistente lanza no encontrado; no valida viaje ni cliente.
-- [ ] T845 [US5] Impl (Green): puerto `backend/app/aplicacion/puertos/repositorio_calificaciones_cliente.py`, caso de uso `backend/app/aplicacion/casos_de_uso/calificar_cliente.py`, `UnidadDeTrabajo` y fakes. Cumple T844.
-- [ ] T846 [US5] Test (Red) en `backend/tests/api/test_calificaciones_cliente.py`: `201`; reenvío `201`; `409`; `404`; `422` (puntaje, comentario de más de 500); `400`; `401`; `403` para conductor ajeno y para `servicio`; operador permitido.
-- [ ] T847 [US5] Impl (Green): esquemas `CalificacionClienteRequest` y `CalificacionCliente`, ruta en `backend/app/api/routers/calificaciones.py`, proveedor en `backend/app/api/dependencias.py`. Cumple T846.
-- [ ] T848 [US5] Quitar de `backend/tests/api/test_paridad_rutas.py` lo pendiente de `calificarCliente`; ajustar la matriz de roles (`servicio` recibe `403`).
-- [ ] T849 [US5] Verificar las pruebas de contrato de `calificarCliente`.
-- [ ] T850 [US5] Test de integración (Red) en `backend/tests/integracion/repositorios/` (solo CI): unicidad de (`id_conductor`, `id_viaje`) y reenvío concurrente.
-- [ ] T851 [US5] Impl (Green): `backend/app/infraestructura/repositorios/sql_calificaciones_cliente.py` y `UnidadDeTrabajo` SQL.
-- [ ] T852 [US5] `docs(specs)`: marcar T842–T851 y avisar la ventana de SQL.
+- [x] T842 [P] [US5] Test (Red) en `backend/tests/unitarios/dominio/test_calificacion_cliente.py`: `puntaje_cli` entero 1..5; `comentario_cli` opcional de hasta 500 caracteres; fuera de eso, `DatosInvalidos`.
+- [x] T843 [US5] Impl (Green) en `backend/app/dominio/calificacion.py`: `CalificacionCliente` con `mismos_datos`. Cumple T842.
+- [x] T844 [US5] Test (Red) en `backend/tests/unitarios/aplicacion/test_calificar_cliente.py` (fakes): guarda y devuelve la calificación; reenvío idéntico devuelve la existente; otro puntaje o comentario para el mismo (conductor, `id_viaje`) lanza `CalificacionDuplicada`; conductor inexistente lanza no encontrado; no valida viaje ni cliente.
+- [x] T845 [US5] Impl (Green): puerto `backend/app/aplicacion/puertos/repositorio_calificaciones_cliente.py`, caso de uso `backend/app/aplicacion/casos_de_uso/calificar_cliente.py`, `UnidadDeTrabajo` y fakes. Cumple T844. (Hecha distinto: no hay puerto aparte; `repositorio_calificaciones.py` también guarda y busca las calificaciones del cliente.)
+- [x] T846 [US5] Test (Red) en `backend/tests/api/test_calificaciones_cliente.py`: `201`; reenvío `201`; `409`; `404`; `422` (puntaje, comentario de más de 500); `400`; `401`; `403` para conductor ajeno y para `servicio`; operador permitido.
+- [x] T847 [US5] Impl (Green): esquemas `CalificacionClienteRequest` y `CalificacionCliente`, ruta en `backend/app/api/routers/calificaciones.py`, proveedor en `backend/app/api/dependencias.py`. Cumple T846.
+- [x] T848 [US5] Quitar de `backend/tests/api/test_paridad_rutas.py` lo pendiente de `calificarCliente`; ajustar la matriz de roles (`servicio` recibe `403`).
+- [x] T849 [US5] Verificar las pruebas de contrato de `calificarCliente`.
+- [x] T850 [US5] Test de integración (Red) en `backend/tests/integracion/repositorios/` (solo CI): unicidad de (`id_conductor`, `id_viaje`) y reenvío concurrente.
+- [x] T851 [US5] Impl (Green): `backend/app/infraestructura/repositorios/sql_calificaciones_cliente.py` y `UnidadDeTrabajo` SQL. (Hecha distinto: está en `sql_calificaciones.py`, no en un archivo propio.)
+- [x] T852 [US5] `docs(specs)`: marcar T842–T851 y avisar la ventana de SQL. (No aplicó la ventana de SQL: la migración entró en la misma #128.)
 
 **Checkpoint PR 4**: el conductor puede guardar la calificación del cliente.
 
