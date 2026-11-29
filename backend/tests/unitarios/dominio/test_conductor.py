@@ -168,3 +168,26 @@ def test_tiene_ubicacion_es_falso_con_coordenadas_incompletas():
 
     assert solo_latitud.tiene_ubicacion is False
     assert solo_longitud.tiene_ubicacion is False
+
+
+def test_registrar_calificacion_suma_el_puntaje_y_la_cantidad():
+    conductor = crear()
+
+    conductor.registrar_calificacion(5)
+    conductor.registrar_calificacion(4)
+
+    assert conductor.suma_puntajes == 9
+    assert conductor.cantidad_calificaciones == 2
+    assert conductor.puntaje_promedio == Decimal("4.50")
+
+
+@pytest.mark.parametrize("puntaje", [0, 6, -1, True, 4.0, "4", None])
+def test_registrar_calificacion_rechaza_un_puntaje_invalido_y_no_cambia_los_totales(puntaje):
+    conductor = crear()
+    conductor.registrar_calificacion(3)
+
+    with pytest.raises(DatosInvalidos):
+        conductor.registrar_calificacion(puntaje)
+
+    assert conductor.suma_puntajes == 3
+    assert conductor.cantidad_calificaciones == 1

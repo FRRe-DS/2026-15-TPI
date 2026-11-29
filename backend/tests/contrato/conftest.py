@@ -9,7 +9,6 @@ contra ``docs/contract/openapi.yaml`` con openapi-core.
 from __future__ import annotations
 
 from collections.abc import Iterator
-from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -30,7 +29,6 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from openapi_core import OpenAPI
-from openapi_core.exceptions import OpenAPIError
 from openapi_core.testing import MockRequest, MockResponse
 from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session, sessionmaker
@@ -352,44 +350,14 @@ def _respuesta_de(respuesta: httpx.Response) -> MockResponse:
     )
 
 
-# El contrato 2.0.0 tambien define los campos nuevos de las ofertas de M5 (`id_solicitud_m5`,
-# `tipo_servicio`, `origen`, `destino`), que llegan con el issue #111. Mientras no existan, la
-# prueba que los exige queda pendiente (xfail). Solo esos cuatro campos faltantes se toleran:
-# cualquier otra diferencia con el contrato, incluidos los ids UUID, sigue fallando.
-_CAMPOS_PENDIENTES = ("id_solicitud_m5", "tipo_servicio", "origen", "destino")
-
-
-def _descripcion_del_error(error: BaseException) -> str:
-    partes: list[str] = []
-    actual: BaseException | None = error
-    while actual is not None:
-        partes.append(repr(actual))
-        actual = actual.__cause__ or actual.__context__
-    return " ".join(partes)
-
-
-@contextmanager
-def _pendiente_por_ofertas_m5() -> Iterator[None]:
-    try:
-        yield
-    except OpenAPIError as error:
-        descripcion = _descripcion_del_error(error)
-        if "is a required property" in descripcion and any(
-            f"'{campo}'" in descripcion for campo in _CAMPOS_PENDIENTES
-        ):
-            pytest.xfail("Campos de las ofertas de M5 del contrato 2.0.0 pendientes: ver #111.")
-        raise
-
-
 @pytest.fixture
 def validar_contrato(especificacion: OpenAPI):
     """Valida la petición y la respuesta contra el contrato OpenAPI."""
 
     def _validar(respuesta: httpx.Response) -> None:
         peticion = _peticion_de(respuesta)
-        with _pendiente_por_ofertas_m5():
-            especificacion.validate_request(peticion)
-            especificacion.validate_response(peticion, _respuesta_de(respuesta))
+        especificacion.validate_request(peticion)
+        especificacion.validate_response(peticion, _respuesta_de(respuesta))
 
     return _validar
 
@@ -404,7 +372,6 @@ def validar_respuesta(especificacion: OpenAPI):
 
     def _validar(respuesta: httpx.Response) -> None:
         peticion = _peticion_de(respuesta)
-        with _pendiente_por_ofertas_m5():
-            especificacion.validate_response(peticion, _respuesta_de(respuesta))
+        especificacion.validate_response(peticion, _respuesta_de(respuesta))
 
     return _validar

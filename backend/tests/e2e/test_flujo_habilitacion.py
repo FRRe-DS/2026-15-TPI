@@ -162,7 +162,7 @@ def test_flujo_completo_de_habilitacion(
     assert accion_conductor["estado_anterior"] == "PENDIENTE"
     assert accion_conductor["estado_nuevo"] == "APROBADA"
     assert accion_conductor["motivo"] == MOTIVO_APROBACION_CONDUCTOR
-    assert UUID(accion_conductor["id_operador"])
+    assert isinstance(UUID(accion_conductor["id_operador"]), UUID)
 
     aprobacion_vehiculo = cliente_api.post(
         f"{CONDUCTORES}/{id_conductor}/vehiculos/{id_vehiculo}/habilitacion",
@@ -185,7 +185,7 @@ def test_flujo_completo_de_habilitacion(
     assert accion_vehiculo["estado_anterior"] == "PENDIENTE"
     assert accion_vehiculo["estado_nuevo"] == "APROBADA"
     assert accion_vehiculo["motivo"] == MOTIVO_APROBACION_VEHICULO
-    assert UUID(accion_vehiculo["id_operador"])
+    assert isinstance(UUID(accion_vehiculo["id_operador"]), UUID)
 
     detalle_vehiculo = cliente_api.get(
         f"{CONDUCTORES}/{id_conductor}/vehiculos/{id_vehiculo}",
@@ -200,7 +200,7 @@ def test_flujo_completo_de_habilitacion(
         "PENDIENTE",
         "APROBADA",
     ]
-    assert UUID(historial["historial"][-1]["id_operador"])
+    assert isinstance(UUID(historial["historial"][-1]["id_operador"]), UUID)
 
 
 def test_token_de_conductor_no_puede_aprobar(

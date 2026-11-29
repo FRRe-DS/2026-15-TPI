@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
+from uuid import uuid4
 
 import pytest
 from app.api import dependencias
@@ -16,6 +17,7 @@ from app.aplicacion.casos_de_uso.resultados import (
     HabilitacionVehiculoEventos,
     VehiculoDetalle,
 )
+from app.dominio.calificacion import Calificacion, CalificacionCliente
 from app.dominio.conductor import Conductor, EstadoConductor
 from app.dominio.documento import Documento, EstadoDocumento, TipoDocumento
 from app.dominio.habilitacion import EstadoHabilitacion
@@ -158,6 +160,26 @@ def casos() -> dict[str, CasoDeUsoFalso]:
                 eventos=[],
             )
         ),
+        "calificar_conductor": CasoDeUsoFalso(
+            Calificacion(
+                id=uuid4(),
+                id_conductor=uid(1),
+                id_viaje=uuid4(),
+                puntaje=5,
+                fecha=datetime(2026, 11, 20, 22, 10, tzinfo=UTC),
+            )
+        ),
+        "calificar_cliente": CasoDeUsoFalso(
+            CalificacionCliente(
+                id=uuid4(),
+                id_conductor=uid(1),
+                id_viaje=uuid4(),
+                id_cliente=uuid4(),
+                puntaje_cli=4,
+                comentario_cli="Puntual y amable.",
+                fecha=datetime(2026, 11, 20, 22, 12, tzinfo=UTC),
+            )
+        ),
     }
 
 
@@ -181,6 +203,8 @@ PROVEEDORES = (
         "accionar_habilitacion_vehiculo",
         dependencias.obtener_caso_accionar_habilitacion_vehiculo,
     ),
+    ("calificar_conductor", dependencias.obtener_caso_calificar_conductor),
+    ("calificar_cliente", dependencias.obtener_caso_calificar_cliente),
 )
 
 

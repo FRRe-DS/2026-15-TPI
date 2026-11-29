@@ -1,8 +1,8 @@
-"""Solicitud de viaje ofrecida a un conductor (US5).
+"""Oferta de viaje que M5 envió a un conductor (contrato 3.0.0).
 
-Una solicitud `PENDIENTE` vence cuando la hora del servidor supera `vence_en`. El estado
-`VENCIDA` no se escribe al leer: se calcula con `estado_efectivo`; el estado guardado solo
-cambia cuando el conductor acepta o rechaza dentro del plazo.
+Una oferta `PENDIENTE` vence cuando la hora del servidor supera `vence_en`. El estado
+`VENCIDA` no se escribe al leer: se calcula con `estado_efectivo`. M3 no registra la
+decisión del conductor: aceptar o rechazar la oferta lo hace M5.
 """
 
 from dataclasses import dataclass
@@ -10,53 +10,41 @@ from datetime import datetime
 from enum import Enum
 from uuid import UUID
 
-from app.dominio.errores import DatosInvalidos, SolicitudVencida, SolicitudYaRespondida
+from app.dominio.vehiculo import TipoVehiculo
 
 
 class EstadoSolicitud(Enum):
     PENDIENTE = "PENDIENTE"
-    ACEPTADO = "ACEPTADO"
-    RECHAZADO = "RECHAZADO"
     VENCIDA = "VENCIDA"
-
-
-RESPUESTAS_VALIDAS = frozenset({EstadoSolicitud.ACEPTADO, EstadoSolicitud.RECHAZADO})
 
 
 @dataclass
 class Solicitud:
+    solicitud_id: UUID
     id_conductor: UUID
+    tipo_vehiculo: TipoVehiculo
+    origen_latitud: float
+    origen_longitud: float
+    destino_latitud: float
+    destino_longitud: float
     vence_en: datetime
-    id_viaje: UUID | None = None
-    estado: EstadoSolicitud = EstadoSolicitud.PENDIENTE
-    respuesta: EstadoSolicitud | None = None
-    hora_rta: datetime | None = None
     id: UUID | None = None
+    estado: EstadoSolicitud = EstadoSolicitud.PENDIENTE
+    fecha_alta: datetime | None = None
 
     def estado_efectivo(self, ahora: datetime) -> EstadoSolicitud:
         if self.estado is EstadoSolicitud.PENDIENTE and ahora > self.vence_en:
             return EstadoSolicitud.VENCIDA
         return self.estado
 
-    def responder(
-        self,
-        respuesta: EstadoSolicitud,
-        hora_rta: datetime,
-        ahora: datetime,
-    ) -> None:
-        """Registra la respuesta de una solicitud pendiente y vigente.
-
-        `ahora` es la hora del servidor y decide el vencimiento; `hora_rta` es la hora que
-        envio el cliente y se guarda tal cual.
-        """
-        if respuesta not in RESPUESTAS_VALIDAS:
-            raise DatosInvalidos("La respuesta debe ser ACEPTADO o RECHAZADO")
-        estado_actual = self.estado_efectivo(ahora)
-        if estado_actual is EstadoSolicitud.VENCIDA:
-            raise SolicitudVencida("La solicitud ya venció")
-        if estado_actual is not EstadoSolicitud.PENDIENTE:
-            raise SolicitudYaRespondida("La solicitud ya fue respondida")
-
-        self.estado = respuesta
-        self.respuesta = respuesta
-        self.hora_rta = hora_rta
+    def mismos_datos(self, otra: "Solicitud") -> bool:
+        return (
+            self.solicitud_id == otra.solicitud_id
+            and self.id_conductor == otra.id_conductor
+            and self.tipo_vehiculo is otra.tipo_vehiculo
+            and self.origen_latitud == otra.origen_latitud
+            and self.origen_longitud == otra.origen_longitud
+            and self.destino_latitud == otra.destino_latitud
+            and self.destino_longitud == otra.destino_longitud
+            and self.vence_en == otra.vence_en
+        )

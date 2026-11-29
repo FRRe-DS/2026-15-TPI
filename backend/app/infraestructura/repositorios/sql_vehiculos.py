@@ -99,7 +99,7 @@ class SqlRepositorioVehiculos(RepositorioVehiculos):
         consulta = (
             select(VehiculoOrm)
             .where(VehiculoOrm.id_conductor == id_conductor)
-            .order_by(VehiculoOrm.id_vehiculo)
+            .order_by(VehiculoOrm.fecha_alta)
             .options(selectinload(VehiculoOrm.tipos_servicio))
         )
         if tipo is not None:
@@ -115,7 +115,7 @@ class SqlRepositorioVehiculos(RepositorioVehiculos):
         consulta = (
             select(VehiculoOrm)
             .where(VehiculoOrm.id_conductor.in_(list(por_conductor)))
-            .order_by(VehiculoOrm.id_vehiculo)
+            .order_by(VehiculoOrm.fecha_alta)
             .options(selectinload(VehiculoOrm.tipos_servicio))
         )
         for fila in self._sesion.scalars(consulta):

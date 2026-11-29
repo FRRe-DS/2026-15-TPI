@@ -1,62 +1,89 @@
-"""Endpoints de solicitudes (operaciones 16 y 17)."""
+"""Endpoints de ofertas de solicitudes del contrato 3.0.1.
+
+GET /conductores/{id_conductor}/solicitudes (operación `listarSolicitudesConductor`)
+POST /solicitudes/ofertas/lotes (operación `recibirOfertas`)
+
+No existe responder/rechazar solicitudes: M3 solo lista las ofertas de M5 y recibe el
+lote. Todos los ids de ruta, token y cuerpo son UUID.
+"""
 
 from __future__ import annotations
 
 from datetime import UTC, datetime
 from types import SimpleNamespace
+from uuid import UUID, uuid4
 
 import pytest
 from app.api import dependencias
 from app.api.main import crear_app
 from app.api.seguridad import obtener_cliente_jwks
-from app.aplicacion.politicas.acceso import Identidad
+from app.aplicacion.casos_de_uso.recibir_ofertas import OfertaRecibida
+from app.aplicacion.casos_de_uso.resultados import ResultadoLoteOfertas
 from app.dominio.errores import (
-    AccesoProhibido,
     ConductorNoHabilitado,
+    DatosInvalidos,
     NoEncontrado,
-    SolicitudVencida,
-    SolicitudYaRespondida,
+    SolicitudDuplicada,
 )
 from app.dominio.solicitud import EstadoSolicitud, Solicitud
+from app.dominio.vehiculo import TipoVehiculo
 from fastapi.testclient import TestClient
 
-from tests.api.conftest import CasoDeUsoFalso, devolver_caso, instalar_limitador_falso
+from tests.api.conftest import (
+    CasoDeUsoFalso,
+    devolver_caso,
+    instalar_limitador_falso,
+)
 from tests.ids import uid
 
-LISTADO = "/api/v1/conductores/{id}/solicitudes"
-RESPONDER = "/api/v1/solicitudes/{id}"
-VENCE = datetime(2026, 10, 3, 18, 45, 30, tzinfo=UTC)
-HORA_RTA = "2026-10-03T18:44:10Z"
-CUERPO = {"respuesta": "ACEPTADO", "hora_rta": HORA_RTA}
-
-PROVEEDORES_V4 = {
-    "listar": "obtener_caso_listar_solicitudes_conductor",
-    "responder": "obtener_caso_responder_solicitud",
+ID_CONDUCTOR = uid(1)
+LISTADO = "/api/v1/conductores/{id_conductor}/solicitudes"
+OFERTAS = "/api/v1/solicitudes/ofertas/lotes"
+VENCE_EN = datetime(2026, 10, 3, 18, 45, 30, tzinfo=UTC)
+VENCE_TEXTO = "2026-10-03T18:45:30Z"
+OTRO_ID = uuid4()
+PROVEEDORES = {
+    "listar": dependencias.obtener_caso_listar_solicitudes_conductor,
+    "recibir": dependencias.obtener_caso_recibir_ofertas,
 }
 
 
-def _solicitud(**cambios) -> Solicitud:
+def solicitud(**cambios) -> Solicitud:
     datos = {
-        "id": str(uid(340)),
-        "id_conductor": str(uid(1)),
-        "id_viaje": str(uid(5521)),
-        "estado": EstadoSolicitud.PENDIENTE,
-        "vence_en": VENCE,
+        "id": uuid4(),
+        "solicitud_id": uuid4(),
+        "id_conductor": ID_CONDUCTOR,
+        "tipo_vehiculo": TipoVehiculo.AUTO,
+        "origen_latitud": -34.6037,
+        "origen_longitud": -58.3816,
+        "destino_latitud": -34.6038,
+        "destino_longitud": -58.3817,
+        "vence_en": VENCE_EN,
     }
     datos.update(cambios)
     return Solicitud(**datos)
 
 
+def cuerpo_lote(**cambios) -> dict:
+    datos = {
+        "solicitud_id": str(uuid4()),
+        "origen_latitud": -34.6037,
+        "origen_longitud": -58.3816,
+        "destino_latitud": -34.6038,
+        "destino_longitud": -58.3817,
+        "tipo_vehiculo": "AUTO",
+        "ofertas": [{"oferta_id": str(uuid4()), "conductor_id": str(ID_CONDUCTOR)}],
+        "vence_en": VENCE_TEXTO,
+    }
+    datos.update(cambios)
+    return datos
+
+
 @pytest.fixture
 def casos_solicitudes() -> dict[str, CasoDeUsoFalso]:
-    aceptada = _solicitud(
-        estado=EstadoSolicitud.ACEPTADO,
-        respuesta=EstadoSolicitud.ACEPTADO,
-        hora_rta=datetime(2026, 10, 3, 18, 44, 10, tzinfo=UTC),
-    )
     return {
-        "listar": CasoDeUsoFalso([_solicitud()]),
-        "responder": CasoDeUsoFalso(aceptada),
+        "listar": CasoDeUsoFalso([solicitud()]),
+        "recibir": CasoDeUsoFalso(ResultadoLoteOfertas(solicitud_id=uuid4(), ofertas_recibidas=1)),
     }
 
 
@@ -69,77 +96,77 @@ def client_solicitudes(
     app = crear_app()
     app.dependency_overrides[obtener_cliente_jwks] = lambda: cliente_jwks
     instalar_limitador_falso(app)
-    for clave, nombre in PROVEEDORES_V4.items():
-        app.dependency_overrides[getattr(dependencias, nombre)] = devolver_caso(
-            casos_solicitudes[clave]
-        )
+    for clave, proveedor in PROVEEDORES.items():
+        app.dependency_overrides[proveedor] = devolver_caso(casos_solicitudes[clave])
     with TestClient(app) as test_client:
         yield test_client
     app.dependency_overrides.clear()
 
 
-# --- GET solicitudes del conductor -------------------------------------------------
+# --- GET /conductores/{id}/solicitudes ----------------------------------------------
 
 
-def test_listar_devuelve_las_solicitudes_del_conductor(
+def test_listar_devuelve_las_ofertas_con_ids_uuid(
     client_solicitudes, casos_solicitudes, headers_conductor_de
 ) -> None:
+    oferta = solicitud()
+    casos_solicitudes["listar"].resultado = [oferta]
+
     respuesta = client_solicitudes.get(
-        LISTADO.format(id=uid(1)), headers=headers_conductor_de(uid(1))
+        LISTADO.format(id_conductor=ID_CONDUCTOR), headers=headers_conductor_de(ID_CONDUCTOR)
     )
 
     assert respuesta.status_code == 200
     assert respuesta.json() == [
         {
-            "id": str(uid(340)),
-            "id_conductor": str(uid(1)),
-            "id_viaje": str(uid(5521)),
+            "oferta_id": str(oferta.id),
+            "solicitud_id": str(oferta.solicitud_id),
+            "id_conductor": str(oferta.id_conductor),
+            "tipo_vehiculo": "AUTO",
+            "origen_latitud": -34.6037,
+            "origen_longitud": -58.3816,
+            "destino_latitud": -34.6038,
+            "destino_longitud": -58.3817,
             "estado": "PENDIENTE",
-            "vence_en": "2026-10-03T18:45:30Z",
-            "respuesta": None,
-            "hora_rta": None,
+            "vence_en": VENCE_TEXTO,
         }
     ]
-    assert casos_solicitudes["listar"].llamadas == [{"id_conductor": uid(1), "estado": None}]
+    assert casos_solicitudes["listar"].llamadas == [{"id_conductor": ID_CONDUCTOR, "estado": None}]
 
 
-def test_listar_serializa_pendientes_vencidas_y_respondidas(
+def test_listar_serializa_pendientes_y_vencidas(
     client_solicitudes, casos_solicitudes, headers_operador
 ) -> None:
-    respondida = _solicitud(
-        id=uid(342),
-        estado=EstadoSolicitud.RECHAZADO,
-        respuesta=EstadoSolicitud.RECHAZADO,
-        hora_rta=datetime(2026, 10, 3, 18, 44, 10, tzinfo=UTC),
-    )
-    casos_solicitudes["listar"].resultado = [
-        _solicitud(id=uid(340)),
-        _solicitud(id=uid(341), estado=EstadoSolicitud.VENCIDA),
-        respondida,
-    ]
+    pendiente = solicitud()
+    vencida = solicitud(estado=EstadoSolicitud.VENCIDA)
+    casos_solicitudes["listar"].resultado = [pendiente, vencida]
 
-    respuesta = client_solicitudes.get(LISTADO.format(id=uid(1)), headers=headers_operador)
+    respuesta = client_solicitudes.get(
+        LISTADO.format(id_conductor=ID_CONDUCTOR), headers=headers_operador
+    )
 
     assert respuesta.status_code == 200
-    por_id = {solicitud["id"]: solicitud for solicitud in respuesta.json()}
-    assert por_id[str(uid(340))]["estado"] == "PENDIENTE"
-    assert por_id[str(uid(341))]["estado"] == "VENCIDA"
-    assert por_id[str(uid(341))]["respuesta"] is None
-    assert por_id[str(uid(342))]["estado"] == "RECHAZADO"
-    assert por_id[str(uid(342))]["respuesta"] == "RECHAZADO"
-    assert por_id[str(uid(342))]["hora_rta"] == HORA_RTA
+    por_oferta = {solicitud["oferta_id"]: solicitud for solicitud in respuesta.json()}
+    assert por_oferta[str(pendiente.id)]["estado"] == "PENDIENTE"
+    assert por_oferta[str(vencida.id)]["estado"] == "VENCIDA"
+    assert all(
+        "respuesta" not in s and "hora_rta" not in s and "id_viaje" not in s
+        for s in respuesta.json()
+    )
 
 
 def test_listar_admite_el_filtro_estado(
     client_solicitudes, casos_solicitudes, headers_operador
 ) -> None:
     respuesta = client_solicitudes.get(
-        LISTADO.format(id=uid(1)), params={"estado": "VENCIDA"}, headers=headers_operador
+        LISTADO.format(id_conductor=ID_CONDUCTOR),
+        params={"estado": "VENCIDA"},
+        headers=headers_operador,
     )
 
     assert respuesta.status_code == 200
     assert casos_solicitudes["listar"].llamadas == [
-        {"id_conductor": uid(1), "estado": EstadoSolicitud.VENCIDA}
+        {"id_conductor": ID_CONDUCTOR, "estado": EstadoSolicitud.VENCIDA}
     ]
 
 
@@ -147,7 +174,21 @@ def test_listar_con_estado_invalido_es_400(
     client_solicitudes, casos_solicitudes, headers_operador
 ) -> None:
     respuesta = client_solicitudes.get(
-        LISTADO.format(id=uid(1)), params={"estado": "CANCELADA"}, headers=headers_operador
+        LISTADO.format(id_conductor=ID_CONDUCTOR),
+        params={"estado": "ACEPTADO"},
+        headers=headers_operador,
+    )
+
+    assert respuesta.status_code == 400
+    assert respuesta.json()["codigo"] == "SOLICITUD_INVALIDA"
+    assert casos_solicitudes["listar"].llamadas == []
+
+
+def test_listar_con_id_de_ruta_no_uuid_es_400(
+    client_solicitudes, casos_solicitudes, headers_operador
+) -> None:
+    respuesta = client_solicitudes.get(
+        LISTADO.format(id_conductor="no-uuid"), headers=headers_operador
     )
 
     assert respuesta.status_code == 400
@@ -159,7 +200,7 @@ def test_el_conductor_lista_solo_las_suyas(
     client_solicitudes, casos_solicitudes, headers_conductor_de
 ) -> None:
     respuesta = client_solicitudes.get(
-        LISTADO.format(id=uid(99)), headers=headers_conductor_de(uid(1))
+        LISTADO.format(id_conductor=OTRO_ID), headers=headers_conductor_de(ID_CONDUCTOR)
     )
 
     assert respuesta.status_code == 403
@@ -170,7 +211,9 @@ def test_el_conductor_lista_solo_las_suyas(
 def test_el_servicio_no_lista_solicitudes(
     client_solicitudes, casos_solicitudes, headers_servicio
 ) -> None:
-    respuesta = client_solicitudes.get(LISTADO.format(id=uid(1)), headers=headers_servicio)
+    respuesta = client_solicitudes.get(
+        LISTADO.format(id_conductor=ID_CONDUCTOR), headers=headers_servicio
+    )
 
     assert respuesta.status_code == 403
     assert respuesta.json()["codigo"] == "SIN_PERMISOS"
@@ -180,119 +223,146 @@ def test_el_servicio_no_lista_solicitudes(
 def test_listar_de_un_conductor_inexistente_es_404(
     client_solicitudes, casos_solicitudes, headers_operador
 ) -> None:
-    casos_solicitudes["listar"].error = NoEncontrado("No existe el conductor 99")
+    casos_solicitudes["listar"].error = NoEncontrado(f"No existe el conductor {OTRO_ID}")
 
-    respuesta = client_solicitudes.get(LISTADO.format(id=uid(99)), headers=headers_operador)
+    respuesta = client_solicitudes.get(
+        LISTADO.format(id_conductor=OTRO_ID), headers=headers_operador
+    )
 
     assert respuesta.status_code == 404
     assert respuesta.json()["codigo"] == "NO_ENCONTRADO"
 
 
-# --- POST responder -------------------------------------------------------------------
+# --- POST /solicitudes/ofertas/lotes ---------------------------------------------------
 
 
-def test_responder_devuelve_la_solicitud_y_pasa_la_identidad(
-    client_solicitudes, casos_solicitudes, headers_conductor_de
+def test_recibir_ofertas_devuelve_el_resultado_y_pasa_los_uuids(
+    client_solicitudes, casos_solicitudes, headers_servicio
 ) -> None:
-    respuesta = client_solicitudes.post(
-        RESPONDER.format(id=uid(340)), json=CUERPO, headers=headers_conductor_de(uid(1))
-    )
+    cuerpo = cuerpo_lote()
+    esperado = casos_solicitudes["recibir"].resultado
+
+    respuesta = client_solicitudes.post(OFERTAS, json=cuerpo, headers=headers_servicio)
 
     assert respuesta.status_code == 200
-    cuerpo = respuesta.json()
-    assert cuerpo["id"] == str(uid(340))
-    assert cuerpo["estado"] == "ACEPTADO"
-    assert cuerpo["respuesta"] == "ACEPTADO"
-    assert cuerpo["hora_rta"] == HORA_RTA
-    assert casos_solicitudes["responder"].llamadas == [
-        {
-            "id_solicitud": uid(340),
-            "respuesta": EstadoSolicitud.ACEPTADO,
-            "hora_rta": datetime(2026, 10, 3, 18, 44, 10, tzinfo=UTC),
-            "identidad": Identidad(roles=frozenset({"conductor"}), id_conductor=uid(1)),
-        }
+    assert respuesta.json() == {
+        "solicitud_id": str(esperado.solicitud_id),
+        "ofertas_recibidas": 1,
+    }
+    [llamada] = casos_solicitudes["recibir"].llamadas
+    assert llamada["solicitud_id"] == UUID(cuerpo["solicitud_id"])
+    assert isinstance(llamada["solicitud_id"], UUID)
+    assert llamada["tipo_vehiculo"] is TipoVehiculo.AUTO
+    assert llamada["origen_latitud"] == -34.6037
+    assert llamada["destino_latitud"] == -34.6038
+    assert llamada["vence_en"] == VENCE_EN
+    assert llamada["ofertas"] == [
+        OfertaRecibida(
+            oferta_id=UUID(cuerpo["ofertas"][0]["oferta_id"]),
+            conductor_id=ID_CONDUCTOR,
+        )
     ]
 
 
-def test_responder_pasa_la_identidad_del_operador(
-    client_solicitudes, casos_solicitudes, headers_operador
+def test_mas_de_50_ofertas_llegan_al_caso_de_uso_que_responde_422(
+    client_solicitudes, casos_solicitudes, headers_servicio
 ) -> None:
-    respuesta = client_solicitudes.post(
-        RESPONDER.format(id=uid(340)),
-        json={**CUERPO, "respuesta": "RECHAZADO"},
-        headers=headers_operador,
-    )
+    cuerpo = cuerpo_lote()
+    cuerpo["ofertas"] = [
+        {"oferta_id": str(uuid4()), "conductor_id": str(uuid4())} for _ in range(51)
+    ]
+    casos_solicitudes["recibir"].error = DatosInvalidos("El lote debe tener entre 1 y 50 ofertas")
 
-    assert respuesta.status_code == 200
-    llamada = casos_solicitudes["responder"].llamadas[0]
-    assert llamada["respuesta"] is EstadoSolicitud.RECHAZADO
-    assert llamada["identidad"] == Identidad(roles=frozenset({"operador"}), id_operador=uid(7))
+    respuesta = client_solicitudes.post(OFERTAS, json=cuerpo, headers=headers_servicio)
 
-
-@pytest.mark.parametrize(
-    ("error", "status_code", "codigo"),
-    [
-        (NoEncontrado("No existe la solicitud 340"), 404, "NO_ENCONTRADO"),
-        (AccesoProhibido("La solicitud es de otro conductor"), 403, "ACCESO_PROHIBIDO"),
-        (SolicitudYaRespondida("Ya fue respondida"), 409, "SOLICITUD_YA_RESPONDIDA"),
-        (SolicitudVencida("Ya venció"), 410, "SOLICITUD_VENCIDA"),
-        (ConductorNoHabilitado("No está habilitado"), 422, "CONDUCTOR_NO_HABILITADO"),
-    ],
-    ids=["404", "403-ajena", "409", "410", "422"],
-)
-def test_responder_mapea_los_errores_del_caso_de_uso(
-    client_solicitudes, casos_solicitudes, headers_conductor_de, error, status_code, codigo
-) -> None:
-    casos_solicitudes["responder"].error = error
-
-    respuesta = client_solicitudes.post(
-        RESPONDER.format(id=uid(340)), json=CUERPO, headers=headers_conductor_de(uid(1))
-    )
-
-    assert respuesta.status_code == status_code
-    assert respuesta.json()["codigo"] == codigo
+    assert respuesta.status_code == 422
+    assert respuesta.json()["codigo"] == "DATOS_INVALIDOS"
+    assert len(casos_solicitudes["recibir"].llamadas) == 1
 
 
-def test_el_servicio_no_responde_solicitudes(
+def test_la_ruta_vieja_de_los_lotes_ya_no_existe(
     client_solicitudes, casos_solicitudes, headers_servicio
 ) -> None:
     respuesta = client_solicitudes.post(
-        RESPONDER.format(id=uid(340)), json=CUERPO, headers=headers_servicio
+        "/api/v1/solicitudes", json=cuerpo_lote(), headers=headers_servicio
     )
 
-    assert respuesta.status_code == 403
-    assert respuesta.json()["codigo"] == "SIN_PERMISOS"
-    assert casos_solicitudes["responder"].llamadas == []
+    assert respuesta.status_code == 404
+    assert casos_solicitudes["recibir"].llamadas == []
+
+
+def test_solo_el_rol_servicio_recibe_ofertas(
+    client_solicitudes, casos_solicitudes, headers_conductor_de, headers_operador
+) -> None:
+    for headers in (headers_conductor_de(ID_CONDUCTOR), headers_operador):
+        respuesta = client_solicitudes.post(OFERTAS, json=cuerpo_lote(), headers=headers)
+        assert respuesta.status_code == 403
+        assert respuesta.json()["codigo"] == "SIN_PERMISOS"
+    assert casos_solicitudes["recibir"].llamadas == []
+
+
+def test_recibir_ofertas_con_token_de_servicio_sin_identidad_de_conductor(
+    client_solicitudes, crear_token
+) -> None:
+    token = crear_token(roles=["servicio"])
+    respuesta = client_solicitudes.post(
+        OFERTAS, json=cuerpo_lote(), headers={"Authorization": f"Bearer {token}"}
+    )
+
+    assert respuesta.status_code == 200
 
 
 @pytest.mark.parametrize(
     "cuerpo",
     [
         {},
-        {"respuesta": "ACEPTADO"},
-        {"hora_rta": HORA_RTA},
-        {"respuesta": "PENDIENTE", "hora_rta": HORA_RTA},
-        {"respuesta": "ACEPTADO", "hora_rta": "ayer"},
-        {"respuesta": "ACEPTADO", "hora_rta": "2026-10-03T18:44:10"},
-        {"respuesta": "ACEPTADO", "hora_rta": "2026-10-03"},
+        {"solicitud_id": "no-uuid"},
+        {"ofertas": []},
+        {"ofertas": [{"oferta_id": str(uuid4()), "conductor_id": 1}]},
+        {"origen_latitud": 91},
+        {"origen_longitud": -181},
+        {"destino_latitud": 91},
+        {"destino_longitud": 181},
+        {"vence_en": "2026-10-03T18:45:30"},
     ],
     ids=[
         "vacio",
-        "sin-hora",
-        "sin-respuesta",
-        "respuesta-invalida",
-        "hora-invalida",
-        "hora-sin-zona",
-        "solo-fecha",
+        "solicitud-id",
+        "sin-ofertas",
+        "conductor-id",
+        "latitud",
+        "longitud",
+        "destino-latitud",
+        "destino-longitud",
+        "vence-sin-zona",
     ],
 )
-def test_responder_con_cuerpo_invalido_es_400(
-    client_solicitudes, casos_solicitudes, headers_conductor_de, cuerpo
+def test_recibir_ofertas_con_cuerpo_invalido_es_400(
+    client_solicitudes, casos_solicitudes, headers_servicio, cuerpo
 ) -> None:
-    respuesta = client_solicitudes.post(
-        RESPONDER.format(id=uid(340)), json=cuerpo, headers=headers_conductor_de(uid(1))
-    )
+    respuesta = client_solicitudes.post(OFERTAS, json=cuerpo, headers=headers_servicio)
 
     assert respuesta.status_code == 400
     assert respuesta.json()["codigo"] == "SOLICITUD_INVALIDA"
-    assert casos_solicitudes["responder"].llamadas == []
+    assert casos_solicitudes["recibir"].llamadas == []
+
+
+@pytest.mark.parametrize(
+    ("error", "status_code", "codigo"),
+    [
+        (NoEncontrado("No existe el conductor"), 404, "NO_ENCONTRADO"),
+        (SolicitudDuplicada("La oferta ya existe"), 409, "SOLICITUD_DUPLICADA"),
+        (DatosInvalidos("La coordenada es inválida"), 422, "DATOS_INVALIDOS"),
+        (ConductorNoHabilitado("No está habilitado"), 422, "CONDUCTOR_NO_HABILITADO"),
+    ],
+    ids=["404", "409", "422-datos", "422-habilitacion"],
+)
+def test_recibir_ofertas_mapea_los_erros_del_caso_de_uso(
+    client_solicitudes, casos_solicitudes, headers_servicio, error, status_code, codigo
+) -> None:
+    casos_solicitudes["recibir"].error = error
+
+    respuesta = client_solicitudes.post(OFERTAS, json=cuerpo_lote(), headers=headers_servicio)
+
+    assert respuesta.status_code == status_code
+    assert respuesta.json()["codigo"] == codigo

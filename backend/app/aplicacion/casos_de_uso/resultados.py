@@ -94,3 +94,9 @@ class UbicacionDelConductor:
     latitud: float | None
     longitud: float | None
     fecha_act_ubic: datetime | None
+
+
+@dataclass(frozen=True)
+class ResultadoLoteOfertas:
+    solicitud_id: UUID
+    ofertas_recibidas: int
