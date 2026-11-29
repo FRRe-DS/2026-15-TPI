@@ -5,9 +5,9 @@ from app.aplicacion.casos_de_uso.resultados import DocumentoDeConductor
 from app.dominio.documento import EstadoDocumento
 from app.dominio.errores import DatosInvalidos, NoEncontrado
 
-from tests.api.conftest import documento_de_prueba
+from tests.api.conftest import ID_CONDUCTOR, documento_de_prueba
 
-URL = "/api/v1/conductores/1/documentacion"
+URL = f"/api/v1/conductores/{ID_CONDUCTOR}/documentacion"
 
 PAYLOAD = {
     "tipo": "LICENCIA",
@@ -25,13 +25,13 @@ def test_registra_licencia_vigente(client, casos, headers_conductor) -> None:
     assert respuesta.status_code == 201
     cuerpo = respuesta.json()
     assert cuerpo["tipo"] == "LICENCIA"
-    assert cuerpo["id_conductor"] == 1
+    assert cuerpo["id_conductor"] == str(ID_CONDUCTOR)
     assert cuerpo["estado"] == "VIGENTE"
     assert cuerpo["url_archivo"] == PAYLOAD["url_archivo"]
 
     assert casos["registrar_licencia"].llamadas == [
         {
-            "id_conductor": 1,
+            "id_conductor": ID_CONDUCTOR,
             "numero": "LIC-1",
             "categoria": "B1",
             "fecha_emision": date(2020, 1, 1),
@@ -43,7 +43,7 @@ def test_registra_licencia_vigente(client, casos, headers_conductor) -> None:
 
 def test_devuelve_estado_vencido(client, casos, headers_conductor) -> None:
     casos["registrar_licencia"].resultado = DocumentoDeConductor(
-        id_conductor=1,
+        id_conductor=ID_CONDUCTOR,
         documento=documento_de_prueba(),
         estado=EstadoDocumento.VENCIDO,
     )
@@ -77,7 +77,7 @@ def test_fecha_invalida_responde_400(client, headers_conductor) -> None:
 
 
 def test_conductor_inexistente_responde_404(client, casos, headers_conductor) -> None:
-    casos["registrar_licencia"].error = NoEncontrado("No existe el conductor 1")
+    casos["registrar_licencia"].error = NoEncontrado(f"No existe el conductor {ID_CONDUCTOR}")
 
     respuesta = client.post(URL, json=PAYLOAD, headers=headers_conductor)
 

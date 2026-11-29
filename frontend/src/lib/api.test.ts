@@ -23,7 +23,7 @@ describe("listarConductores", () => {
   it("envía Authorization: Bearer, llama a GET {API_URL}/conductores y devuelve el listado", async () => {
     const mockConductores: ConductorConUbicacion[] = [
       {
-        id: 1,
+        id: "f63081d8-0a92-5d4b-b95c-24478eef301c",
         dni: "12345678",
         nombre: "Juan",
         apellido: "Pérez",
@@ -35,7 +35,7 @@ describe("listarConductores", () => {
         documentos: [],
         vehiculos: [
           {
-            id: 10,
+            id: "85b700d7-a8e9-5af0-8195-0a8615066ccb",
             tipo: "AUTO",
             patente: "AB123CD",
             marca: "Toyota",

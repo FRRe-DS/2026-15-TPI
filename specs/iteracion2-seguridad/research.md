@@ -5,7 +5,7 @@
 - **API**: Python 3.12 y FastAPI. La validación JWT existente usa PyJWT/JWKS dentro de una dependencia síncrona.
 - **Entorno**: Docker Compose en la raíz; PostgreSQL, Keycloak, migraciones, seed, API y frontend. La imagen `backend/Dockerfile` ya ejecuta como usuario no privilegiado y se comparte entre API, migraciones y seed.
 - **CI**: `.github/workflows/ci.yml` corre en pull requests y pushes a `dev`/`main`. El job `ci` agrega los resultados de lint, contrato, pruebas, smoke test y frontend.
-- **Contrato**: `docs/contract/openapi.yaml` 1.2.0; errores JSON existentes con `codigo` y `mensaje`.
+- **Contrato**: `docs/contract/openapi.yaml` 3.0.0; errores JSON existentes con `codigo` y `mensaje`.
 - `.specify/` no existe en este checkout; la planificación sigue la estructura de `specs/iteracion1/` y de las otras áreas de Iteración 2.
 
 ## Decisiones de diseño

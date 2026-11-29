@@ -31,16 +31,16 @@ VEHICULO = {
 }
 
 
-def _crear_conductor(cliente: TestClient, headers: dict[str, str]) -> int:
+def _crear_conductor(cliente: TestClient, headers: dict[str, str]) -> str:
     respuesta = cliente.post("/api/v1/conductores", json=CONDUCTOR, headers=headers)
     assert respuesta.status_code == 201, respuesta.text
-    return int(respuesta.json()["id"])
+    return respuesta.json()["id"]
 
 
 def _crear_vehiculo(
     cliente: TestClient,
     headers: dict[str, str],
-    id_conductor: int,
+    id_conductor: str,
 ) -> httpx.Response:
     return cliente.post(
         f"/api/v1/conductores/{id_conductor}/vehiculos",

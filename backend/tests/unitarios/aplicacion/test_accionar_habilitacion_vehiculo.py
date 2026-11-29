@@ -24,6 +24,7 @@ observar no los toca.
 
 import itertools
 from datetime import UTC, datetime, timedelta
+from uuid import UUID, uuid4
 
 import pytest
 from app.aplicacion.casos_de_uso.accionar_habilitacion_vehiculo import (
@@ -42,7 +43,7 @@ from tests.unitarios.fakes.reloj_fijo import RelojFijo
 from tests.unitarios.fakes.repositorios_en_memoria import UnidadDeTrabajoEnMemoria
 
 AHORA = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
-ID_OPERADOR = 7
+ID_OPERADOR = uuid4()
 MOTIVO = "Documentacion revisada"
 
 PENDIENTE = EstadoHabilitacion.PENDIENTE
@@ -286,9 +287,10 @@ def test_lanza_no_encontrado_y_no_persiste_nada(accionar, uow, caso):
     otro = sembrar_conductor(uow, "30000002")
     vehiculo = sembrar_vehiculo(uow, duenio.id, PENDIENTE)
     alta = sembrar_evento_de_alta(uow, vehiculo.id)
+    id_vehiculo_inexistente = uuid4()
     ids = {
-        "vehiculo_inexistente": (duenio.id, vehiculo.id + 1),
-        "conductor_inexistente": (otro.id + 1, vehiculo.id),
+        "vehiculo_inexistente": (duenio.id, id_vehiculo_inexistente),
+        "conductor_inexistente": (uuid4(), vehiculo.id),
         "vehiculo_de_otro_conductor": (otro.id, vehiculo.id),
     }
     id_conductor, id_vehiculo = ids[caso]
@@ -304,7 +306,7 @@ def test_lanza_no_encontrado_y_no_persiste_nada(accionar, uow, caso):
 
     assert estado_guardado(uow, duenio.id, vehiculo.id) is PENDIENTE
     assert uow.habilitaciones.historial_vehiculo(vehiculo.id) == [alta]
-    assert uow.habilitaciones.historial_vehiculo(vehiculo.id + 1) == []
+    assert uow.habilitaciones.historial_vehiculo(uuid4()) == []
 
 
 def test_toma_el_vehiculo_con_bloqueo_de_fila_una_sola_vez(accionar, uow):
@@ -495,7 +497,7 @@ def test_una_transicion_no_permitida_no_toca_los_tipos_de_servicio(
     assert habilitados_guardados(uow, conductor.id, vehiculo.id) == [True, False]
 
 
-def test_los_eventos_devueltos_traen_id_distinto_y_el_nuevo_es_mayor_que_el_del_alta(accionar, uow):
+def test_los_eventos_devueltos_traen_id_distinto_y_en_orden_de_alta(accionar, uow):
     conductor = sembrar_conductor(uow)
     vehiculo = sembrar_vehiculo(uow, conductor.id, PENDIENTE)
     sembrar_evento_de_alta(uow, vehiculo.id)
@@ -518,4 +520,5 @@ def test_los_eventos_devueltos_traen_id_distinto_y_el_nuevo_es_mayor_que_el_del_
     ids = [evento.id for evento in resultado.eventos]
     assert len(ids) == 3
     assert all(id_evento is not None for id_evento in ids)
-    assert ids == sorted(set(ids))  # distintos y crecientes: el alta primero, el nuevo ultimo
+    assert all(isinstance(id_evento, UUID) for id_evento in ids)
+    assert len(set(ids)) == 3  # distintos: el alta primero, el nuevo ultimo

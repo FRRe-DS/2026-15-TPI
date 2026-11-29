@@ -23,7 +23,7 @@ export type TipoServicio = "PASAJEROS" | "ENVIOS";
 export type EstadoDocumento = "VIGENTE" | "VENCIDO";
 
 export interface DocumentoConductor {
-  id_conductor: number;
+  id_conductor: string;
   tipo: string;
   numero: string;
   categoria?: string;
@@ -34,7 +34,7 @@ export interface DocumentoConductor {
 }
 
 export interface VehiculoResumen {
-  id: number;
+  id: string;
   tipo: TipoVehiculo;
   patente: string;
   marca: string;
@@ -44,7 +44,7 @@ export interface VehiculoResumen {
 }
 
 export interface Conductor {
-  id: number;
+  id: string;
   dni: string;
   nombre: string;
   apellido: string;

@@ -22,6 +22,7 @@ from app.api import dependencias
 from app.api.configuracion import Settings, obtener_configuracion
 from app.api.main import crear_app
 from app.api.seguridad import obtener_cliente_jwks
+from app.infraestructura.db.ids import id_uuid_legacy
 from app.infraestructura.repositorios.sql_unidad_de_trabajo import SqlUnidadDeTrabajo
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi import FastAPI
@@ -34,6 +35,7 @@ URL_DE_PRUEBA = "http://localhost:8080"
 REALM = "m3"
 EMISOR = f"{URL_DE_PRUEBA}/realms/{REALM}"
 KID_PRUEBA = "concurrencia-key-1"
+ID_OPERADOR = id_uuid_legacy("operador", 101)
 DATABASE_URL_DE_PRUEBA = "postgresql+psycopg://test:test@localhost:5432/test"
 CANTIDAD_DE_SOLICITUDES = 20
 ESPERA_MAXIMA_DE_LA_BARRERA = 10
@@ -89,12 +91,14 @@ def headers_conductor(crear_token) -> dict[str, str]:
     propio `id_conductor`, y estas pruebas operan sobre conductores recién creados, cuyo id
     se conoce recién después del alta. El nombre se conserva para no tocar las pruebas.
     """
-    return {"Authorization": f"Bearer {crear_token(roles=['operador'], id_operador=7)}"}
+    return {
+        "Authorization": f"Bearer {crear_token(roles=['operador'], id_operador=str(ID_OPERADOR))}"
+    }
 
 
 @pytest.fixture
 def headers_operador(crear_token) -> dict[str, str]:
-    token = crear_token(roles=["operador"], id_operador=7)
+    token = crear_token(roles=["operador"], id_operador=str(ID_OPERADOR))
     return {"Authorization": f"Bearer {token}"}
 
 
@@ -102,6 +106,7 @@ def headers_operador(crear_token) -> dict[str, str]:
 def configuracion_concurrencia() -> Settings:
     return Settings(
         KEYCLOAK_URL=URL_DE_PRUEBA,
+        KEYCLOAK_PUBLIC_URL=URL_DE_PRUEBA,
         KEYCLOAK_REALM=REALM,
         DATABASE_URL=DATABASE_URL_DE_PRUEBA,
         RATE_LIMIT_HMAC_SECRET="concurrency-test-hmac-secret-shared-by-instances",

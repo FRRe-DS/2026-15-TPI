@@ -19,7 +19,7 @@ from app.dominio.disponibilidad import (
     marcar_ocupado,
     puede_quedar_disponible,
 )
-from app.dominio.errores import ConductorNoHabilitado, DatosInvalidos
+from app.dominio.errores import ConductorNoHabilitado, DatosInvalidos, TransicionInvalida
 from app.dominio.habilitacion import EstadoHabilitacion
 from app.dominio.vehiculo import TipoServicio, TipoVehiculo, Vehiculo
 
@@ -365,17 +365,36 @@ def test_marcar_ocupado_lanza_si_no_cumple_la_regla_y_no_cambia_nada(
 # --- pedir OCUPADO y coherencia del vehiculo activo ---
 
 
-@pytest.mark.parametrize("estado_inicial", list(EstadoConductor))
-def test_pedir_ocupado_lanza_datos_invalidos_y_no_cambia_nada(estado_inicial):
+@pytest.mark.parametrize(
+    ("estado_inicial", "error", "cambia"),
+    [
+        (EstadoConductor.DESCONECTADO, TransicionInvalida, False),
+        (EstadoConductor.CONECTADO, TransicionInvalida, False),
+        (EstadoConductor.DISPONIBLE, None, True),
+        (EstadoConductor.OCUPADO, None, False),
+    ],
+    ids=["desconectado", "conectado", "disponible", "ya-ocupado"],
+)
+def test_pedir_ocupado_respeta_la_transicion_desde_el_estado_actual(estado_inicial, error, cambia):
     conductor = crear_conductor(estado=estado_inicial, id_vehiculo_activo=5)
 
-    with pytest.raises(DatosInvalidos):
-        aplicar_cambio_estado(
+    if error is not None:
+        with pytest.raises(error):
+            aplicar_cambio_estado(
+                conductor, crear_vehiculo(), estado=EstadoConductor.OCUPADO, ahora=AHORA
+            )
+    else:
+        hubo_cambio = aplicar_cambio_estado(
             conductor, crear_vehiculo(), estado=EstadoConductor.OCUPADO, ahora=AHORA
         )
+        assert hubo_cambio is cambia
 
-    assert conductor.estado is estado_inicial
-    assert conductor.fecha_ultimo_cambio_estado == ANTES
+    assert (
+        conductor.estado is EstadoConductor.OCUPADO
+        if cambia
+        else conductor.estado is estado_inicial
+    )
+    assert conductor.fecha_ultimo_cambio_estado == (AHORA if cambia else ANTES)
 
 
 def test_quitar_el_vehiculo_pasando_el_vehiculo_anterior_lanza_y_no_cambia_nada():

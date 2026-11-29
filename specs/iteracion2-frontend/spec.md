@@ -2,20 +2,20 @@
 
 **Grupo 15 · Módulo M3 (Conductores y Vehículos) · Equipo de Frontend**
 
-**Plan**: [plan.md](./plan.md) | **Tareas**: [tasks.md](./tasks.md) | **Contrato**: `docs/contract/openapi.yaml` (1.2.0)
+**Plan**: [plan.md](./plan.md) | **Tareas**: [tasks.md](./tasks.md) | **Contrato**: `docs/contract/openapi.yaml` (3.0.0)
 
 ## Resumen
 
-La Iteración 1 dejó una sola pantalla: el listado de conductores. En la Iteración 2 el frontend pasa «de mocks a la API real» (diapositiva de la cátedra) y suma la **app del conductor**, con las funcionalidades que indicaron los profesores:
+La Iteración 1 dejó una sola pantalla: el listado de conductores. En la Iteración 2 el frontend pasa «de mocks a la API real» (diapositiva de la cátedra). El diseño de la **app del conductor** se documenta con las funcionalidades que indicaron los profesores, pero **esta tanda no crea pantallas nuevas**: solo adapta tipos, mocks y el listado existente al contrato 3.0.0.
 
 - Iniciar sesión.
 - Ponerse en línea (disponible para trabajar).
-- Recibir pedidos y aceptarlos o rechazarlos.
-- Confirmar cuando sube el pasajero.
-- Finalizar el viaje.
+- Recibir ofertas y ver cuáles siguen pendientes o vencieron; la aceptación o el rechazo se gestionan en M5, fuera de M3.
+- Confirmar cuando sube el pasajero (estado local de la pantalla).
+- Finalizar el viaje pidiendo `DISPONIBLE` a M3.
 - Enviar la ubicación simulada al M4 durante el viaje. No se muestra mapa.
 
-El equipo decide el diseño. El trabajo se hace en dos fases: primero con datos mock, sin depender del backend, y después contra la API real.
+El equipo decide el diseño. El trabajo se hace en dos fases: primero con datos mock, sin depender del backend, y después contra la API real. Las historias US1–US5 describen ese diseño; no se implementan en esta tanda de documentación y ajuste de tipos.
 
 ## Historias de usuario
 
@@ -40,17 +40,17 @@ Como conductor quiero cambiar mi estado (`DESCONECTADO`, `CONECTADO`, `DISPONIBL
 2. Al pedir `DISPONIBLE` sin habilitación o sin vehículo activo aprobado, se muestra el error `CONDUCTOR_NO_HABILITADO` (422) y el estado no cambia.
 3. Mientras se guarda se ve el estado de carga, y ante un fallo se ve el estado de error.
 
-### US3 — Pedidos entrantes (P1)
+### US3 — Ofertas entrantes (P1)
 
-Como conductor quiero ver mis solicitudes y aceptarlas o rechazarlas.
+Como conductor quiero ver las ofertas que M5 me envió y su estado.
 
 **Escenarios de aceptación**
 
-1. Se listan las solicitudes con su estado (`PENDIENTE`, `ACEPTADO`, `RECHAZADO`, `VENCIDA`). Solo las `PENDIENTE` tienen botones de aceptar y rechazar.
-2. Cada solicitud pendiente muestra cuánto falta para que venza (`vence_en`) y, al vencer, deja de ofrecer los botones.
-3. Sin solicitudes se muestra «No hay solicitudes».
-4. Si la oferta ya venció (410) se muestra «oferta vencida». Si hay conflicto (409) se muestra el conflicto.
-5. Al aceptar, el conductor pasa a `OCUPADO` y la app lo lleva al viaje en curso.
+1. Se listan las ofertas con `oferta_id`, `solicitud_id`, datos del viaje y estado (`PENDIENTE` o `VENCIDA`, calculado con `vence_en`).
+2. Cada oferta pendiente muestra cuánto falta para que venza; al vencer deja de mostrarse como pendiente.
+3. Sin ofertas se muestra «No hay solicitudes».
+4. La app no envía a M3 `respuesta` ni `hora_rta`: la aceptación y el rechazo son responsabilidad de M5.
+5. Tras aceptar en M5, M3 recibe `PATCH /estado` con `OCUPADO` y la app muestra el viaje en curso.
 
 ### US4 — Viaje en curso (P2)
 
@@ -58,7 +58,7 @@ Como conductor quiero confirmar que subió el pasajero y finalizar el viaje.
 
 **Escenarios de aceptación**
 
-1. Tras aceptar una solicitud se muestra el viaje en curso.
+1. Tras el `PATCH` que deja al conductor `OCUPADO` se muestra el viaje en curso.
 2. «Pasajero subió» avanza el paso mostrado.
 3. «Finalizar viaje» pide el estado `DISPONIBLE`, libera al conductor y vuelve a las solicitudes.
 
@@ -75,7 +75,7 @@ Como conductor quiero que la app informe mi ubicación durante el viaje para que
 
 ### US6 — Listado de conductores (ya existe)
 
-La pantalla de la Iteración 1 se mantiene como vista de operador y servicio. Se actualiza al contrato 1.2.0 y muestra badges por estado de habilitación.
+La pantalla de la Iteración 1 se mantiene como vista de operador y servicio. Se actualiza al contrato 3.0.0 y muestra badges por estado de habilitación.
 
 **Escenarios de aceptación**
 
@@ -88,26 +88,28 @@ La pantalla de la Iteración 1 se mantiene como vista de operador y servicio. Se
 - **FR-001**: Toda pantalla del conductor tiene estados de carga, error y vacío.
 - **FR-002**: Las pantallas funcionan con datos mock sin backend (`USE_MOCK=true`) y con la API real (`USE_MOCK=false`), sin cambiar el código de las pantallas.
 - **FR-003**: Los errores de la API se muestran a partir de `{codigo, mensaje}`.
-- **FR-004**: El frontend consume el contrato 1.2.0: `estado` operativo en lugar de `conectado` y `disponible`, más `id_vehiculo_activo`, `puntaje_promedio` y `cantidad_calificaciones`.
-- **FR-005**: Al responder una solicitud se envía `respuesta` y `hora_rta` (fecha y hora, obligatoria en el contrato).
+- **FR-004**: El frontend consume el contrato 3.0.0: `estado` operativo en lugar de `conectado` y `disponible`, más `id_vehiculo_activo`, `puntaje_promedio` y `cantidad_calificaciones`.
+- **FR-005**: La app no envía `respuesta` ni `hora_rta` a M3; esos campos no existen en el contrato 3.0.0. El cambio a `OCUPADO` se hace con `PATCH /conductores/{id}/estado`.
 - **FR-006**: Una ubicación `null` se trata como desconocida.
 
 ## Fuera de alcance
 
+- Pantallas nuevas en esta tanda (`login`, `estado`, `solicitudes`, `viaje`): solo se documentan para cuando se implementen.
 - Mapa y GPS real.
 - Calificaciones, documentación y alta de conductores o vehículos desde la app del conductor.
+- Aceptación o rechazo de ofertas contra M3 (la operación quedó fuera del contrato 3.0.0 y la hace M5).
 - Endpoint propio para «pasajero subió» (el contrato no lo tiene): es un estado local de la pantalla.
 - Cambios al backend, al contrato o al realm de Keycloak.
 
 ## Criterios de éxito
 
-- **SC-001**: Un conductor de prueba recorre sin errores login, disponible, pedido, aceptar y finalizar, primero en modo mock y después contra la API real.
+- **SC-001**: Un conductor de prueba recorre sin errores login, disponible, lectura de ofertas, paso a `OCUPADO` y finalizar, primero en modo mock y después contra la API real.
 - **SC-002**: `npm run test`, `npm run lint` y `npm run build` pasan en verde en CI.
 - **SC-003**: Cada pantalla muestra los tres estados (carga, error y vacío) y coincide con su diseño.
 - **SC-004**: El `frontend/README.md` explica cómo correr en modo mock y en modo real.
 
 ## Supuestos y dependencias
 
-- Todo lo que necesita el backend (`estado`, `ubicacion`, `solicitudes`) está en el contrato 1.2.0 pero **todavía no está mergeado en `dev`**. Los mocks permiten avanzar hasta que se publique. La integración real está bloqueada hasta entonces (ver [plan.md](./plan.md)).
-- El token del conductor trae el claim entero `id_conductor` (contrato, `bearerAuth`) y el realm `m3` ya lo mapea.
-- «Finalizar viaje» como `PATCH` a `DISPONIBLE` falta acordarlo con M4 y M6.
+- `docs/contract/openapi.yaml` ya contiene 3.0.0 con `estado`, `ubicacion`, `solicitudes` y calificaciones. La integración real depende de que el backend esté desplegado; los mocks permiten avanzar mientras tanto (ver [plan.md](./plan.md)).
+- El token del conductor trae el claim UUID `id_conductor` (contrato, `bearerAuth`) y el realm `m3` ya lo mapea como cadena.
+- «Finalizar viaje» usa `PATCH /conductores/{id}/estado` con `DISPONIBLE`, ya incluido en el contrato.

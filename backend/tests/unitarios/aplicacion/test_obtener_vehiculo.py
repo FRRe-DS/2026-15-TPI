@@ -13,6 +13,7 @@ conductor.
 """
 
 from datetime import UTC, date, datetime
+from uuid import uuid4
 
 import pytest
 from app.aplicacion.casos_de_uso.obtener_vehiculo import ObtenerVehiculo
@@ -146,15 +147,15 @@ def test_lanza_no_encontrado_si_el_conductor_no_existe(obtener_vehiculo, uow):
     sembrado = sembrar_vehiculo(uow, conductor.id)
 
     with pytest.raises(NoEncontrado):
-        obtener_vehiculo.ejecutar(id_conductor=conductor.id + 1, id_vehiculo=sembrado.id)
+        obtener_vehiculo.ejecutar(id_conductor=uuid4(), id_vehiculo=sembrado.id)
 
 
 def test_lanza_no_encontrado_si_el_vehiculo_no_existe(obtener_vehiculo, uow):
     conductor = sembrar_conductor(uow)
-    sembrado = sembrar_vehiculo(uow, conductor.id)
+    sembrar_vehiculo(uow, conductor.id)
 
     with pytest.raises(NoEncontrado):
-        obtener_vehiculo.ejecutar(id_conductor=conductor.id, id_vehiculo=sembrado.id + 1)
+        obtener_vehiculo.ejecutar(id_conductor=conductor.id, id_vehiculo=uuid4())
 
 
 def test_lanza_no_encontrado_si_el_vehiculo_pertenece_a_otro_conductor(obtener_vehiculo, uow):

@@ -11,6 +11,8 @@ repositorio SQL los ordena por nombre y el fake en memoria por registro, asi que
 comparan como conjunto. Lanza NoEncontrado si el vehiculo no existe o es de otro conductor.
 """
 
+from uuid import uuid4
+
 import pytest
 from app.aplicacion.casos_de_uso.listar_tipos_servicio_vehiculo import (
     ListarTiposServicioVehiculo,
@@ -95,10 +97,10 @@ def test_no_mezcla_los_tipos_de_servicio_de_otro_vehiculo(listar_tipos_servicio,
 
 def test_lanza_no_encontrado_si_el_vehiculo_no_existe(listar_tipos_servicio, uow):
     conductor = sembrar_conductor(uow)
-    vehiculo = sembrar_vehiculo(uow, conductor.id)
+    sembrar_vehiculo(uow, conductor.id)
 
     with pytest.raises(NoEncontrado):
-        listar_tipos_servicio.ejecutar(id_conductor=conductor.id, id_vehiculo=vehiculo.id + 1)
+        listar_tipos_servicio.ejecutar(id_conductor=conductor.id, id_vehiculo=uuid4())
 
 
 def test_lanza_no_encontrado_si_el_vehiculo_es_de_otro_conductor(listar_tipos_servicio, uow):

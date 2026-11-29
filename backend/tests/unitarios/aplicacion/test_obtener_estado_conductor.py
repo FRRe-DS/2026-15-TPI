@@ -11,6 +11,7 @@ conductor. El resultado no incluye la ubicacion. Lanza NoEncontrado si el conduc
 """
 
 from datetime import UTC, datetime
+from uuid import uuid4
 
 import pytest
 from app.aplicacion.casos_de_uso.obtener_estado_conductor import ObtenerEstadoConductor
@@ -21,7 +22,7 @@ from tests.unitarios.fakes.repositorios_en_memoria import UnidadDeTrabajoEnMemor
 
 FECHA_DE_ALTA = datetime(2026, 1, 10, 9, 0, tzinfo=UTC)
 FECHA_DE_CAMBIO = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
-ID_VEHICULO_ACTIVO = 5
+ID_VEHICULO_ACTIVO = uuid4()
 
 
 @pytest.fixture
@@ -105,7 +106,7 @@ def test_el_resultado_no_incluye_la_ubicacion(uow, obtener_estado):
 
 
 def test_conductor_inexistente_lanza_no_encontrado(uow, obtener_estado):
-    conductor = guardar_conductor(uow)
+    guardar_conductor(uow)
 
     with pytest.raises(NoEncontrado):
-        obtener_estado.ejecutar(id_conductor=conductor.id + 1)
+        obtener_estado.ejecutar(id_conductor=uuid4())

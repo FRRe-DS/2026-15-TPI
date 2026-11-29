@@ -9,10 +9,10 @@ Punto de sincronización entre el **Stack 3** (emite, vía Keycloak), el **Stack
 | `iss` | texto | Debe coincidir con el emisor configurado | sin cambios |
 | `exp` | número | Token vencido → `401` | sin cambios |
 | `realm_access.roles` | lista | Contiene `operador`, `conductor` y/o `servicio` | suma `servicio` |
-| `id_operador` | entero | Solo operadores; se guarda en el evento de habilitación | sin cambios |
-| `id_conductor` | entero | Solo conductores; identifica al conductor dueño del token | **nuevo** |
+| `id_operador` | UUID | Solo operadores; se guarda en el evento de habilitación | cambia de entero a UUID |
+| `id_conductor` | UUID | Solo conductores; identifica al conductor dueño del token | **nuevo** |
 
-- `id_conductor` y `id_operador` deben ser enteros. Un valor booleano no es válido.
+- `id_conductor` y `id_operador` deben ser UUID. Un valor booleano no es válido.
 - Un token de rol `servicio` no necesita otro claim: la cuenta técnica de M4 solo trae el rol. Es de solo lectura.
 - El backend no usa el `id_conductor` del cuerpo ni de la consulta para decidir el acceso: siempre el del token.
 
@@ -21,10 +21,10 @@ Punto de sincronización entre el **Stack 3** (emite, vía Keycloak), el **Stack
 1. Sin encabezado `Authorization: Bearer ...`, firma inválida, token vencido o emisor distinto → `401`.
 2. Un token sin ningún rol reconocido (`operador`, `conductor`, `servicio`) → `403`.
 3. Cada operación admite ciertos roles (matriz de abajo). Un rol que no está admitido → `403` `SIN_PERMISOS`. El rol `servicio` solo puede leer: cualquier escritura → `403`.
-4. Un token de conductor sin `id_conductor` numérico → `403` `ACCESO_PROHIBIDO` en cualquier operación sobre un conductor.
+4. Un token de conductor sin un `id_conductor` con formato UUID → `403` `ACCESO_PROHIBIDO` en cualquier operación sobre un conductor.
 5. Un conductor que opera sobre el `id_conductor` de otro → `403` `ACCESO_PROHIBIDO`. Esto se evalúa **antes** de buscar el recurso: aunque el otro conductor no exista, la respuesta es `403` y no `404`.
 6. Con varios roles en el token, vale lo que permita cualquiera de ellos. Si un token es de conductor y de operador, el acceso de operador no queda limitado por el `id_conductor`.
-7. Las acciones de habilitación exigen además un `id_operador` numérico (sin cambios).
+7. Las acciones de habilitación exigen además un `id_operador` UUID (sin cambios).
 
 ## Matriz de acceso por operación
 
@@ -48,13 +48,15 @@ Punto de sincronización entre el **Stack 3** (emite, vía Keycloak), el **Stack
 | 14 | `PATCH /conductores/{id}/estado` | sí | propio | — |
 | 15 | `GET /conductores/{id}/ubicacion` | sí | propio | sí |
 | 16 | `GET /conductores/{id}/solicitudes` | sí | propio | — |
-| 17 | `POST /solicitudes/{id_solicitud}` | sí | solo si es la dueña | — |
+| 17 | `POST /solicitudes` | — | — | sí (M5) |
+| 18 | `POST /conductores/{id}/calificaciones` | — | — | sí (M2) |
+| 19 | `POST /conductores/{id}/calificaciones-cliente` | sí | propio | — |
 
 Notas:
 - El alta (`POST /conductores`) es de operador y conductor porque todavía no existe un `id_conductor` propio. El rol `servicio` no da altas.
-- En la operación 17 el conductor dueño se conoce al leer la solicitud: inexistente → `404`; ajena, pedida por un conductor → `403` `ACCESO_PROHIBIDO`.
+- En las operaciones 16 y 19 el `id_conductor` de la ruta se compara con el del token: si el conductor pide otro, recibe `403 ACCESO_PROHIBIDO` antes de buscar el recurso.
 - Los operadores y las cuentas de servicio no tienen restricción por conductor dentro de lo que su rol permite.
-- El contrato 1.2.0 no tiene operaciones de integración: el rol `servicio` solo aparece en las lecturas de la matriz (operaciones 2, 3, 4, 8, 9, 11, 13 y 15).
+- El contrato 3.0.0 no tiene operaciones de integración: el rol `servicio` lee (operaciones 2, 3, 4, 8, 9, 11, 13 y 15) y escribe ofertas y calificaciones de conductor (17 y 18).
 
 ## Cómo se aplica
 
@@ -71,7 +73,7 @@ Lo que Backend necesita de Datos y seguridad (issue #36):
 | Rol `servicio` | Rol de realm nuevo |
 | Cuenta técnica | Una de M4 con el rol `servicio` (solo lectura); credenciales por variables de entorno, sin valores en el repo |
 | Usuario conductor de prueba | Su claim `id_conductor` debe coincidir con un conductor del seed |
-| Mapeador | El claim `id_conductor` se incluye como entero en el token de acceso, igual que `id_operador` |
+| Mapeador | El claim `id_conductor` se incluye como UUID en el token de acceso, igual que `id_operador` |
 
 ## Tokens para pruebas
 

@@ -8,21 +8,23 @@ from app.dominio.habilitacion import (
     EventoHabilitacion,
 )
 
-URL = "/api/v1/conductores/1/vehiculos/5/habilitacion"
+from tests.api.conftest import ID_CONDUCTOR, ID_OPERADOR, ID_VEHICULO
+
+URL = f"/api/v1/conductores/{ID_CONDUCTOR}/vehiculos/{ID_VEHICULO}/habilitacion"
 
 EVENTO = EventoHabilitacion(
     accion=AccionHabilitacion.APROBAR,
     estado_anterior=EstadoHabilitacion.PENDIENTE,
     estado_nuevo=EstadoHabilitacion.APROBADA,
     motivo="Vehículo en regla",
-    id_operador=7,
+    id_operador=ID_OPERADOR,
     fecha=datetime(2026, 10, 22, 12, 0, tzinfo=UTC),
 )
 
 
 def test_operador_habilita_vehiculo(client, casos, headers_operador) -> None:
     casos["accionar_habilitacion_vehiculo"].resultado = HabilitacionVehiculoEventos(
-        id_vehiculo=5,
+        id_vehiculo=ID_VEHICULO,
         estado=EstadoHabilitacion.APROBADA,
         eventos=[EVENTO],
     )
@@ -35,18 +37,18 @@ def test_operador_habilita_vehiculo(client, casos, headers_operador) -> None:
 
     assert respuesta.status_code == 200
     cuerpo = respuesta.json()
-    assert cuerpo["id_vehiculo"] == 5
+    assert cuerpo["id_vehiculo"] == str(ID_VEHICULO)
     assert cuerpo["estado"] == "APROBADA"
     assert cuerpo["eventos"][0]["accion"] == "APROBAR"
-    assert cuerpo["eventos"][0]["id_operador"] == 7
+    assert cuerpo["eventos"][0]["id_operador"] == str(ID_OPERADOR)
 
     assert casos["accionar_habilitacion_vehiculo"].llamadas == [
         {
-            "id_conductor": 1,
-            "id_vehiculo": 5,
+            "id_conductor": ID_CONDUCTOR,
+            "id_vehiculo": ID_VEHICULO,
             "accion": AccionHabilitacion.APROBAR,
             "motivo": "Vehículo en regla",
-            "id_operador": 7,
+            "id_operador": ID_OPERADOR,
         }
     ]
 
@@ -75,7 +77,7 @@ def test_motivo_vacio_responde_400(client, headers_operador) -> None:
 
 def test_vehiculo_inexistente_responde_404(client, casos, headers_operador) -> None:
     casos["accionar_habilitacion_vehiculo"].error = NoEncontrado(
-        "No existe el vehiculo 5 del conductor 1"
+        f"No existe el vehiculo {ID_VEHICULO} del conductor {ID_CONDUCTOR}"
     )
 
     respuesta = client.post(

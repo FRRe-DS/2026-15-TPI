@@ -13,6 +13,7 @@ dentro del `with uow:`; ante un error no queda nada persistido.
 """
 
 from datetime import UTC, datetime
+from uuid import uuid4
 
 import pytest
 from app.aplicacion.casos_de_uso.crear_conductor import CrearConductor
@@ -100,7 +101,7 @@ def test_rechaza_dni_duplicado_sin_dejar_conductor_ni_evento_extra(crear_conduct
 
     assert [c.id for c in uow.conductores.listar()] == [primero.id]
     assert len(uow.habilitaciones.historial_conductor(primero.id)) == 1
-    assert uow.habilitaciones.historial_conductor(primero.id + 1) == []
+    assert uow.habilitaciones.historial_conductor(uuid4()) == []
 
 
 @pytest.mark.parametrize(
@@ -118,4 +119,4 @@ def test_rechaza_datos_invalidos_sin_persistir_nada(crear_conductor, uow, dato_i
         crear_conductor.ejecutar(**{**DATOS_VALIDOS, **dato_invalido})
 
     assert uow.conductores.listar() == []
-    assert uow.habilitaciones.historial_conductor(1) == []
+    assert uow.habilitaciones.historial_conductor(uuid4()) == []

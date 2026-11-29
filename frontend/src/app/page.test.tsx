@@ -12,7 +12,7 @@ describe("Page (Server Component)", () => {
   it("obtiene los datos en el servidor y renderiza el listado", async () => {
     const mockConductores: ConductorConUbicacion[] = [
       {
-        id: 1,
+        id: "f63081d8-0a92-5d4b-b95c-24478eef301c",
         dni: "12345678",
         nombre: "María",
         apellido: "González",

@@ -1,4 +1,4 @@
-"""T086b: un token real de Keycloak trae los IDs como enteros.
+"""T086b: un token real de Keycloak trae los IDs como UUID en texto.
 
 Levanta Keycloak con Testcontainers, importa el realm y pide un token con
 concesión de contraseña. El test se omite si Docker no está disponible.
@@ -13,6 +13,7 @@ import urllib.request
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
+from uuid import UUID
 
 import pytest
 
@@ -88,14 +89,14 @@ def keycloak(requiere_docker: None, tmp_path_factory: pytest.TempPathFactory) ->
         contenedor.stop()
 
 
-def test_el_token_real_trae_los_ids_como_enteros(keycloak: str, seed_module: Any) -> None:
+def test_el_token_real_trae_los_ids_como_uuid_en_texto(keycloak: str, seed_module: Any) -> None:
     operador = _claims(_token(keycloak, "operador.m3", CLAVE_OPERADOR))
-    assert operador["id_operador"] == 101
-    assert isinstance(operador["id_operador"], int)
+    assert isinstance(operador["id_operador"], str)
+    assert UUID(operador["id_operador"]) == seed_module.ID_OPERADOR_SEED
 
     conductor = _claims(_token(keycloak, "conductor.m3", CLAVE_CONDUCTOR))
-    assert conductor["id_conductor"] == seed_module.ID_CONDUCTOR_PRUEBA
-    assert isinstance(conductor["id_conductor"], int)
+    assert isinstance(conductor["id_conductor"], str)
+    assert UUID(conductor["id_conductor"]) == seed_module.ID_CONDUCTOR_PRUEBA
 
 
 def test_el_token_de_servicio_solo_trae_el_rol_de_lectura(keycloak: str) -> None:

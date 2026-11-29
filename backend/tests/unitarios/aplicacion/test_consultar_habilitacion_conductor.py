@@ -11,6 +11,7 @@ El estado es el actual del conductor; el historial va en orden cronologico ascen
 """
 
 from datetime import UTC, datetime
+from uuid import uuid4
 
 import pytest
 from app.aplicacion.casos_de_uso.consultar_habilitacion_conductor import (
@@ -62,7 +63,7 @@ def registrar_evento(uow, id_conductor, accion, anterior, nuevo, hora, motivo):
         estado_anterior=anterior,
         estado_nuevo=nuevo,
         motivo=motivo,
-        id_operador=7,
+        id_operador=uuid4(),
         fecha=datetime(2026, 6, 1, hora, 0, tzinfo=UTC),
     )
     uow.habilitaciones.registrar_evento_conductor(id_conductor, evento)
@@ -195,10 +196,10 @@ def test_un_conductor_sin_eventos_devuelve_historial_vacio(consultar_habilitacio
 
 
 def test_lanza_no_encontrado_si_el_conductor_no_existe(consultar_habilitacion, uow):
-    existente = guardar_conductor(uow, "30000001")
+    guardar_conductor(uow, "30000001")
 
     with pytest.raises(NoEncontrado):
-        consultar_habilitacion.ejecutar(id_conductor=existente.id + 1)
+        consultar_habilitacion.ejecutar(id_conductor=uuid4())
 
 
 def test_los_eventos_del_historial_traen_id_distinto_y_el_posterior_es_mayor(

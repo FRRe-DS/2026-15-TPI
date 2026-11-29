@@ -12,21 +12,23 @@ from app.dominio.habilitacion import (
     EventoHabilitacion,
 )
 
-URL = "/api/v1/conductores/1/habilitacion"
+from tests.api.conftest import ID_CONDUCTOR, ID_OPERADOR
+
+URL = f"/api/v1/conductores/{ID_CONDUCTOR}/habilitacion"
 
 EVENTO = EventoHabilitacion(
     accion=AccionHabilitacion.APROBAR,
     estado_anterior=EstadoHabilitacion.PENDIENTE,
     estado_nuevo=EstadoHabilitacion.APROBADA,
     motivo="Documentación correcta",
-    id_operador=7,
+    id_operador=ID_OPERADOR,
     fecha=datetime(2026, 10, 22, 12, 0, tzinfo=UTC),
 )
 
 
 def test_operador_aplica_la_accion(client, casos, headers_operador) -> None:
     casos["accionar_habilitacion_conductor"].resultado = HabilitacionEventos(
-        id_conductor=1,
+        id_conductor=ID_CONDUCTOR,
         estado=EstadoHabilitacion.APROBADA,
         eventos=[EVENTO],
     )
@@ -39,17 +41,17 @@ def test_operador_aplica_la_accion(client, casos, headers_operador) -> None:
 
     assert respuesta.status_code == 200
     cuerpo = respuesta.json()
-    assert cuerpo["id_conductor"] == 1
+    assert cuerpo["id_conductor"] == str(ID_CONDUCTOR)
     assert cuerpo["estado"] == "APROBADA"
     assert cuerpo["eventos"][0]["accion"] == "APROBAR"
-    assert cuerpo["eventos"][0]["id_operador"] == 7
+    assert cuerpo["eventos"][0]["id_operador"] == str(ID_OPERADOR)
 
     assert casos["accionar_habilitacion_conductor"].llamadas == [
         {
-            "id_conductor": 1,
+            "id_conductor": ID_CONDUCTOR,
             "accion": AccionHabilitacion.APROBAR,
             "motivo": "Documentación correcta",
-            "id_operador": 7,
+            "id_operador": ID_OPERADOR,
         }
     ]
 
@@ -77,7 +79,9 @@ def test_motivo_vacio_responde_400(client, headers_operador) -> None:
 
 
 def test_conductor_inexistente_responde_404(client, casos, headers_operador) -> None:
-    casos["accionar_habilitacion_conductor"].error = NoEncontrado("No existe el conductor 1")
+    casos["accionar_habilitacion_conductor"].error = NoEncontrado(
+        f"No existe el conductor {ID_CONDUCTOR}"
+    )
 
     respuesta = client.post(
         URL,

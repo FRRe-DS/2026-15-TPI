@@ -1,12 +1,14 @@
 # Tareas: Iteración 2 — Frontend de M3
 
-**Fuentes**: [spec.md](./spec.md), [plan.md](./plan.md) y `docs/contract/openapi.yaml` (1.2.0).
+**Fuentes**: [spec.md](./spec.md), [plan.md](./plan.md) y `docs/contract/openapi.yaml` (3.0.0).
 
 **Numeración**: T701–T799, reservada para Frontend. Las numeraciones anteriores (`M-xx`, `F-xx`, `T242`–`T249`) se reemplazan por esta.
 
 **Formato**: `- [ ] Txxx [P] [USn] Descripción con ruta`. `[P]` indica que se puede hacer en paralelo. Cada `[Test]` va antes de su `[Impl]` y los dos van en la misma PR. Las rutas son `frontend/…`.
 
 **Dueños**: stack A (datos y mocks), stack B (interfaz) y pantallas. Ver [plan.md](./plan.md).
+
+**Estado de esta tanda**: no se ejecutan diseño ni pantallas nuevas (T701–T703 y T721–T730). Las tareas que mencionan `responderSolicitud`, `RespuestaSolicitudRequest`, `hora_rta` o estados `ACEPTADO`/`RECHAZADO` quedan **supersedidas**: M5 gestiona la respuesta y M3 solo expone ofertas `PENDIENTE`/`VENCIDA`, calificaciones y `PATCH /estado`. Los IDs son UUID (`string`).
 
 ## Fase 1: Diseño y estilos (stack B, sin código de lógica)
 
@@ -18,8 +20,8 @@
 
 **Stack A · tipos y cliente de API** (una PR desde `dev`)
 
-- [ ] T704 Actualizar `src/lib/tipos.ts` al contrato 1.2.0: `estado` operativo (`DESCONECTADO`, `CONECTADO`, `DISPONIBLE`, `OCUPADO`) en lugar de `conectado` y `disponible`; sumar `id_vehiculo_activo`, `puntaje_promedio` y `cantidad_calificaciones`; agregar los tipos `EstadoConductor`, `EstadoConductorRequest`, `UbicacionConductor`, `Solicitud` y `RespuestaSolicitudRequest` (`respuesta` y `hora_rta` obligatorios). Ajustar mocks y tests existentes.
-- [ ] T705 [Test] Extender `src/lib/api.test.ts`: `obtenerEstado`, `actualizarEstado` (PATCH con estado, ubicación opcional y `latitud` con `longitud` juntas), `listarSolicitudes` (filtro `estado`), `responderSolicitud` y `obtenerUbicacion` envían `Authorization: Bearer`, usan el método y la URL del contrato y lanzan `ErrorApi` con `{codigo, mensaje}` ante 401, 403, 404, 409, 410 y 422.
+- [ ] T704 Actualizar `src/lib/tipos.ts` al contrato 3.0.0: `estado` operativo (`DESCONECTADO`, `CONECTADO`, `DISPONIBLE`, `OCUPADO`) en lugar de `conectado` y `disponible`; sumar `id_vehiculo_activo`, `puntaje_promedio` y `cantidad_calificaciones`; agregar los tipos `EstadoConductor`, `EstadoConductorRequest`, `UbicacionConductor`, `Solicitud` (`PENDIENTE`/`VENCIDA`) y los IDs como `string` UUID. Ajustar mocks y tests existentes.
+- [ ] T705 [Test] Extender `src/lib/api.test.ts`: `obtenerEstado`, `actualizarEstado` (PATCH con estado, ubicación opcional y `latitud` con `longitud` juntas), `listarSolicitudes` (filtro `estado`) y `obtenerUbicacion` envían `Authorization: Bearer`, usan el método y la URL del contrato y lanzan `ErrorApi` con `{codigo, mensaje}` ante 401, 403, 404, 409, 422, 429 y 503.
 - [ ] T706 [Impl] Implementar esas funciones en `src/lib/api.ts` hasta que pase T705.
 
 **Stack A · sesión del conductor** (apilada sobre T706)
@@ -43,7 +45,7 @@
 - [ ] T714 [Impl] `src/mocks/conductores.mock.ts` hasta que pase T713.
 - [ ] T715 [Test] `src/app/page.test.tsx`: con `USE_MOCK=true` la pantalla usa los mocks y con `USE_MOCK=false` llama a la API.
 - [ ] T716 [Impl] Soporte de `USE_MOCK` en `.env.example` y `src/app/page.tsx` hasta que pase T715. Va apilada sobre T714.
-- [ ] T717 [Test] [P] `src/mocks/conductor.mock.test.ts`: conductor en cada estado operativo; solicitudes en `PENDIENTE`, `ACEPTADO`, `RECHAZADO` y `VENCIDA`; ubicación con valor y con los tres campos en `null`.
+- [ ] T717 [Test] [P] `src/mocks/conductor.mock.test.ts`: conductor en cada estado operativo; ofertas con UUID en `PENDIENTE` y `VENCIDA`; ubicación con valor y con los tres campos en `null`.
 - [ ] T718 [Impl] `src/mocks/conductor.mock.ts` hasta que pase T717, respetando `USE_MOCK`.
 
 ## Fase 4: Listado de conductores con badges (US6)
@@ -69,7 +71,7 @@ Una PR por pantalla, cada una con mocks primero y según su diseño de T701. Dep
 
 **US3 · Pedidos entrantes**
 
-- [ ] T725 [Test] [US3] `src/components/ListadoSolicitudes.test.tsx`: aceptar y rechazar solo en las `PENDIENTE`; cuenta regresiva con `vence_en` y botones deshabilitados al vencer; el cuerpo enviado trae `respuesta` y `hora_rta`; vacío «No hay solicitudes»; 410 muestra «oferta vencida»; 409 muestra el conflicto; carga y error.
+- [ ] T725 [Test] [US3] `src/components/ListadoSolicitudes.test.tsx`: listar ofertas `PENDIENTE`/`VENCIDA` con UUID; cuenta regresiva con `vence_en`; sin envío de `respuesta` ni `hora_rta` a M3; vacío «No hay solicitudes»; 403/404/409/422 muestran el error del contrato; carga y error. Diseño futuro, no se ejecuta en esta tanda.
 - [ ] T726 [Impl] [US3] `src/components/ListadoSolicitudes.tsx` y `src/app/solicitudes/page.tsx` hasta que pase T725.
 
 **US4 · Viaje en curso**
@@ -89,13 +91,13 @@ Una PR por pantalla, cada una con mocks primero y según su diseño de T701. Dep
 
 ## Fase 7: Integración con la API real — BLOQUEADA
 
-> **Bloqueada** hasta que el backend publique en `dev` `GET` y `PATCH /conductores/{id}/estado`, `GET /conductores/{id}/ubicacion`, `GET /conductores/{id}/solicitudes` y `POST /solicitudes/{id}`. Hoy no están en `backend/`; están planificadas en `specs/iteracion2-backend/`. Cuando se publiquen, desbloquear esta fase y repetir T731.
+> **Bloqueada** hasta que el backend publique en `dev` `GET` y `PATCH /conductores/{id}/estado`, `GET /conductores/{id}/ubicacion`, `GET /conductores/{id}/solicitudes`, `POST /solicitudes` y las calificaciones. Hoy no están en `backend/`; están planificadas en `specs/iteracion2-backend/`. Esta tanda solo ejecuta la adaptación de tipos, mocks y listado.
 
 - [ ] T733 Configurar `frontend/.env.local` con `USE_MOCK=false` y las variables de Keycloak y la API (copiar de `.env.example`).
 - [ ] T734 Levantar el stack local con Docker Compose en `infra/` y verificar la salud en `http://localhost:8080/salud`.
 - [ ] T735 Validar el login del conductor de prueba contra Keycloak y que el token traiga el claim `id_conductor`.
 - [ ] T736 Probar `GET /api/v1/conductores` y validar el formato de respuesta.
-- [ ] T737 Probar `GET` y `PATCH …/estado`, `GET …/ubicacion`, `GET …/solicitudes` y `POST /solicitudes/{id}` contra la API y comparar con los tipos de T704.
+- [ ] T737 Probar `GET` y `PATCH …/estado`, `GET …/ubicacion`, `GET …/solicitudes`, `POST /solicitudes` y calificaciones contra la API y comparar con los tipos de T704.
 - [ ] T738 Verificar en el navegador (`npm run dev`) con los datos reales del seed: lista vacía y manejo de errores.
 - [ ] T739 Recorrer con el compose y el seed login, disponible, pedido, aceptar y finalizar con `USE_MOCK=false`. Verificar carga, error y vacío en cada pantalla, el aspecto contra el diseño de T701 y anotar las diferencias con el contrato.
 - [ ] T740 Corregir lo que salga de T737 y T739 y repetir T731.

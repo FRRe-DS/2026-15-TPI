@@ -13,6 +13,7 @@ from app.api.configuracion import obtener_configuracion
 from app.api.errores import registrar_manejadores
 from app.api.rate_limit import RedisRateLimiter
 from app.api.routers import (
+    calificaciones,
     conductores,
     documentacion,
     estado,
@@ -32,6 +33,7 @@ ROUTERS: tuple[APIRouter, ...] = (
     vehiculos_habilitacion.router,
     estado.router,
     solicitudes.router,
+    calificaciones.router,
 )
 
 
@@ -62,7 +64,7 @@ def crear_app(*, routers: Sequence[APIRouter] | None = None) -> FastAPI:
 
     app = FastAPI(
         title="API M3 - Conductores y Vehículos",
-        version="1.2.0",
+        version="3.0.0",
         lifespan=lifespan,
     )
     registrar_manejadores(app)

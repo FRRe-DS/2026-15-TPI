@@ -1,6 +1,6 @@
 # Contrato de eventos de M3
 
-> **BLOQUEADO**: este contrato no está activo. El contrato vigente de M3 (1.2.0) no define eventos, el backend de la Iteración 2 no los incluye y FR-013 prohíbe introducir funcionalidades de negocio nuevas. No implementar ni probar nada de este documento hasta que la cátedra resuelva el conflicto FR-007/FR-013. Si se confirma que M3 publica eventos, este contrato debe completarse y la implementación pasar a un spec propio de Backend.
+> **BLOQUEADO**: este contrato no está activo. El contrato vigente de M3 (3.0.0) no define eventos, el backend de la Iteración 2 no los incluye y FR-013 prohíbe introducir funcionalidades de negocio nuevas. No implementar ni probar nada de este documento hasta que la cátedra resuelva el conflicto FR-007/FR-013. Si se confirma que M3 publica eventos, este contrato debe completarse y la implementación pasar a un spec propio de Backend.
 
 ## Alcance acordado (condicionado)
 

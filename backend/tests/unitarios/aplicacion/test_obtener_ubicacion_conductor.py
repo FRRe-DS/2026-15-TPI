@@ -11,6 +11,7 @@ conductor no existe.
 """
 
 from datetime import UTC, datetime
+from uuid import uuid4
 
 import pytest
 from app.aplicacion.casos_de_uso.obtener_ubicacion_conductor import ObtenerUbicacionConductor
@@ -73,7 +74,7 @@ def test_sin_ubicacion_devuelve_los_tres_datos_en_none_y_nunca_cero(uow, obtener
 
 
 def test_conductor_inexistente_lanza_no_encontrado(uow, obtener_ubicacion):
-    conductor = guardar_conductor(uow)
+    guardar_conductor(uow)
 
     with pytest.raises(NoEncontrado):
-        obtener_ubicacion.ejecutar(id_conductor=conductor.id + 1)
+        obtener_ubicacion.ejecutar(id_conductor=uuid4())

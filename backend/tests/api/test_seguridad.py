@@ -10,7 +10,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi import APIRouter, Depends
 from fastapi.testclient import TestClient
 
-from tests.api.conftest import instalar_limitador_falso
+from tests.api.conftest import ID_OPERADOR, instalar_limitador_falso
 
 URL_COMUN = "/api/v1/comun"
 URL_ACCION = "/api/v1/habilitacion"
@@ -33,8 +33,8 @@ def client_protegido(
     @router.post("/habilitacion")
     def habilitacion(
         usuario: Annotated[dict[str, Any], Depends(requerir_operador)],
-    ) -> dict[str, int]:
-        return {"id_operador": usuario["id_operador"]}
+    ) -> dict[str, str]:
+        return {"id_operador": str(usuario["id_operador"])}
 
     app = crear_app(routers=[router])
     app.dependency_overrides[obtener_cliente_jwks] = lambda: cliente_jwks
@@ -190,10 +190,10 @@ def test_conductor_no_puede_ejecutar_accion_de_habilitacion(
 
 @pytest.mark.parametrize(
     "id_operador",
-    [None, "no-numerico", True],
-    ids=["ausente", "no-numerico", "booleano"],
+    [None, "no-uuid", True],
+    ids=["ausente", "no-uuid", "booleano"],
 )
-def test_operador_sin_id_numerico_no_puede_habilitar(
+def test_operador_sin_id_uuid_no_puede_habilitar(
     client_protegido: TestClient,
     crear_token,
     id_operador: Any,
@@ -214,7 +214,7 @@ def test_operador_autorizado_puede_habilitar(
     client_protegido: TestClient,
     crear_token,
 ) -> None:
-    token = crear_token(roles=["operador"], id_operador=12)
+    token = crear_token(roles=["operador"], id_operador=str(ID_OPERADOR))
 
     respuesta = client_protegido.post(
         URL_ACCION,
@@ -223,7 +223,7 @@ def test_operador_autorizado_puede_habilitar(
     )
 
     assert respuesta.status_code == 200
-    assert respuesta.json() == {"id_operador": 12}
+    assert respuesta.json() == {"id_operador": str(ID_OPERADOR)}
 
 
 def test_acepta_emisor_publico_con_jwks_interno(client_protegido, crear_token, monkeypatch):

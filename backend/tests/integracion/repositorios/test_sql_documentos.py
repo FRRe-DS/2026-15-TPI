@@ -1,9 +1,9 @@
 """`SqlRepositorioDocumentos(session)`: el puerto `RepositorioDocumentos` sobre PostgreSQL.
 
-- `guardar(id_conductor, documento)` inserta y devuelve el `Documento` de dominio con id
-  asignado (1, 2, ...). Hace `flush`, no `commit`: los tests llaman a `sesion_bd.commit()` y
+- `guardar(id_conductor, documento)` inserta y devuelve el `Documento` de dominio con un
+  UUID asignado. Hace `flush`, no `commit`: los tests llaman a `sesion_bd.commit()` y
   leen desde otra sesion.
-- `listar_por_conductor` devuelve solo los del conductor, en orden de alta (por id).
+- `listar_por_conductor` devuelve solo los del conductor, en orden de alta (por fecha de registro).
 - Las fechas hacen ida y vuelta exactas como `date`. El estado VIGENTE/VENCIDO no se guarda
   (no hay columna): se calcula con `documento.estado_al(hoy)` del dominio.
 - Guardar para un conductor inexistente propaga el `IntegrityError` de la FK sin traducir
@@ -12,6 +12,7 @@
 """
 
 from datetime import date, datetime, timedelta
+from uuid import UUID, uuid4
 
 import pytest
 from app.dominio.documento import Documento, EstadoDocumento, TipoDocumento
@@ -59,14 +60,16 @@ def numeros(documentos):
     return [documento.numero for documento in documentos]
 
 
-def test_guardar_devuelve_el_documento_de_dominio_con_ids_incrementales(repositorio, sesion_bd):
+def test_guardar_devuelve_el_documento_de_dominio_con_uuid(repositorio, sesion_bd):
     id_conductor = sembrar_conductor(sesion_bd)
 
     primero = repositorio.guardar(id_conductor, nueva_licencia("LIC-1"))
     segundo = repositorio.guardar(id_conductor, nueva_licencia("LIC-2"))
 
     assert isinstance(primero, Documento)
-    assert (primero.id, segundo.id) == (1, 2)
+    assert isinstance(primero.id, UUID)
+    assert isinstance(segundo.id, UUID)
+    assert primero.id != segundo.id
     assert primero.numero == "LIC-1"
 
 
@@ -170,7 +173,7 @@ def test_listar_de_un_conductor_sin_documentos_o_inexistente_devuelve_lista_vaci
     id_conductor = sembrar_conductor(sesion_bd)
 
     assert repositorio.listar_por_conductor(id_conductor) == []
-    assert repositorio.listar_por_conductor(id_conductor + 1) == []
+    assert repositorio.listar_por_conductor(uuid4()) == []
 
 
 def test_guardar_para_un_conductor_inexistente_propaga_el_integrity_error_de_la_fk(
@@ -180,7 +183,7 @@ def test_guardar_para_un_conductor_inexistente_propaga_el_integrity_error_de_la_
     id_conductor = sembrar_conductor(sesion_bd)
 
     with pytest.raises(IntegrityError):
-        repositorio.guardar(id_conductor + 1, nueva_licencia("LIC-HUERFANA"))
+        repositorio.guardar(uuid4(), nueva_licencia("LIC-HUERFANA"))
 
     # La sesion sigue usable sin rollback manual y no quedo nada de la licencia huerfana.
     assert repositorio.listar_por_conductor(id_conductor) == []
@@ -265,7 +268,11 @@ def test_listar_por_conductores_sin_ids_devuelve_un_diccionario_vacio(repositori
 
 
 def test_listar_por_conductores_con_ids_inexistentes_devuelve_listas_vacias(repositorio):
-    assert repositorio.listar_por_conductores([998, 999]) == {998: [], 999: []}
+    inexistentes = [uuid4(), uuid4()]
+    assert repositorio.listar_por_conductores(inexistentes) == {
+        inexistentes[0]: [],
+        inexistentes[1]: [],
+    }
 
 
 def test_el_lote_de_documentos_hace_una_cantidad_de_selects_que_no_crece_con_los_conductores(

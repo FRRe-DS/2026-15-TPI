@@ -1,51 +1,37 @@
-"""`SqlRepositorioSolicitudes(session)`: el puerto `RepositorioSolicitudes` sobre PostgreSQL.
+"""El repositorio SQL de solicitudes persiste ofertas del contrato 3.0.0.
 
-Diseno que fijan los tests (igual que el fake `RepositorioSolicitudesEnMemoria`):
-- `guardar` sin id inserta la solicitud con `estado`, `vence_en`, `respuesta` y `hora_rta`,
-  le asigna id y hace `flush` (no `commit`: lo decide la unidad de trabajo); con id
-  actualiza la fila existente.
-- `obtener` devuelve la solicitud de dominio o `None`.
-- `listar_por_conductor` devuelve solo las del conductor, en orden de alta (id ascendente).
-- La base es la ultima defensa: `respuesta` y `hora_rta` van juntas y `estado` coincide con
-  `respuesta` (`CHECK`).
-- `bloquear_solicitud` usa `SELECT ... FOR UPDATE` con `populate_existing`: si la sesion ya
-  tenia la fila cargada, devuelve lo que otra transaccion confirmo mientras tanto, no la
-  copia vieja. El test retiene la referencia a la fila ORM a proposito (sin retenerla,
-  SQLAlchemy usa una referencia debil y el test podria pasar sin `populate_existing`).
-Las lecturas de verificacion se hacen desde una sesion nueva.
+`guardar` inserta con `oferta_id` y hace flush (no commit), `obtener` busca por
+`oferta_id` y `listar_por_conductor` ordena por alta. La base defiende los enums,
+los rangos de coordenadas y la unicidad del `oferta_id`.
 """
 
 from datetime import UTC, datetime, timedelta
+from uuid import uuid4
 
 import pytest
+from app.dominio.errores import DatosInvalidos, SolicitudDuplicada
 from app.dominio.solicitud import EstadoSolicitud, Solicitud
+from app.dominio.vehiculo import TipoVehiculo
 from app.infraestructura.db.modelos import Conductor as ConductorOrm
-from app.infraestructura.db.modelos import Solicitud as SolicitudOrm
 from app.infraestructura.repositorios.sql_solicitudes import SqlRepositorioSolicitudes
-from app.infraestructura.repositorios.sql_unidad_de_trabajo import SqlUnidadDeTrabajo
-from sqlalchemy import event, text
+from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
 AHORA = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
 VENCE_EN = AHORA + timedelta(minutes=2)
-HORA_RTA = AHORA - timedelta(seconds=30)
-HORA_RTA_DE_LA_OTRA_TRANSACCION = AHORA - timedelta(seconds=45)
-
 PENDIENTE = EstadoSolicitud.PENDIENTE
-ACEPTADO = EstadoSolicitud.ACEPTADO
-RECHAZADO = EstadoSolicitud.RECHAZADO
 VENCIDA = EstadoSolicitud.VENCIDA
+AUTO = TipoVehiculo.AUTO
+MOTO = TipoVehiculo.MOTO
+LATITUD = -27.4511
+LONGITUD = -58.9867
+LATITUD_DESTINO = LATITUD + 1
+LONGITUD_DESTINO = LONGITUD + 1
 
 
 @pytest.fixture
 def repositorio(sesion_bd):
     return SqlRepositorioSolicitudes(sesion_bd)
-
-
-@pytest.fixture
-def uow(fabrica_sesiones, sesion_bd):
-    """Depende de `sesion_bd` para que la base se limpie al terminar cada prueba."""
-    return SqlUnidadDeTrabajo(fabrica_sesiones)
 
 
 def sembrar_conductor(sesion, dni="30123456"):
@@ -61,102 +47,105 @@ def sembrar_conductor(sesion, dni="30123456"):
     return fila.id_conductor
 
 
-def nueva_solicitud(id_conductor, estado=PENDIENTE, id_viaje=None):
-    """Arma una solicitud coherente con el `CHECK`: respuesta y hora solo si fue respondida."""
-    respondida = estado in (ACEPTADO, RECHAZADO)
+def nueva_solicitud(
+    id_conductor,
+    *,
+    oferta_id=None,
+    solicitud_id=None,
+    estado=PENDIENTE,
+    tipo_vehiculo=AUTO,
+    vence_en=VENCE_EN,
+):
     return Solicitud(
+        id=oferta_id if oferta_id is not None else uuid4(),
+        solicitud_id=solicitud_id if solicitud_id is not None else uuid4(),
         id_conductor=id_conductor,
-        vence_en=VENCE_EN,
-        id_viaje=id_viaje,
+        tipo_vehiculo=tipo_vehiculo,
+        origen_latitud=LATITUD,
+        origen_longitud=LONGITUD,
+        destino_latitud=LATITUD_DESTINO,
+        destino_longitud=LONGITUD_DESTINO,
+        vence_en=vence_en,
         estado=estado,
-        respuesta=estado if respondida else None,
-        hora_rta=HORA_RTA if respondida else None,
     )
 
 
-def leer_desde_otra_sesion(fabrica_sesiones, id_solicitud):
+def leer_desde_otra_sesion(fabrica_sesiones, oferta_id):
     with fabrica_sesiones() as otra_sesion:
-        return SqlRepositorioSolicitudes(otra_sesion).obtener(id_solicitud)
+        return SqlRepositorioSolicitudes(otra_sesion).obtener(oferta_id)
 
 
-def responder_en_otra_transaccion(fabrica_sesiones, id_solicitud):
-    """Otra transaccion acepta la solicitud y la confirma."""
-    with fabrica_sesiones() as otra_sesion:
-        otra_sesion.execute(
-            text(
-                """
-                UPDATE solicitud
-                SET estado = 'ACEPTADO', respuesta = 'ACEPTADO', hora_rta = :hora
-                WHERE id_solicitud = :id
-                """
-            ),
-            {"id": id_solicitud, "hora": HORA_RTA_DE_LA_OTRA_TRANSACCION},
-        )
-        otra_sesion.commit()
-
-
-# --- guardar y obtener ---
-
-
-@pytest.mark.parametrize("estado", [PENDIENTE, ACEPTADO, RECHAZADO, VENCIDA])
-def test_guardar_y_obtener_persisten_estado_vence_en_respuesta_y_hora(
+@pytest.mark.parametrize("estado", [PENDIENTE, VENCIDA])
+def test_guardar_y_obtener_persisten_todos_los_campos(
     repositorio, sesion_bd, fabrica_sesiones, estado
 ):
     id_conductor = sembrar_conductor(sesion_bd)
+    solicitud = nueva_solicitud(id_conductor, estado=estado, tipo_vehiculo=MOTO)
 
-    guardada = repositorio.guardar(nueva_solicitud(id_conductor, estado, id_viaje=42))
+    guardada = repositorio.guardar(solicitud)
     sesion_bd.commit()
 
     leida = leer_desde_otra_sesion(fabrica_sesiones, guardada.id)
 
     assert isinstance(leida, Solicitud)
     assert leida.id == guardada.id
+    assert leida.solicitud_id == solicitud.solicitud_id
     assert leida.id_conductor == id_conductor
-    assert leida.id_viaje == 42
-    assert leida.estado is estado
+    assert leida.tipo_vehiculo is MOTO
+    assert (
+        leida.origen_latitud,
+        leida.origen_longitud,
+        leida.destino_latitud,
+        leida.destino_longitud,
+    ) == (LATITUD, LONGITUD, LATITUD_DESTINO, LONGITUD_DESTINO)
     assert leida.vence_en == VENCE_EN
-    if estado in (ACEPTADO, RECHAZADO):
-        assert leida.respuesta is estado
-        assert leida.hora_rta == HORA_RTA
-    else:
-        assert leida.respuesta is None
-        assert leida.hora_rta is None
+    assert leida.estado is estado
+    assert leida.fecha_alta is not None
 
 
-def test_guardar_sin_id_asigna_ids_incrementales(repositorio, sesion_bd):
+def test_guardar_hace_flush_y_no_commit(repositorio, sesion_bd, fabrica_sesiones):
     id_conductor = sembrar_conductor(sesion_bd)
+    guardada = repositorio.guardar(nueva_solicitud(id_conductor))
 
-    primera = repositorio.guardar(nueva_solicitud(id_conductor))
-    segunda = repositorio.guardar(nueva_solicitud(id_conductor))
+    assert leer_desde_otra_sesion(fabrica_sesiones, guardada.id) is None
 
-    assert (primera.id, segunda.id) == (1, 2)
-
-
-def test_guardar_una_solicitud_con_id_actualiza_sin_duplicar_filas(
-    repositorio, sesion_bd, fabrica_sesiones
-):
-    id_conductor = sembrar_conductor(sesion_bd)
-    solicitud = repositorio.guardar(nueva_solicitud(id_conductor))
     sesion_bd.commit()
-    solicitud.estado = ACEPTADO
-    solicitud.respuesta = ACEPTADO
-    solicitud.hora_rta = HORA_RTA
+    assert leer_desde_otra_sesion(fabrica_sesiones, guardada.id) is not None
 
-    repositorio.guardar(solicitud)
+
+def test_guardar_sin_oferta_id_lanza_datos_invalidos(repositorio, sesion_bd):
+    id_conductor = sembrar_conductor(sesion_bd)
+    solicitud = nueva_solicitud(id_conductor)
+    solicitud.id = None
+
+    with pytest.raises(DatosInvalidos):
+        repositorio.guardar(solicitud)
+
+    assert sesion_bd.execute(text("SELECT count(*) FROM solicitud")).scalar_one() == 0
+
+
+def test_guardar_un_oferta_id_repetido_lanza_solicitud_duplicada(repositorio, sesion_bd):
+    id_conductor = sembrar_conductor(sesion_bd)
+    oferta_id = uuid4()
+    repositorio.guardar(nueva_solicitud(id_conductor, oferta_id=oferta_id))
+    sesion_bd.commit()
+
+    with pytest.raises(SolicitudDuplicada):
+        repositorio.guardar(nueva_solicitud(id_conductor, oferta_id=oferta_id))
     sesion_bd.commit()
 
     assert sesion_bd.execute(text("SELECT count(*) FROM solicitud")).scalar_one() == 1
-    leida = leer_desde_otra_sesion(fabrica_sesiones, solicitud.id)
-    assert leida.estado is ACEPTADO
-    assert leida.respuesta is ACEPTADO
-    assert leida.hora_rta == HORA_RTA
 
 
-def test_obtener_una_solicitud_inexistente_devuelve_none(repositorio):
-    assert repositorio.obtener(999) is None
+def test_guardar_para_un_conductor_inexistente_propaga_el_integrity_error(repositorio, sesion_bd):
+    with pytest.raises(IntegrityError):
+        repositorio.guardar(nueva_solicitud(uuid4()))
+
+    assert sesion_bd.execute(text("SELECT count(*) FROM solicitud")).scalar_one() == 0
 
 
-# --- listar por conductor ---
+def test_obtener_una_oferta_inexistente_devuelve_none(repositorio):
+    assert repositorio.obtener(uuid4()) is None
 
 
 def test_listar_por_conductor_devuelve_solo_las_suyas_en_orden_de_alta(
@@ -165,125 +154,69 @@ def test_listar_por_conductor_devuelve_solo_las_suyas_en_orden_de_alta(
     duenio = sembrar_conductor(sesion_bd, "30000001")
     otro = sembrar_conductor(sesion_bd, "30000002")
     primera = repositorio.guardar(nueva_solicitud(duenio))
-    repositorio.guardar(nueva_solicitud(otro))
-    tercera = repositorio.guardar(nueva_solicitud(duenio, ACEPTADO, id_viaje=7))
+    sesion_bd.commit()
+    repositorio.guardar(nueva_solicitud(otro, tipo_vehiculo=MOTO))
+    sesion_bd.commit()
+    segunda = repositorio.guardar(nueva_solicitud(duenio, estado=VENCIDA))
     sesion_bd.commit()
 
     with fabrica_sesiones() as otra_sesion:
         resultado = SqlRepositorioSolicitudes(otra_sesion).listar_por_conductor(duenio)
 
-    assert [s.id for s in resultado] == [primera.id, tercera.id]
+    assert [s.id for s in resultado] == [primera.id, segunda.id]
     assert [s.id_conductor for s in resultado] == [duenio, duenio]
-    assert [s.estado for s in resultado] == [PENDIENTE, ACEPTADO]
+    assert [s.solicitud_id for s in resultado] == [primera.solicitud_id, segunda.solicitud_id]
+    assert [s.estado for s in resultado] == [PENDIENTE, VENCIDA]
 
 
 def test_listar_por_conductor_sin_solicitudes_o_inexistente_devuelve_lista_vacia(repositorio):
-    assert repositorio.listar_por_conductor(999) == []
+    assert repositorio.listar_por_conductor(uuid4()) == []
 
 
-# --- la base rechaza combinaciones incoherentes (CHECK) ---
-
-
-@pytest.mark.parametrize(
-    "actualizacion",
-    [
-        pytest.param(
-            "SET estado = 'ACEPTADO', respuesta = 'ACEPTADO'",
-            id="respuesta_sin_hora",
-        ),
-        pytest.param("SET hora_rta = :hora", id="hora_sin_respuesta"),
-        pytest.param(
-            "SET estado = 'ACEPTADO', respuesta = 'RECHAZADO', hora_rta = :hora",
-            id="estado_no_coincide_con_respuesta",
-        ),
-        pytest.param("SET estado = 'ACEPTADO'", id="estado_respondido_sin_respuesta"),
-    ],
-)
-def test_la_base_rechaza_respuestas_incoherentes(repositorio, sesion_bd, actualizacion):
+@pytest.mark.parametrize("estado", ["VOLANDO", "ACEPTADO", "RECHAZADO"])
+def test_la_base_rechaza_un_estado_fuera_del_contrato(repositorio, sesion_bd, estado):
     id_conductor = sembrar_conductor(sesion_bd)
     guardada = repositorio.guardar(nueva_solicitud(id_conductor))
     sesion_bd.commit()
 
     with pytest.raises(IntegrityError):
         sesion_bd.execute(
-            text(f"UPDATE solicitud {actualizacion} WHERE id_solicitud = :id"),
-            {"id": guardada.id, "hora": HORA_RTA},
+            text("UPDATE solicitud SET estado = :estado WHERE oferta_id = :id"),
+            {"estado": estado, "id": guardada.id},
         )
     sesion_bd.rollback()
 
 
-def test_la_base_rechaza_un_estado_fuera_del_enum(repositorio, sesion_bd):
+def test_la_base_rechaza_un_tipo_de_vehiculo_fuera_del_enum(repositorio, sesion_bd):
     id_conductor = sembrar_conductor(sesion_bd)
     guardada = repositorio.guardar(nueva_solicitud(id_conductor))
     sesion_bd.commit()
 
     with pytest.raises(IntegrityError):
         sesion_bd.execute(
-            text("UPDATE solicitud SET estado = 'VOLANDO' WHERE id_solicitud = :id"),
+            text("UPDATE solicitud SET tipo_vehiculo = 'CAMION' WHERE oferta_id = :id"),
             {"id": guardada.id},
         )
     sesion_bd.rollback()
 
 
-# --- bloqueo de fila ---
-
-
-def test_bloquear_solicitud_devuelve_la_solicitud_de_dominio_o_none(uow, sesion_bd):
+@pytest.mark.parametrize(
+    "columna, valor",
+    [
+        ("origen_latitud", 91),
+        ("origen_longitud", -181),
+        ("destino_latitud", -91),
+        ("destino_longitud", 181),
+    ],
+)
+def test_la_base_rechaza_coordenadas_fuera_de_rango(repositorio, sesion_bd, columna, valor):
     id_conductor = sembrar_conductor(sesion_bd)
-    guardada = SqlRepositorioSolicitudes(sesion_bd).guardar(nueva_solicitud(id_conductor))
+    guardada = repositorio.guardar(nueva_solicitud(id_conductor))
     sesion_bd.commit()
 
-    with uow:
-        bloqueada = uow.bloquear_solicitud(guardada.id)
-        inexistente = uow.bloquear_solicitud(999)
-
-    assert isinstance(bloqueada, Solicitud)
-    assert (bloqueada.id, bloqueada.id_conductor) == (guardada.id, id_conductor)
-    assert inexistente is None
-
-
-def test_bloquear_solicitud_devuelve_lo_confirmado_aunque_la_sesion_la_tenga_cargada(
-    uow, sesion_bd, fabrica_sesiones
-):
-    """Si falta `populate_existing`, devuelve la copia vieja de la sesion y este test falla."""
-    id_conductor = sembrar_conductor(sesion_bd)
-    guardada = SqlRepositorioSolicitudes(sesion_bd).guardar(nueva_solicitud(id_conductor))
-    sesion_bd.commit()
-
-    with uow:
-        # Se carga y se retiene la fila ORM en la sesion de la transaccion.
-        fila = uow._sesion.get(SolicitudOrm, guardada.id)
-        assert fila is not None
-        assert fila.estado == "PENDIENTE"
-
-        responder_en_otra_transaccion(fabrica_sesiones, guardada.id)
-
-        bloqueada = uow.bloquear_solicitud(guardada.id)
-
-        # La referencia viva se refresco con la version confirmada por la otra transaccion.
-        assert fila.estado == "ACEPTADO"
-
-    assert bloqueada.estado is ACEPTADO
-    assert bloqueada.respuesta is ACEPTADO
-    assert bloqueada.hora_rta == HORA_RTA_DE_LA_OTRA_TRANSACCION
-
-
-def test_el_sql_emitido_al_bloquear_una_solicitud_contiene_for_update(
-    uow, sesion_bd, engine_integracion
-):
-    id_conductor = sembrar_conductor(sesion_bd)
-    guardada = SqlRepositorioSolicitudes(sesion_bd).guardar(nueva_solicitud(id_conductor))
-    sesion_bd.commit()
-    sentencias = []
-
-    def registrar(conexion, cursor, sentencia, parametros, contexto, ejecutar_muchos):
-        sentencias.append(sentencia.upper())
-
-    event.listen(engine_integracion, "before_cursor_execute", registrar)
-    try:
-        with uow:
-            uow.bloquear_solicitud(guardada.id)
-    finally:
-        event.remove(engine_integracion, "before_cursor_execute", registrar)
-
-    assert any("FOR UPDATE" in sentencia for sentencia in sentencias)
+    with pytest.raises(IntegrityError):
+        sesion_bd.execute(
+            text(f"UPDATE solicitud SET {columna} = :valor WHERE oferta_id = :id"),
+            {"valor": valor, "id": guardada.id},
+        )
+    sesion_bd.rollback()

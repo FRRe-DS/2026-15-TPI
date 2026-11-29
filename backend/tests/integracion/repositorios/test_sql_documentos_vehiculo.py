@@ -4,8 +4,8 @@ Diseno que fijan los tests (igual que el fake `RepositorioDocumentosVehiculoEnMe
 - `guardar` inserta el documento del vehiculo con `tipo` (`SEGURO`, `CEDULA_VERDE` o `VTV`),
   `numero` obligatorio, `entidad_emisora` opcional, las fechas y `url_archivo`; asigna id y
   hace `flush` (no `commit`).
-- `listar_por_vehiculo` y `listar_por_vehiculos` devuelven los documentos en orden de alta
-  (id ascendente); el lote trae una clave por cada id pedido (lista vacia si no tiene) y `{}`
+- `listar_por_vehiculo` y `listar_por_vehiculos` devuelven los documentos en orden de alta;
+  el lote trae una clave por cada id pedido (lista vacia si no tiene) y `{}`
   con una secuencia vacia.
 - La base es la ultima defensa: rechaza un `tipo` invalido, un vencimiento no posterior a la
   emision y un numero en blanco (`CHECK`), y no deja borrar un vehiculo con documentos
@@ -14,6 +14,7 @@ Las lecturas de verificacion se hacen desde una sesion nueva.
 """
 
 from datetime import date
+from uuid import UUID, uuid4
 
 import pytest
 from app.dominio.documento_vehiculo import DocumentoVehiculo, TipoDocumentoVehiculo
@@ -111,7 +112,7 @@ def test_guardar_un_documento_le_asigna_id_y_persiste_todos_sus_campos(
 
     [leido] = listar_desde_otra_sesion(fabrica_sesiones, id_vehiculo)
     assert isinstance(guardado, DocumentoVehiculo)
-    assert guardado.id == 1
+    assert isinstance(guardado.id, UUID)
     assert leido.id == guardado.id
     assert leido.tipo is tipo
     assert leido.numero == f"N-{tipo.value}"
@@ -150,10 +151,10 @@ def test_listar_por_vehiculo_devuelve_solo_los_suyos_en_orden_de_alta(
 
 
 def test_listar_por_vehiculo_sin_documentos_o_inexistente_devuelve_lista_vacia(repositorio):
-    assert repositorio.listar_por_vehiculo(999) == []
+    assert repositorio.listar_por_vehiculo(uuid4()) == []
 
 
-def test_listar_por_vehiculos_devuelve_una_clave_por_id_pedido_y_ordena_por_id(
+def test_listar_por_vehiculos_devuelve_una_clave_por_id_pedido_y_ordena_por_alta(
     repositorio, sesion_bd, fabrica_sesiones
 ):
     id_conductor = sembrar_conductor(sesion_bd)
@@ -178,7 +179,11 @@ def test_listar_por_vehiculos_sin_ids_devuelve_un_diccionario_vacio(repositorio)
 
 
 def test_listar_por_vehiculos_con_ids_inexistentes_devuelve_listas_vacias(repositorio):
-    assert repositorio.listar_por_vehiculos([998, 999]) == {998: [], 999: []}
+    inexistentes = [uuid4(), uuid4()]
+    assert repositorio.listar_por_vehiculos(inexistentes) == {
+        inexistentes[0]: [],
+        inexistentes[1]: [],
+    }
 
 
 # --- la base rechaza datos invalidos (CHECK) ---
@@ -212,7 +217,7 @@ def test_la_base_rechaza_documentos_invalidos(repositorio, sesion_bd, actualizac
 
 def test_no_se_puede_guardar_un_documento_para_un_vehiculo_inexistente(repositorio):
     with pytest.raises(IntegrityError):
-        repositorio.guardar(999, documento())
+        repositorio.guardar(uuid4(), documento())
 
 
 def test_no_se_puede_borrar_un_vehiculo_con_documentos(repositorio, sesion_bd):

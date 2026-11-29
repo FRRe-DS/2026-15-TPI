@@ -15,6 +15,7 @@ Ante un error no se persiste nada. Registrar una licencia no cambia la habilitac
 """
 
 from datetime import UTC, date, datetime, timedelta
+from uuid import uuid4
 
 import pytest
 from app.aplicacion.casos_de_uso.registrar_licencia import RegistrarLicencia
@@ -140,7 +141,7 @@ def test_registrar_una_licencia_no_cambia_la_habilitacion_del_conductor(registra
 
 def test_lanza_no_encontrado_si_el_conductor_no_existe_y_no_guarda_nada(registrar_licencia, uow):
     existente = sembrar_conductor(uow)
-    id_inexistente = existente.id + 1
+    id_inexistente = uuid4()
 
     with pytest.raises(NoEncontrado):
         registrar_licencia.ejecutar(id_conductor=id_inexistente, **datos_de_licencia())

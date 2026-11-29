@@ -5,9 +5,10 @@ de estado y vehiculo activo, y marca `OCUPADO` al aceptar una solicitud.
 """
 
 from datetime import datetime
+from uuid import UUID
 
 from app.dominio.conductor import Conductor, EstadoConductor
-from app.dominio.errores import ConductorNoHabilitado, DatosInvalidos
+from app.dominio.errores import ConductorNoHabilitado, DatosInvalidos, TransicionInvalida
 from app.dominio.habilitacion import EstadoHabilitacion
 from app.dominio.vehiculo import Vehiculo
 
@@ -38,7 +39,7 @@ def _normalizar_estado(estado: object) -> EstadoConductor | None:
 
 
 def _verificar_vehiculo(
-    conductor: Conductor, vehiculo: Vehiculo | None, id_esperado: int | None
+    conductor: Conductor, vehiculo: Vehiculo | None, id_esperado: UUID | None
 ) -> None:
     """El vehiculo recibido debe ser el que se pretende dejar activo y ser del conductor."""
     if vehiculo is None:
@@ -52,7 +53,7 @@ def aplicar_cambio_estado(
     vehiculo_activo: Vehiculo | None,
     *,
     estado: EstadoConductor | None = None,
-    id_vehiculo_activo: int | None | _NoInformado = NO_INFORMADO,
+    id_vehiculo_activo: UUID | None | _NoInformado = NO_INFORMADO,
     ahora: datetime,
 ) -> bool:
     """Aplica un cambio de estado y/o de vehiculo activo. Devuelve si hubo cambio.
@@ -61,15 +62,19 @@ def aplicar_cambio_estado(
     modifican. `id_vehiculo_activo=None` quita el vehiculo activo.
     """
     estado = _normalizar_estado(estado)
-    if estado is EstadoConductor.OCUPADO:
-        raise DatosInvalidos("OCUPADO lo asigna el sistema al aceptar una solicitud")
+    if estado is EstadoConductor.OCUPADO and conductor.estado is EstadoConductor.OCUPADO:
+        return False
 
     id_anterior = conductor.id_vehiculo_activo
     id_nuevo = id_anterior if id_vehiculo_activo is NO_INFORMADO else id_vehiculo_activo
     _verificar_vehiculo(conductor, vehiculo_activo, id_nuevo)
     cambio_vehiculo = id_nuevo != id_anterior
 
-    if estado is EstadoConductor.DISPONIBLE:
+    if estado is EstadoConductor.OCUPADO:
+        if conductor.estado is not EstadoConductor.DISPONIBLE:
+            raise TransicionInvalida("OCUPADO solo se acepta desde DISPONIBLE")
+        estado_nuevo = EstadoConductor.OCUPADO
+    elif estado is EstadoConductor.DISPONIBLE:
         if id_nuevo is None or not puede_quedar_disponible(conductor, vehiculo_activo):
             raise ConductorNoHabilitado(
                 "El conductor necesita habilitacion aprobada y un vehiculo activo aprobado"

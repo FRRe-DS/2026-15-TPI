@@ -1,6 +1,8 @@
 from app.dominio.errores import NoEncontrado
 
-URL = "/api/v1/conductores/1/vehiculos/5"
+from tests.api.conftest import ID_CONDUCTOR, ID_VEHICULO
+
+URL = f"/api/v1/conductores/{ID_CONDUCTOR}/vehiculos/{ID_VEHICULO}"
 
 
 def test_obtiene_vehiculo(client, casos, headers_conductor) -> None:
@@ -8,10 +10,12 @@ def test_obtiene_vehiculo(client, casos, headers_conductor) -> None:
 
     assert respuesta.status_code == 200
     cuerpo = respuesta.json()
-    assert cuerpo["id"] == 5
-    assert cuerpo["id_conductor"] == 1
+    assert cuerpo["id"] == str(ID_VEHICULO)
+    assert cuerpo["id_conductor"] == str(ID_CONDUCTOR)
     assert cuerpo["patente"] == "AB123CD"
-    assert casos["obtener_vehiculo"].llamadas == [{"id_conductor": 1, "id_vehiculo": 5}]
+    assert casos["obtener_vehiculo"].llamadas == [
+        {"id_conductor": ID_CONDUCTOR, "id_vehiculo": ID_VEHICULO}
+    ]
 
 
 def test_vehiculo_inexistente_o_de_otro_conductor_responde_404(
@@ -19,7 +23,9 @@ def test_vehiculo_inexistente_o_de_otro_conductor_responde_404(
     casos,
     headers_conductor,
 ) -> None:
-    casos["obtener_vehiculo"].error = NoEncontrado("No existe el vehiculo 5 del conductor 1")
+    casos["obtener_vehiculo"].error = NoEncontrado(
+        f"No existe el vehiculo {ID_VEHICULO} del conductor {ID_CONDUCTOR}"
+    )
 
     respuesta = client.get(URL, headers=headers_conductor)
 

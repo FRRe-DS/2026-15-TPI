@@ -5,7 +5,7 @@ import type { ConductorConUbicacion } from "../lib/tipos";
 
 describe("ListadoConductores", () => {
   const conductorEjemplo: ConductorConUbicacion = {
-    id: 1,
+    id: "f63081d8-0a92-5d4b-b95c-24478eef301c",
     dni: "12345678",
     nombre: "Juan",
     apellido: "Pérez",

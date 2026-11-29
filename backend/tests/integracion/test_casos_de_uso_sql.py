@@ -3,8 +3,8 @@
 `ejecutar_escenario(uow, reloj)` corre una secuencia con los casos de uso REALES de
 `app.aplicacion.casos_de_uso` (cada uno con su propio `with`) y devuelve los resultados
 normalizados: solo valores (estados, listas, errores capturados por nombre), nunca objetos.
-Los ids se reemplazan por alias ("A", "AAA111", ...) porque las secuencias de PostgreSQL
-dejan huecos cuando un INSERT falla (DniDuplicado, PatenteDuplicada) y el fake no.
+Los ids se reemplazan por alias ("A", "AAA111", ...) porque el fake y PostgreSQL generan
+UUID distintos para las mismas entidades lógicas.
 
 - El test de equivalencia corre el MISMO escenario con `UnidadDeTrabajoEnMemoria` y con
   `SqlUnidadDeTrabajo` y exige resultados identicos paso a paso.
@@ -17,9 +17,8 @@ El valor esta en detectar diferencias entre fake y SQL; si una aparece, se repor
 ajusta el test.
 """
 
-from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime, timedelta
-from threading import Barrier
+from uuid import uuid4
 
 import pytest
 from app.aplicacion.casos_de_uso.accionar_habilitacion_conductor import (
@@ -28,32 +27,32 @@ from app.aplicacion.casos_de_uso.accionar_habilitacion_conductor import (
 from app.aplicacion.casos_de_uso.accionar_habilitacion_vehiculo import (
     AccionarHabilitacionVehiculo,
 )
-from app.aplicacion.casos_de_uso.actualizar_estado_conductor import (
-    ActualizarEstadoConductor,
-)
 from app.aplicacion.casos_de_uso.consultar_habilitacion_conductor import (
     ConsultarHabilitacionConductor,
 )
 from app.aplicacion.casos_de_uso.crear_conductor import CrearConductor
 from app.aplicacion.casos_de_uso.listar_conductores import ListarConductores
+from app.aplicacion.casos_de_uso.listar_solicitudes_conductor import (
+    ListarSolicitudesConductor,
+)
 from app.aplicacion.casos_de_uso.listar_vehiculos import ListarVehiculos
 from app.aplicacion.casos_de_uso.obtener_conductor import ObtenerConductor
 from app.aplicacion.casos_de_uso.obtener_vehiculo import ObtenerVehiculo
+from app.aplicacion.casos_de_uso.recibir_ofertas import OfertaRecibida, RecibirOfertas
 from app.aplicacion.casos_de_uso.registrar_licencia import RegistrarLicencia
 from app.aplicacion.casos_de_uso.registrar_vehiculo import RegistrarVehiculo
-from app.aplicacion.casos_de_uso.responder_solicitud import ResponderSolicitud
-from app.aplicacion.politicas.acceso import ROL_CONDUCTOR, Identidad
 from app.dominio.conductor import Conductor, EstadoConductor
 from app.dominio.errores import (
     DatosInvalidos,
     DniDuplicado,
     LicenciaVigenteRequerida,
     PatenteDuplicada,
-    SolicitudYaRespondida,
+    SolicitudDuplicada,
 )
 from app.dominio.habilitacion import AccionHabilitacion, EstadoHabilitacion
 from app.dominio.solicitud import EstadoSolicitud, Solicitud
 from app.dominio.vehiculo import TipoServicio, TipoVehiculo, Vehiculo
+from app.infraestructura.db.ids import id_uuid_legacy
 from app.infraestructura.repositorios.sql_unidad_de_trabajo import SqlUnidadDeTrabajo
 from sqlalchemy import text
 
@@ -63,7 +62,8 @@ from tests.unitarios.fakes.repositorios_en_memoria import UnidadDeTrabajoEnMemor
 
 AHORA = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
 URL = "https://almacen.example.com/licencias/lic.pdf"
-ID_OPERADOR = 7
+ID_OPERADOR = id_uuid_legacy("operador", 101)
+ID_INEXISTENTE = uuid4()
 
 APROBAR = AccionHabilitacion.APROBAR
 OBSERVAR = AccionHabilitacion.OBSERVAR
@@ -225,12 +225,12 @@ def ejecutar_escenario(uow, reloj):
     licencia("licencia_B_vence_hoy", id_de["B"], "L-HOY", hoy)
     licencia("licencia_A_vencida", id_de["A"], "L-VENCIDA", date(2026, 6, 14))
     licencia("licencia_A_futura", id_de["A"], "L-FUTURA", date(2029, 1, 1))
-    licencia("licencia_conductor_inexistente", 999, "L-X", date(2029, 1, 1))
+    licencia("licencia_conductor_inexistente", ID_INEXISTENTE, "L-X", date(2029, 1, 1))
     licencia("licencia_fechas_invalidas", id_de["C"], "L-Y", date(2020, 1, 1))
 
     # -- Habilitacion del conductor
     def accion_conductor(clave, alias, accion, motivo="Revision", id_operador=ID_OPERADOR):
-        id_conductor = id_de.get(alias, 999)
+        id_conductor = id_de.get(alias, ID_INEXISTENTE)
         intentar(
             clave,
             lambda: _eventos_de_conductor(
@@ -245,7 +245,7 @@ def ejecutar_escenario(uow, reloj):
         )
 
     def estado_de_habilitacion(clave, alias):
-        id_conductor = id_de.get(alias, 999)
+        id_conductor = id_de.get(alias, ID_INEXISTENTE)
         intentar(
             clave,
             lambda: _resumen(n, consultar_habilitacion.ejecutar(id_conductor=id_conductor)),
@@ -273,7 +273,7 @@ def ejecutar_escenario(uow, reloj):
 
     # -- Vehiculos
     def vehiculo(clave, alias, tipo, patente, servicios, anio=2019):
-        id_conductor = id_de.get(alias, 999)
+        id_conductor = id_de.get(alias, ID_INEXISTENTE)
 
         def registrar():
             detalle = registrar_vehiculo.ejecutar(
@@ -303,8 +303,8 @@ def ejecutar_escenario(uow, reloj):
     vehiculo("vehiculo_con_servicios_repetidos", "A", AUTO, "HHH888", [ENVIOS, ENVIOS])
 
     def accion_vehiculo(clave, alias_conductor, patente, accion, motivo="Revision"):
-        id_conductor = id_de.get(alias_conductor, 999)
-        id_vehiculo = id_de.get(patente, 999)
+        id_conductor = id_de.get(alias_conductor, ID_INEXISTENTE)
+        id_vehiculo = id_de.get(patente, ID_INEXISTENTE)
         intentar(
             clave,
             lambda: _eventos_de_vehiculo(
@@ -334,7 +334,7 @@ def ejecutar_escenario(uow, reloj):
     accion_vehiculo("vehiculo_inexistente_accion", "A", "inexistente", OBSERVAR)
 
     def listar_veh(clave, alias, **filtros):
-        id_conductor = id_de.get(alias, 999)
+        id_conductor = id_de.get(alias, ID_INEXISTENTE)
         intentar(
             clave,
             lambda: [
@@ -353,8 +353,8 @@ def ejecutar_escenario(uow, reloj):
     listar_veh("vehiculos_de_inexistente", "inexistente")
 
     def obtener_veh(clave, alias_conductor, patente):
-        id_conductor = id_de.get(alias_conductor, 999)
-        id_vehiculo = id_de.get(patente, 999)
+        id_conductor = id_de.get(alias_conductor, ID_INEXISTENTE)
+        id_vehiculo = id_de.get(patente, ID_INEXISTENTE)
         intentar(
             clave,
             lambda: n.detalle_de_vehiculo(
@@ -375,7 +375,7 @@ def ejecutar_escenario(uow, reloj):
                 obtener_conductor.ejecutar(id_conductor=id_de[alias])
             ),
         )
-    intentar("obtener_inexistente", lambda: obtener_conductor.ejecutar(id_conductor=999))
+    intentar("obtener_inexistente", lambda: obtener_conductor.ejecutar(id_conductor=ID_INEXISTENTE))
 
     with uow:  # el unico modo de marcar "disponible" en la Iteracion 1 es guardar directo
         conductor_b = uow.conductores.obtener(id_de["B"])
@@ -551,7 +551,12 @@ def test_el_historial_de_A_queda_en_orden_con_el_alta_primero(resultados):
         ("SUSPENDER", "APROBADA", "SUSPENDIDA"),
         ("APROBAR", "SUSPENDIDA", "APROBADA"),
     ]
-    assert [e["operador"] for e in historial] == [None, 7, 7, 7]
+    assert [e["operador"] for e in historial] == [
+        None,
+        ID_OPERADOR,
+        ID_OPERADOR,
+        ID_OPERADOR,
+    ]
     assert historial[1]["motivo"] == "Todo en orden"
     assert historial[1]["fecha"] == datetime(2026, 6, 16, 12, 0, tzinfo=UTC).isoformat()
     assert [e["fecha"] for e in historial] == sorted(e["fecha"] for e in historial)
@@ -765,7 +770,7 @@ def test_accionar_devuelve_eventos_con_id_no_nulo_y_distinto(uow_de_cada_backend
     ids = [evento.id for evento in resultado.eventos]
     assert len(ids) == 2  # el alta y la observacion
     assert all(id_evento is not None for id_evento in ids)
-    assert ids == sorted(set(ids))
+    assert len(set(ids)) == len(ids)
 
 
 def test_los_ids_de_los_eventos_devueltos_son_los_de_la_base(uow_sql, fabrica_sesiones):
@@ -784,29 +789,21 @@ def test_los_ids_de_los_eventos_devueltos_son_los_de_la_base(uow_sql, fabrica_se
             .scalars()
             .all()
         )
-    assert [evento.id for evento in resultado.eventos] == ids_en_la_base
+    assert {evento.id for evento in resultado.eventos} == set(ids_en_la_base)
 
 
-# --- T357: responder una solicitud y cambiar el estado del mismo conductor ---
-
-
-VIGENTE_HASTA = AHORA + timedelta(minutes=2)
-HORA_RTA = AHORA - timedelta(seconds=30)
-ULTIMO_CAMBIO = AHORA - timedelta(days=1)
-HORA_DEL_CAMBIO_DE_ESTADO = AHORA + timedelta(minutes=1)
+VENCE_EN = AHORA + timedelta(minutes=2)
+VENCE_EN_PASADO = AHORA - timedelta(minutes=2)
 LATITUD = -27.4511
 LONGITUD = -58.9867
+LATITUD_DESTINO = LATITUD + 1
+LONGITUD_DESTINO = LONGITUD + 1
 
 PENDIENTE = EstadoSolicitud.PENDIENTE
-ACEPTADO = EstadoSolicitud.ACEPTADO
-RECHAZADO = EstadoSolicitud.RECHAZADO
-DISPONIBLE = EstadoConductor.DISPONIBLE
-CONECTADO = EstadoConductor.CONECTADO
-OCUPADO = EstadoConductor.OCUPADO
+VENCIDA = EstadoSolicitud.VENCIDA
 
 
-def sembrar_conductor_habilitado_sql(uow, *, estado=DISPONIBLE, dni="30123456", patente="AB123CD"):
-    """Conductor aprobado con vehiculo activo aprobado, listo para aceptar solicitudes."""
+def sembrar_conductor_habilitado_sql(uow, *, dni="30123456", patente="AB123CD"):
     conductor = Conductor.crear(
         dni=dni,
         nombre="Ana",
@@ -815,8 +812,6 @@ def sembrar_conductor_habilitado_sql(uow, *, estado=DISPONIBLE, dni="30123456", 
         email="ana@example.com",
     )
     conductor.habilitacion = EstadoHabilitacion.APROBADA
-    conductor.estado = estado
-    conductor.fecha_ultimo_cambio_estado = ULTIMO_CAMBIO
 
     vehiculo = Vehiculo.crear(
         tipo=AUTO,
@@ -838,176 +833,181 @@ def sembrar_conductor_habilitado_sql(uow, *, estado=DISPONIBLE, dni="30123456", 
     return conductor
 
 
-def sembrar_solicitud_sql(uow, id_conductor, *, vence_en=VIGENTE_HASTA):
-    solicitud = Solicitud(id_conductor=id_conductor, vence_en=vence_en)
+def datos_del_lote(solicitud_id, id_conductor, oferta_id, *, vence_en=VENCE_EN):
+    return {
+        "solicitud_id": solicitud_id,
+        "origen_latitud": LATITUD,
+        "origen_longitud": LONGITUD,
+        "destino_latitud": LATITUD_DESTINO,
+        "destino_longitud": LONGITUD_DESTINO,
+        "tipo_vehiculo": AUTO,
+        "ofertas": [OfertaRecibida(oferta_id=oferta_id, conductor_id=id_conductor)],
+        "vence_en": vence_en,
+    }
+
+
+def recibir_oferta_en_sql(uow, reloj, *, solicitud_id, id_conductor, oferta_id, vence_en=VENCE_EN):
+    return RecibirOfertas(uow, reloj).ejecutar(
+        **datos_del_lote(solicitud_id, id_conductor, oferta_id, vence_en=vence_en)
+    )
+
+
+def sembrar_solicitud_sql(uow, *, solicitud_id, id_conductor, oferta_id, vence_en):
+    solicitud = Solicitud(
+        id=oferta_id,
+        solicitud_id=solicitud_id,
+        id_conductor=id_conductor,
+        tipo_vehiculo=AUTO,
+        origen_latitud=LATITUD,
+        origen_longitud=LONGITUD,
+        destino_latitud=LATITUD_DESTINO,
+        destino_longitud=LONGITUD_DESTINO,
+        vence_en=vence_en,
+        estado=PENDIENTE,
+    )
     with uow:
-        solicitud = uow.solicitudes.guardar(solicitud)
+        uow.solicitudes.guardar(solicitud)
         uow.commit()
     return solicitud
 
 
-def identidad_del_conductor(id_conductor):
-    return Identidad(roles={ROL_CONDUCTOR}, id_conductor=id_conductor)
-
-
-def responder_en_sql(uow, reloj, solicitud, *, respuesta=ACEPTADO, hora_rta=HORA_RTA):
-    return ResponderSolicitud(uow, reloj).ejecutar(
-        id_solicitud=solicitud.id,
-        respuesta=respuesta,
-        hora_rta=hora_rta,
-        identidad=identidad_del_conductor(solicitud.id_conductor),
-    )
-
-
-def test_responder_solicitud_acepta_una_vigente_y_deja_al_conductor_ocupado(uow_sql):
+def test_recibir_ofertas_persiste_la_oferta_y_la_devuelve_pendiente(uow_sql, fabrica_sesiones):
     conductor = sembrar_conductor_habilitado_sql(uow_sql)
-    solicitud = sembrar_solicitud_sql(uow_sql, conductor.id)
+    solicitud_id = uuid4()
+    oferta_id = uuid4()
 
-    resultado = responder_en_sql(uow_sql, RelojFijo(AHORA), solicitud)
-
-    assert (resultado.id, resultado.estado, resultado.respuesta, resultado.hora_rta) == (
-        solicitud.id,
-        ACEPTADO,
-        ACEPTADO,
-        HORA_RTA,
+    resultado = recibir_oferta_en_sql(
+        uow_sql,
+        RelojFijo(AHORA),
+        solicitud_id=solicitud_id,
+        id_conductor=conductor.id,
+        oferta_id=oferta_id,
     )
+
+    assert (resultado.solicitud_id, resultado.ofertas_recibidas) == (solicitud_id, 1)
 
     with uow_sql:
-        guardada = uow_sql.solicitudes.obtener(solicitud.id)
-        guardado = uow_sql.conductores.obtener(conductor.id)
+        guardada = uow_sql.solicitudes.obtener(oferta_id)
 
-    assert (guardada.estado, guardada.respuesta, guardada.hora_rta) == (
-        ACEPTADO,
-        ACEPTADO,
-        HORA_RTA,
+    assert guardada is not None
+    assert (guardada.id, guardada.solicitud_id, guardada.id_conductor) == (
+        oferta_id,
+        solicitud_id,
+        conductor.id,
     )
-    assert (guardado.estado, guardado.fecha_ultimo_cambio_estado) == (OCUPADO, AHORA)
-    assert guardado.id_vehiculo_activo == conductor.id_vehiculo_activo
+    assert guardada.tipo_vehiculo is AUTO
+    assert (
+        guardada.origen_latitud,
+        guardada.origen_longitud,
+        guardada.destino_latitud,
+        guardada.destino_longitud,
+    ) == (LATITUD, LONGITUD, LATITUD_DESTINO, LONGITUD_DESTINO)
+    assert guardada.vence_en == VENCE_EN
+    assert guardada.estado is PENDIENTE
+    assert contar(fabrica_sesiones, "SELECT count(*) FROM solicitud") == 1
 
 
-@pytest.mark.parametrize("respuesta", [ACEPTADO, RECHAZADO])
-def test_responder_solicitud_rechaza_una_segunda_respuesta_sin_cambiar_lo_guardado(
-    uow_sql, respuesta
-):
+def test_recibir_la_misma_oferta_con_iguales_datos_es_idempotente(uow_sql, fabrica_sesiones):
     conductor = sembrar_conductor_habilitado_sql(uow_sql)
-    solicitud = sembrar_solicitud_sql(uow_sql, conductor.id)
-    responder_en_sql(uow_sql, RelojFijo(AHORA), solicitud)
+    solicitud_id = uuid4()
+    oferta_id = uuid4()
+    reloj = RelojFijo(AHORA)
 
-    with pytest.raises(SolicitudYaRespondida):
-        responder_en_sql(
+    primero = recibir_oferta_en_sql(
+        uow_sql,
+        reloj,
+        solicitud_id=solicitud_id,
+        id_conductor=conductor.id,
+        oferta_id=oferta_id,
+    )
+    segundo = recibir_oferta_en_sql(
+        uow_sql,
+        reloj,
+        solicitud_id=solicitud_id,
+        id_conductor=conductor.id,
+        oferta_id=oferta_id,
+    )
+
+    assert [
+        (resultado.solicitud_id, resultado.ofertas_recibidas) for resultado in (primero, segundo)
+    ] == [(solicitud_id, 1), (solicitud_id, 1)]
+    assert contar(fabrica_sesiones, "SELECT count(*) FROM solicitud") == 1
+
+
+def test_recibir_la_misma_oferta_con_otros_datos_falla_sin_cambiarla(uow_sql, fabrica_sesiones):
+    conductor = sembrar_conductor_habilitado_sql(uow_sql)
+    solicitud_id = uuid4()
+    oferta_id = uuid4()
+    reloj = RelojFijo(AHORA)
+
+    recibir_oferta_en_sql(
+        uow_sql,
+        reloj,
+        solicitud_id=solicitud_id,
+        id_conductor=conductor.id,
+        oferta_id=oferta_id,
+    )
+
+    with pytest.raises(SolicitudDuplicada):
+        recibir_oferta_en_sql(
             uow_sql,
-            RelojFijo(AHORA),
-            solicitud,
-            respuesta=respuesta,
-            hora_rta=HORA_RTA + timedelta(seconds=10),
+            reloj,
+            solicitud_id=uuid4(),
+            id_conductor=conductor.id,
+            oferta_id=oferta_id,
+            vence_en=VENCE_EN + timedelta(minutes=1),
         )
 
     with uow_sql:
-        guardada = uow_sql.solicitudes.obtener(solicitud.id)
-        guardado = uow_sql.conductores.obtener(conductor.id)
+        guardada = uow_sql.solicitudes.obtener(oferta_id)
 
-    assert (guardada.estado, guardada.respuesta, guardada.hora_rta) == (
-        ACEPTADO,
-        ACEPTADO,
-        HORA_RTA,
+    assert (guardada.solicitud_id, guardada.vence_en) == (solicitud_id, VENCE_EN)
+    assert contar(fabrica_sesiones, "SELECT count(*) FROM solicitud") == 1
+
+
+def test_recibir_una_oferta_vencida_no_la_guarda(uow_sql, fabrica_sesiones):
+    conductor = sembrar_conductor_habilitado_sql(uow_sql)
+
+    with pytest.raises(DatosInvalidos):
+        recibir_oferta_en_sql(
+            uow_sql,
+            RelojFijo(AHORA),
+            solicitud_id=uuid4(),
+            id_conductor=conductor.id,
+            oferta_id=uuid4(),
+            vence_en=VENCE_EN_PASADO,
+        )
+
+    assert contar(fabrica_sesiones, "SELECT count(*) FROM solicitud") == 0
+
+
+def test_listar_solicitudes_devuelve_el_estado_efectivo_sin_escribirlo(uow_sql, fabrica_sesiones):
+    conductor = sembrar_conductor_habilitado_sql(uow_sql)
+    oferta_vigente = uuid4()
+    oferta_vencida = uuid4()
+
+    recibir_oferta_en_sql(
+        uow_sql,
+        RelojFijo(AHORA),
+        solicitud_id=uuid4(),
+        id_conductor=conductor.id,
+        oferta_id=oferta_vigente,
     )
-    assert (guardado.estado, guardado.fecha_ultimo_cambio_estado) == (OCUPADO, AHORA)
+    sembrar_solicitud_sql(
+        uow_sql,
+        solicitud_id=uuid4(),
+        id_conductor=conductor.id,
+        oferta_id=oferta_vencida,
+        vence_en=VENCE_EN_PASADO,
+    )
 
+    listar = ListarSolicitudesConductor(uow_sql, RelojFijo(AHORA))
+    solicitudes = listar.ejecutar(id_conductor=conductor.id)
+    vencidas = listar.ejecutar(id_conductor=conductor.id, estado=VENCIDA)
 
-def test_aceptar_y_cambiar_estado_a_la_vez_aplican_las_dos_operaciones(uow_sql, fabrica_sesiones):
-    """Una aceptacion y un cambio de estado del mismo conductor, lanzados a la vez.
-
-    Las dos operaciones bloquean primero al conductor, asi que se aplican una tras otra.
-    La ubicacion la escribe solo el cambio de estado: si la aceptacion leyera al conductor
-    antes de que la otra transaccion confirme y despues guardara su copia vieja, la perderia.
-    El par (estado, fecha) final tiene que ser el de la operacion que quedo segunda, nunca
-    una mezcla de las dos.
-    """
-    conductor = sembrar_conductor_habilitado_sql(uow_sql, estado=DISPONIBLE)
-    solicitud = sembrar_solicitud_sql(uow_sql, conductor.id)
-    barrera = Barrier(2)
-
-    def aceptar():
-        barrera.wait()
-        try:
-            responder_en_sql(SqlUnidadDeTrabajo(fabrica_sesiones), RelojFijo(AHORA), solicitud)
-            return "acepto"
-        except Exception as error:  # el test compara el nombre, no el mensaje
-            return type(error).__name__
-
-    def cambiar_estado():
-        barrera.wait()
-        try:
-            ActualizarEstadoConductor(
-                SqlUnidadDeTrabajo(fabrica_sesiones),
-                RelojFijo(HORA_DEL_CAMBIO_DE_ESTADO),
-                latitud_simulada=LATITUD,
-                longitud_simulada=LONGITUD,
-            ).ejecutar(
-                id_conductor=conductor.id,
-                estado=CONECTADO,
-                latitud=LATITUD,
-                longitud=LONGITUD,
-            )
-            return "cambio"
-        except Exception as error:  # el test compara el nombre, no el mensaje
-            return type(error).__name__
-
-    with ThreadPoolExecutor(max_workers=2) as ejecutor:
-        futuros = [ejecutor.submit(aceptar), ejecutor.submit(cambiar_estado)]
-        resultados = [futuro.result() for futuro in futuros]
-
-    assert sorted(resultados) == ["acepto", "cambio"]
-
-    with uow_sql:
-        guardado = uow_sql.conductores.obtener(conductor.id)
-        guardada = uow_sql.solicitudes.obtener(solicitud.id)
-
-    assert guardada.estado is ACEPTADO
-    assert (guardado.estado, guardado.fecha_ultimo_cambio_estado) in {
-        (OCUPADO, AHORA),
-        (CONECTADO, HORA_DEL_CAMBIO_DE_ESTADO),
+    assert {solicitud.id: solicitud.estado for solicitud in solicitudes} == {
+        oferta_vigente: PENDIENTE,
+        oferta_vencida: VENCIDA,
     }
-    assert (guardado.latitud, guardado.longitud) == (LATITUD, LONGITUD)
-    assert guardado.fecha_act_ubic == HORA_DEL_CAMBIO_DE_ESTADO
-
-
-@pytest.mark.parametrize(
-    "respuestas",
-    [(ACEPTADO, ACEPTADO), (ACEPTADO, RECHAZADO), (RECHAZADO, ACEPTADO)],
-    ids=["aceptar-aceptar", "aceptar-rechazar", "rechazar-aceptar"],
-)
-def test_dos_respuestas_simultaneas_a_la_misma_solicitud_registran_una_sola(
-    uow_sql, fabrica_sesiones, respuestas
-):
-    """Solo una de las dos respuestas se registra; la otra falla con `SolicitudYaRespondida`."""
-    conductor = sembrar_conductor_habilitado_sql(uow_sql, estado=DISPONIBLE)
-    solicitud = sembrar_solicitud_sql(uow_sql, conductor.id)
-    barrera = Barrier(2)
-
-    def responder(respuesta):
-        barrera.wait(timeout=10)
-        try:
-            responder_en_sql(
-                SqlUnidadDeTrabajo(fabrica_sesiones),
-                RelojFijo(AHORA),
-                solicitud,
-                respuesta=respuesta,
-            )
-            return "respondio"
-        except Exception as error:  # el test compara el nombre, no el mensaje
-            return type(error).__name__
-
-    with ThreadPoolExecutor(max_workers=2) as ejecutor:
-        futuros = [ejecutor.submit(responder, respuesta) for respuesta in respuestas]
-        resultados = [futuro.result(timeout=30) for futuro in futuros]
-
-    assert sorted(resultados) == ["SolicitudYaRespondida", "respondio"]
-
-    with uow_sql:
-        guardada = uow_sql.solicitudes.obtener(solicitud.id)
-        guardado = uow_sql.conductores.obtener(conductor.id)
-
-    assert guardada.estado is guardada.respuesta
-    assert guardada.estado in {ACEPTADO, RECHAZADO}
-    assert guardado.estado is (OCUPADO if guardada.estado is ACEPTADO else DISPONIBLE)
+    assert [solicitud.id for solicitud in vencidas] == [oferta_vencida]
+    assert contar(fabrica_sesiones, "SELECT count(*) FROM solicitud WHERE estado = 'VENCIDA'") == 0

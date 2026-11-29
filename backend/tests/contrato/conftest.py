@@ -13,16 +13,16 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from uuid import UUID
 
 import httpx
 import jwt
 import pytest
-from alembic import command
-from alembic.config import Config
 from app.api import dependencias
 from app.api.configuracion import Settings, obtener_configuracion
 from app.api.main import crear_app
 from app.api.seguridad import obtener_cliente_jwks
+from app.infraestructura.db.modelos import Base
 from app.infraestructura.db.sesion import crear_engine, crear_sessionmaker
 from app.infraestructura.repositorios.sql_unidad_de_trabajo import SqlUnidadDeTrabajo
 from cryptography.hazmat.primitives.asymmetric import rsa
@@ -33,12 +33,10 @@ from openapi_core.testing import MockRequest, MockResponse
 from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session, sessionmaker
 from testcontainers.community.postgres import PostgresContainer
-from tests.api.conftest import instalar_limitador_falso
+from tests.api.conftest import ID_OPERADOR, instalar_limitador_falso
 
 RAIZ_DEL_REPOSITORIO = Path(__file__).resolve().parents[3]
 CONTRATO = RAIZ_DEL_REPOSITORIO / "docs" / "contract" / "openapi.yaml"
-ALEMBIC_INI = RAIZ_DEL_REPOSITORIO / "infra" / "migraciones" / "alembic.ini"
-
 IMAGEN_POSTGRES = "postgres:17.11-alpine"
 USUARIO_DE_PRUEBA = "m3_test"
 CLAVE_DE_PRUEBA = "test-clave-no-real"
@@ -46,6 +44,8 @@ BASE_DE_PRUEBA = "m3_test"
 
 TABLAS_DE_M3 = (
     "solicitud",
+    "calificacion_cliente",
+    "calificacion",
     "vehiculo_documento",
     "conductor",
     "vehiculo",
@@ -73,10 +73,12 @@ def _docker_disponible() -> bool:
         return False
 
 
-def _migrar_a_head(url: str) -> None:
-    config = Config(str(ALEMBIC_INI))
-    config.set_main_option("sqlalchemy.url", url)
-    command.upgrade(config, "head")
+def _crear_esquema(url: str) -> None:
+    engine = crear_engine(url)
+    try:
+        Base.metadata.create_all(engine)
+    finally:
+        engine.dispose()
 
 
 def _vaciar_tablas(engine: Engine) -> None:
@@ -98,7 +100,7 @@ def url_contrato() -> Iterator[str]:
     )
     with contenedor:
         url = contenedor.get_connection_url()
-        _migrar_a_head(url)
+        _crear_esquema(url)
         yield url
 
 
@@ -179,15 +181,23 @@ def headers_conductor(crear_token) -> dict[str, str]:
     propio `id_conductor`, y estas pruebas operan sobre conductores recién creados, cuyo id
     se conoce recién después del alta. El nombre se conserva para no tocar las pruebas.
     """
-    return {"Authorization": f"Bearer {crear_token(roles=['operador'], id_operador=7)}"}
+    return {
+        "Authorization": f"Bearer {crear_token(roles=['operador'], id_operador=str(ID_OPERADOR))}"
+    }
+
+
+@pytest.fixture
+def headers_servicio(crear_token) -> dict[str, str]:
+    """Headers de la cuenta técnica con la que los otros módulos invocan M3."""
+    return {"Authorization": f"Bearer {crear_token(roles=['servicio'], sub='m2')}"}
 
 
 @pytest.fixture
 def headers_conductor_de(crear_token):
     """Fabrica los headers de un conductor con el `id_conductor` indicado."""
 
-    def _headers(id_conductor: int) -> dict[str, str]:
-        token = crear_token(roles=["conductor"], id_conductor=id_conductor)
+    def _headers(id_conductor: UUID | str) -> dict[str, str]:
+        token = crear_token(roles=["conductor"], id_conductor=str(id_conductor))
         return {"Authorization": f"Bearer {token}"}
 
     return _headers
@@ -195,7 +205,7 @@ def headers_conductor_de(crear_token):
 
 @pytest.fixture
 def headers_operador(crear_token) -> dict[str, str]:
-    token = crear_token(roles=["operador"], id_operador=7)
+    token = crear_token(roles=["operador"], id_operador=str(ID_OPERADOR))
     return {"Authorization": f"Bearer {token}"}
 
 
@@ -294,7 +304,7 @@ def crear_conductor(cliente: TestClient, headers_conductor: dict[str, str]):
 def registrar_licencia(cliente: TestClient, headers_conductor: dict[str, str]):
     """Registra una licencia por la API y devuelve la respuesta HTTP."""
 
-    def _registrar_licencia(id_conductor: int, **cambios: Any) -> httpx.Response:
+    def _registrar_licencia(id_conductor: UUID | str, **cambios: Any) -> httpx.Response:
         datos = {**LICENCIA_DE_PRUEBA, **cambios}
         return cliente.post(
             f"/api/v1/conductores/{id_conductor}/documentacion",
@@ -309,7 +319,7 @@ def registrar_licencia(cliente: TestClient, headers_conductor: dict[str, str]):
 def crear_vehiculo(cliente: TestClient, headers_conductor: dict[str, str]):
     """Registra un vehículo por la API y devuelve la respuesta HTTP."""
 
-    def _crear_vehiculo(id_conductor: int, **cambios: Any) -> httpx.Response:
+    def _crear_vehiculo(id_conductor: UUID | str, **cambios: Any) -> httpx.Response:
         datos = {**VEHICULO_DE_PRUEBA, **cambios}
         return cliente.post(
             f"/api/v1/conductores/{id_conductor}/vehiculos",

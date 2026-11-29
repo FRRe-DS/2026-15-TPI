@@ -40,7 +40,7 @@ Las etiquetas exactas de las imágenes (`python`, `postgres`, `keycloak/keycloak
 
 ### Validación de JWT
 - **Decisión**: validación local con PyJWT y las claves públicas de Keycloak (JWKS), con caché.
-- **Se verifica**: firma, vencimiento, emisor y rol. El rol `operador` se lee de `realm_access.roles`; `id_operador` es un claim numérico propio.
+- **Se verifica**: firma, vencimiento, emisor y rol. El rol `operador` se lee de `realm_access.roles`; `id_operador` es un claim UUID propio.
 - **Motivo**: no depende de Keycloak en cada pedido y se testea con tokens firmados con una clave de prueba.
 - **Alternativa**: introspección por pedido, descartada por acoplamiento.
 

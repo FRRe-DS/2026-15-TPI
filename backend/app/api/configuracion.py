@@ -1,4 +1,4 @@
-from pydantic import Field, SecretStr, model_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -23,6 +23,14 @@ class Settings(BaseSettings):
     # Ubicación que M3 asigna cuando el conductor sale de DESCONECTADO sin informar la suya.
     UBICACION_SIMULADA_LATITUD: float = Field(default=-27.4511, ge=-90, le=90)
     UBICACION_SIMULADA_LONGITUD: float = Field(default=-58.9867, ge=-180, le=180)
+
+    @field_validator("RATE_LIMIT_HMAC_SECRET")
+    @classmethod
+    def _secreto_hmac_no_es_trivial(cls, valor: SecretStr) -> SecretStr:
+        texto = valor.get_secret_value()
+        if len(set(texto)) < 8:
+            raise ValueError("RATE_LIMIT_HMAC_SECRET debe tener al menos 8 caracteres distintos")
+        return valor
 
     @model_validator(mode="after")
     def _ubicacion_simulada_no_es_cero_cero(self) -> "Settings":

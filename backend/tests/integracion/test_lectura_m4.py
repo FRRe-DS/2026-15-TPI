@@ -2,6 +2,7 @@
 
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
+from uuid import UUID
 
 import jwt
 import pytest
@@ -23,6 +24,7 @@ def cliente_m4(monkeypatch, fabrica_sesiones):
     monkeypatch.setenv("KEYCLOAK_REALM", "m3")
     monkeypatch.setenv("KEYCLOAK_PUBLIC_URL", "http://localhost:8081")
     monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://prueba:prueba@localhost/m3")
+    monkeypatch.setenv("RATE_LIMIT_HMAC_SECRET", "lectura-m4-test-secret-con-32-caracteres")
     monkeypatch.setattr(dependencias, "_fabrica_de_sesiones", lambda: fabrica_sesiones)
     clave = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     token = jwt.encode(
@@ -87,7 +89,7 @@ def test_get_devuelve_disponibilidad_y_ubicacion_persistidas(
     if not detalle:
         assert len(datos) == 1
         datos = datos[0]
-    assert datos["id"] == conductor.id_conductor
+    assert UUID(datos["id"]) == conductor.id_conductor
     assert datos["estado"] == "DISPONIBLE"
     assert datos["cantidad_calificaciones"] == 0
     assert datos["puntaje_promedio"] is None

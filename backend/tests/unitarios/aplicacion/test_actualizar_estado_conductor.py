@@ -15,11 +15,17 @@ prueba el caso de uso: bloqueo del conductor, vehiculo activo propio, ubicacion 
 
 import copy
 from datetime import UTC, datetime, timedelta
+from uuid import uuid4
 
 import pytest
 from app.aplicacion.casos_de_uso.actualizar_estado_conductor import ActualizarEstadoConductor
 from app.dominio.conductor import Conductor, EstadoConductor
-from app.dominio.errores import ConductorNoHabilitado, DatosInvalidos, NoEncontrado
+from app.dominio.errores import (
+    ConductorNoHabilitado,
+    DatosInvalidos,
+    NoEncontrado,
+    TransicionInvalida,
+)
 from app.dominio.habilitacion import EstadoHabilitacion
 from app.dominio.vehiculo import TipoServicio, TipoVehiculo, Vehiculo
 
@@ -174,13 +180,33 @@ def test_desconectado_y_conectado_se_aceptan_siempre(
     assert guardado(uow, conductor.id).estado is estado_pedido
 
 
-def test_pedir_ocupado_lanza_datos_invalidos_y_no_cambia_nada(uow, actualizar):
+def test_pedir_ocupado_desde_disponible_cambia_el_estado(uow, actualizar):
     conductor, _ = sembrar_conductor_con_vehiculo_activo(uow, DISPONIBLE)
+
+    resultado = actualizar.ejecutar(id_conductor=conductor.id, estado=OCUPADO)
+
+    assert resultado.estado is OCUPADO
+    assert guardado(uow, conductor.id).estado is OCUPADO
+
+
+@pytest.mark.parametrize("estado_inicial", [DESCONECTADO, CONECTADO])
+def test_pedir_ocupado_desde_otro_estado_lanza_y_no_cambia_nada(uow, actualizar, estado_inicial):
+    conductor = sembrar_conductor(uow, estado=estado_inicial)
     antes = copia_guardada(uow, conductor.id)
 
-    with pytest.raises(DatosInvalidos):
+    with pytest.raises(TransicionInvalida):
         actualizar.ejecutar(id_conductor=conductor.id, estado=OCUPADO)
 
+    assert guardado(uow, conductor.id) == antes
+
+
+def test_pedir_ocupado_siendo_ya_ocupado_no_cambia_nada(uow, actualizar):
+    conductor = sembrar_conductor(uow, estado=OCUPADO)
+    antes = copia_guardada(uow, conductor.id)
+
+    resultado = actualizar.ejecutar(id_conductor=conductor.id, estado=OCUPADO)
+
+    assert resultado.estado is OCUPADO
     assert guardado(uow, conductor.id) == antes
 
 
@@ -270,10 +296,10 @@ def test_un_cuerpo_sin_ningun_campo_lanza_datos_invalidos_y_no_cambia_nada(uow, 
 
 
 def test_conductor_inexistente_lanza_no_encontrado(uow, actualizar):
-    conductor = sembrar_conductor(uow)
+    sembrar_conductor(uow)
 
     with pytest.raises(NoEncontrado):
-        actualizar.ejecutar(id_conductor=conductor.id + 1, estado=CONECTADO)
+        actualizar.ejecutar(id_conductor=uuid4(), estado=CONECTADO)
 
 
 @pytest.mark.parametrize("caso", ["inexistente", "de_otro_conductor"])
@@ -283,7 +309,7 @@ def test_vehiculo_activo_ajeno_o_inexistente_lanza_no_encontrado_y_no_cambia_nad
     conductor = sembrar_conductor(uow, "30000001", estado=CONECTADO)
     otro = sembrar_conductor(uow, "30000002", estado=CONECTADO)
     vehiculo_ajeno = sembrar_vehiculo(uow, otro.id)
-    id_vehiculo = vehiculo_ajeno.id if caso == "de_otro_conductor" else vehiculo_ajeno.id + 100
+    id_vehiculo = vehiculo_ajeno.id if caso == "de_otro_conductor" else uuid4()
     antes = copia_guardada(uow, conductor.id)
 
     with pytest.raises(NoEncontrado):

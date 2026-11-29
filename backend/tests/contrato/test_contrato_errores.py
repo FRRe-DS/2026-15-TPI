@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from typing import Any
+from uuid import UUID, uuid4
 
 import httpx
 import pytest
@@ -47,7 +48,7 @@ def test_sin_token_responde_401(
 
 def test_conductor_no_puede_accionar_habilitacion_responde_403(
     cliente: TestClient,
-    headers_conductor_de: Callable[[int], dict[str, str]],
+    headers_conductor_de: Callable[[UUID | str], dict[str, str]],
     crear_conductor: Callable[..., dict[str, Any]],
     validar_contrato: Callable[[httpx.Response], None],
 ) -> None:
@@ -68,12 +69,13 @@ def test_recurso_inexistente_responde_404(
     crear_conductor: Callable[..., dict[str, Any]],
     validar_contrato: Callable[[httpx.Response], None],
 ) -> None:
-    conductores = cliente.get("/api/v1/conductores/999999", headers=headers_conductor)
+    id_inexistente = uuid4()
+    conductores = cliente.get(f"/api/v1/conductores/{id_inexistente}", headers=headers_conductor)
     _verificar_error(conductores, 404, "NO_ENCONTRADO", validar_contrato)
 
     conductor = crear_conductor()
     vehiculo = cliente.get(
-        f"/api/v1/conductores/{conductor['id']}/vehiculos/999999",
+        f"/api/v1/conductores/{conductor['id']}/vehiculos/{uuid4()}",
         headers=headers_conductor,
     )
     _verificar_error(vehiculo, 404, "NO_ENCONTRADO", validar_contrato)

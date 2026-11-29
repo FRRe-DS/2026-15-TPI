@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
+from uuid import UUID, uuid4
 
 import jwt
 import pytest
@@ -17,6 +18,7 @@ from app.aplicacion.casos_de_uso.resultados import (
     HabilitacionVehiculoEventos,
     VehiculoDetalle,
 )
+from app.dominio.calificacion import Calificacion, CalificacionCliente
 from app.dominio.conductor import Conductor, EstadoConductor
 from app.dominio.documento import Documento, EstadoDocumento, TipoDocumento
 from app.dominio.habilitacion import EstadoHabilitacion
@@ -26,6 +28,7 @@ from app.dominio.vehiculo import (
     TipoVehiculo,
     Vehiculo,
 )
+from app.infraestructura.db.ids import id_uuid_legacy
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -33,6 +36,10 @@ from fastapi.testclient import TestClient
 EMISOR_VALIDO = "http://localhost:8080/realms/m3"
 KID_PRUEBA = "test-key-1"
 SUJETO_PRUEBA = "usuario-de-prueba"
+ID_CONDUCTOR = id_uuid_legacy("conductor", 1)
+ID_VEHICULO = id_uuid_legacy("vehiculo", 1)
+ID_DOCUMENTO = id_uuid_legacy("documento", 1)
+ID_OPERADOR = id_uuid_legacy("operador", 1)
 
 VARIABLES_ENTORNO = {
     "KEYCLOAK_URL": "http://localhost:8080",
@@ -74,7 +81,7 @@ def conductor_de_prueba(**cambios: Any) -> Conductor:
         "email": "ana@example.com",
         "habilitacion": EstadoHabilitacion.APROBADA,
         "estado": EstadoConductor.DISPONIBLE,
-        "id": 1,
+        "id": ID_CONDUCTOR,
     }
     datos.update(cambios)
     return Conductor(**datos)
@@ -88,7 +95,7 @@ def documento_de_prueba(**cambios: Any) -> Documento:
         "fecha_emision": datetime(2020, 1, 1, tzinfo=UTC).date(),
         "fecha_vencimiento": datetime(2030, 1, 1, tzinfo=UTC).date(),
         "url_archivo": "https://archivos.example/licencia.pdf",
-        "id": 10,
+        "id": ID_DOCUMENTO,
     }
     datos.update(cambios)
     return Documento(**datos)
@@ -103,8 +110,8 @@ def vehiculo_de_prueba(**cambios: Any) -> Vehiculo:
         "anio": 2020,
         "tipos_servicio": [ServicioDelVehiculo(TipoServicio.PASAJEROS)],
         "habilitacion": EstadoHabilitacion.APROBADA,
-        "id": 5,
-        "id_conductor": 1,
+        "id": ID_VEHICULO,
+        "id_conductor": ID_CONDUCTOR,
     }
     datos.update(cambios)
     return Vehiculo(**datos)
@@ -180,7 +187,7 @@ def crear_token(clave_rsa: rsa.RSAPrivateKey):
 
 @pytest.fixture
 def headers_conductor(crear_token) -> dict[str, str]:
-    token = crear_token(roles=["conductor"], id_conductor=1)
+    token = crear_token(roles=["conductor"], id_conductor=str(ID_CONDUCTOR))
     return {"Authorization": f"Bearer {token}"}
 
 
@@ -193,8 +200,8 @@ def headers_servicio(crear_token) -> dict[str, str]:
 def headers_conductor_de(crear_token):
     """Fabrica los headers de un conductor con el ``id_conductor`` indicado."""
 
-    def _headers(id_conductor: int) -> dict[str, str]:
-        token = crear_token(roles=["conductor"], id_conductor=id_conductor)
+    def _headers(id_conductor: UUID | str) -> dict[str, str]:
+        token = crear_token(roles=["conductor"], id_conductor=str(id_conductor))
         return {"Authorization": f"Bearer {token}"}
 
     return _headers
@@ -202,7 +209,7 @@ def headers_conductor_de(crear_token):
 
 @pytest.fixture
 def headers_operador(crear_token) -> dict[str, str]:
-    token = crear_token(roles=["operador"], id_operador=7)
+    token = crear_token(roles=["operador"], id_operador=str(ID_OPERADOR))
     return {"Authorization": f"Bearer {token}"}
 
 
@@ -233,21 +240,21 @@ def casos() -> dict[str, CasoDeUsoFalso]:
         "obtener_conductor": CasoDeUsoFalso(detalle),
         "consultar_habilitacion_conductor": CasoDeUsoFalso(
             HabilitacionResumen(
-                id_conductor=1,
+                id_conductor=ID_CONDUCTOR,
                 estado=EstadoHabilitacion.APROBADA,
                 historial=[],
             )
         ),
         "accionar_habilitacion_conductor": CasoDeUsoFalso(
             HabilitacionEventos(
-                id_conductor=1,
+                id_conductor=ID_CONDUCTOR,
                 estado=EstadoHabilitacion.APROBADA,
                 eventos=[],
             )
         ),
         "registrar_licencia": CasoDeUsoFalso(
             DocumentoDeConductor(
-                id_conductor=1,
+                id_conductor=ID_CONDUCTOR,
                 documento=documento,
                 estado=EstadoDocumento.VIGENTE,
             )
@@ -257,9 +264,29 @@ def casos() -> dict[str, CasoDeUsoFalso]:
         "obtener_vehiculo": CasoDeUsoFalso(VehiculoDetalle(vehiculo=vehiculo)),
         "accionar_habilitacion_vehiculo": CasoDeUsoFalso(
             HabilitacionVehiculoEventos(
-                id_vehiculo=5,
+                id_vehiculo=ID_VEHICULO,
                 estado=EstadoHabilitacion.APROBADA,
                 eventos=[],
+            )
+        ),
+        "calificar_conductor": CasoDeUsoFalso(
+            Calificacion(
+                id=uuid4(),
+                id_conductor=ID_CONDUCTOR,
+                id_viaje=uuid4(),
+                puntaje=5,
+                fecha=datetime(2026, 11, 20, 22, 10, tzinfo=UTC),
+            )
+        ),
+        "calificar_cliente": CasoDeUsoFalso(
+            CalificacionCliente(
+                id=uuid4(),
+                id_conductor=ID_CONDUCTOR,
+                id_viaje=uuid4(),
+                id_cliente=uuid4(),
+                puntaje_cli=4,
+                comentario_cli="Puntual y amable.",
+                fecha=datetime(2026, 11, 20, 22, 12, tzinfo=UTC),
             )
         ),
     }
@@ -285,6 +312,8 @@ PROVEEDORES = (
         "accionar_habilitacion_vehiculo",
         dependencias.obtener_caso_accionar_habilitacion_vehiculo,
     ),
+    ("calificar_conductor", dependencias.obtener_caso_calificar_conductor),
+    ("calificar_cliente", dependencias.obtener_caso_calificar_cliente),
 )
 
 
