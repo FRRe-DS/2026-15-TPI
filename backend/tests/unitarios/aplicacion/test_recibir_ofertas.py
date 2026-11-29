@@ -17,7 +17,7 @@ from uuid import UUID, uuid4
 import pytest
 from app.aplicacion.casos_de_uso.recibir_ofertas import MAX_OFERTAS, OfertaRecibida, RecibirOfertas
 from app.aplicacion.casos_de_uso.resultados import ResultadoLoteOfertas
-from app.dominio.conductor import Conductor
+from app.dominio.conductor import Conductor, EstadoConductor
 from app.dominio.errores import DatosInvalidos, NoEncontrado, SolicitudDuplicada
 from app.dominio.solicitud import EstadoSolicitud
 from app.dominio.vehiculo import TipoVehiculo
@@ -248,3 +248,62 @@ def test_una_oferta_nueva_no_puede_vencer_antes_de_ahora(recibir, uow):
         )
 
     assert uow.solicitudes.obtener(oferta_recibida.oferta_id) is None
+
+
+def test_un_lote_mixto_guarda_solo_las_ofertas_nuevas(recibir, uow):
+    existente = oferta(uow, 0)
+    nueva = oferta(uow, 1)
+    recibir.ejecutar(**datos(uow, ofertas=[existente]))
+
+    resultado = recibir.ejecutar(**datos(uow, ofertas=[existente, nueva]))
+
+    assert resultado.ofertas_recibidas == 2
+    assert uow.solicitudes.obtener(nueva.oferta_id) is not None
+    assert len(uow.solicitudes.listar_por_conductor(existente.conductor_id)) == 1
+
+
+def test_no_exige_que_el_conductor_este_disponible_ni_habilitado(recibir, uow):
+    conductor = uow.conductores.listar()[0]
+
+    assert conductor.estado is not EstadoConductor.DISPONIBLE
+    resultado = recibir.ejecutar(**datos(uow, ofertas=[oferta(uow, 0)]))
+
+    assert resultado.ofertas_recibidas == 1
+
+
+def _perder_la_carrera(uow, monkeypatch, ganadora):
+    """Simula que otro lote guardó la oferta entre la lectura y la inserción."""
+    original_obtener = uow.solicitudes.obtener
+    lecturas = []
+
+    def obtener(oferta_id):
+        lecturas.append(oferta_id)
+        return None if len(lecturas) == 1 else original_obtener(oferta_id)
+
+    def guardar(solicitud):
+        raise SolicitudDuplicada("Ya existe una oferta con ese oferta_id")
+
+    monkeypatch.setattr(uow.solicitudes, "obtener", obtener)
+    monkeypatch.setattr(uow.solicitudes, "guardar", guardar)
+    uow.solicitudes._estado.solicitudes[ganadora.id] = ganadora
+
+
+def test_si_otro_lote_identico_gana_la_carrera_responde_como_reenvio(recibir, uow, monkeypatch):
+    oferta_recibida = oferta(uow, 0)
+    recibir.ejecutar(**datos(uow, ofertas=[oferta_recibida]))
+    ganadora = uow.solicitudes.obtener(oferta_recibida.oferta_id)
+    _perder_la_carrera(uow, monkeypatch, ganadora)
+
+    resultado = recibir.ejecutar(**datos(uow, ofertas=[oferta_recibida]))
+
+    assert resultado.ofertas_recibidas == 1
+
+
+def test_si_otro_lote_con_otros_datos_gana_la_carrera_hay_conflicto(recibir, uow, monkeypatch):
+    oferta_recibida = oferta(uow, 0)
+    recibir.ejecutar(**datos(uow, ofertas=[oferta_recibida], destino_latitud=-35.0))
+    ganadora = uow.solicitudes.obtener(oferta_recibida.oferta_id)
+    _perder_la_carrera(uow, monkeypatch, ganadora)
+
+    with pytest.raises(SolicitudDuplicada):
+        recibir.ejecutar(**datos(uow, ofertas=[oferta_recibida]))

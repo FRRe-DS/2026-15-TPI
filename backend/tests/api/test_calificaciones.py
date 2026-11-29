@@ -265,6 +265,19 @@ def test_reenvio_identico_devuelve_la_misma_calificacion(
         (CALIFICACIONES, {"id_viaje": str(ID_VIAJE)}, "headers_servicio"),
         (CALIFICACIONES, {"puntaje": 5}, "headers_servicio"),
         (CALIFICACIONES_CLIENTE, {"id_viaje": str(ID_VIAJE)}, "headers_conductor"),
+        (CALIFICACIONES, {"id_viaje": str(ID_VIAJE), "puntaje": True}, "headers_servicio"),
+        (CALIFICACIONES, {"id_viaje": str(ID_VIAJE), "puntaje": "5"}, "headers_servicio"),
+        (CALIFICACIONES, {"id_viaje": str(ID_VIAJE), "puntaje": 5.0}, "headers_servicio"),
+        (
+            CALIFICACIONES_CLIENTE,
+            {"id_viaje": str(ID_VIAJE), "id_cliente": str(ID_VIAJE), "puntaje_cli": True},
+            "headers_conductor",
+        ),
+        (
+            CALIFICACIONES_CLIENTE,
+            {"id_viaje": str(ID_VIAJE), "id_cliente": str(ID_VIAJE), "puntaje_cli": "4"},
+            "headers_conductor",
+        ),
     ],
 )
 def test_cuerpos_invalidos_responden_400(

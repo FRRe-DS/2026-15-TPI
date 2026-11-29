@@ -264,6 +264,22 @@ def test_recibir_ofertas_devuelve_el_resultado_y_pasa_los_uuids(
     ]
 
 
+def test_mas_de_50_ofertas_llegan_al_caso_de_uso_que_responde_422(
+    client_solicitudes, casos_solicitudes, headers_servicio
+) -> None:
+    cuerpo = cuerpo_lote()
+    cuerpo["ofertas"] = [
+        {"oferta_id": str(uuid4()), "conductor_id": str(uuid4())} for _ in range(51)
+    ]
+    casos_solicitudes["recibir"].error = DatosInvalidos("El lote debe tener entre 1 y 50 ofertas")
+
+    respuesta = client_solicitudes.post(OFERTAS, json=cuerpo, headers=headers_servicio)
+
+    assert respuesta.status_code == 422
+    assert respuesta.json()["codigo"] == "DATOS_INVALIDOS"
+    assert len(casos_solicitudes["recibir"].llamadas) == 1
+
+
 def test_solo_el_rol_servicio_recibe_ofertas(
     client_solicitudes, casos_solicitudes, headers_conductor_de, headers_operador
 ) -> None:

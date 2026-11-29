@@ -76,9 +76,18 @@ class RecibirOfertas:
                 raise DatosInvalidos("vence_en debe ser posterior a la hora del servidor")
 
             for solicitud in nuevas:
-                self._uow.solicitudes.guardar(solicitud)
+                self._guardar_o_reconocer_reenvio(solicitud)
             self._uow.commit()
         return ResultadoLoteOfertas(solicitud_id=solicitud_id, ofertas_recibidas=len(ofertas))
+
+    def _guardar_o_reconocer_reenvio(self, solicitud: Solicitud) -> None:
+        """Guarda la oferta; si otro lote igual la guardó antes, es un reenvío y no un conflicto."""
+        try:
+            self._uow.solicitudes.guardar(solicitud)
+        except SolicitudDuplicada:
+            ganadora = self._uow.solicitudes.obtener(solicitud.id)
+            if ganadora is None or not ganadora.mismos_datos(solicitud):
+                raise
 
     def _nueva_solicitud(
         self,

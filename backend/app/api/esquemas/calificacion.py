@@ -3,7 +3,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, StrictInt
 
 from app.dominio.calificacion import (
     Calificacion as CalificacionDominio,
@@ -15,7 +15,7 @@ from app.dominio.calificacion import (
 
 class CalificacionConductorRequest(BaseModel):
     id_viaje: UUID
-    puntaje: int
+    puntaje: StrictInt
 
 
 class CalificacionConductor(BaseModel):
@@ -29,7 +29,7 @@ class CalificacionConductor(BaseModel):
 class CalificacionClienteRequest(BaseModel):
     id_viaje: UUID
     id_cliente: UUID
-    puntaje_cli: int
+    puntaje_cli: StrictInt
     comentario_cli: str | None = None
 
 

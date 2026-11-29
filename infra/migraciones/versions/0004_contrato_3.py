@@ -124,7 +124,7 @@ def _crear_calificaciones() -> None:
         ),
         sa.CheckConstraint(
             "puntaje_cli BETWEEN 1 AND 5",
-            name=op.f("ck_calificacion_cliente_puntaje"),
+            name=op.f("ck_calificacion_cliente_puntaje_cli"),
         ),
         sa.CheckConstraint(
             "comentario_cli IS NULL OR char_length(comentario_cli) <= 500",

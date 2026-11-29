@@ -28,7 +28,7 @@ class CalificarCliente:
         validar_puntaje(puntaje_cli)
         validar_comentario(comentario_cli)
         with self._uow:
-            exigir_conductor(self._uow.conductores.obtener(id_conductor), id_conductor)
+            exigir_conductor(self._uow.bloquear_conductor(id_conductor), id_conductor)
             existente = self._uow.calificaciones.obtener_cliente(id_conductor, id_viaje)
             if existente is not None:
                 nueva = CalificacionCliente(

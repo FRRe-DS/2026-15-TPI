@@ -99,3 +99,27 @@ def test_acepta_un_comentario_de_500_caracteres(caso, uow):
     resultado = caso.ejecutar(**datos(uow, comentario_cli="x" * 500))
 
     assert resultado.comentario_cli == "x" * 500
+
+
+def test_bloquea_al_conductor_antes_de_guardar_para_serializar_reenvios(caso, uow, monkeypatch):
+    bloqueados = []
+    original = uow.bloquear_conductor
+
+    def bloquear(id_conductor):
+        bloqueados.append(id_conductor)
+        return original(id_conductor)
+
+    monkeypatch.setattr(uow, "bloquear_conductor", bloquear)
+    argumentos = datos(uow)
+
+    caso.ejecutar(**argumentos)
+
+    assert bloqueados == [argumentos["id_conductor"]]
+
+
+def test_reenvio_con_otro_puntaje_falla(caso, uow):
+    argumentos = datos(uow)
+    caso.ejecutar(**argumentos)
+
+    with pytest.raises(CalificacionDuplicada):
+        caso.ejecutar(**datos(uow, id_viaje=argumentos["id_viaje"], puntaje_cli=1))

@@ -31,7 +31,7 @@ class LoteOfertas(BaseModel):
     destino_latitud: float = Field(ge=-90, le=90)
     destino_longitud: float = Field(ge=-180, le=180)
     tipo_vehiculo: TipoVehiculo
-    ofertas: list[OfertaDelLote] = Field(min_length=1, max_length=50)
+    ofertas: list[OfertaDelLote] = Field(min_length=1)
     vence_en: AwareDatetime
 
 
