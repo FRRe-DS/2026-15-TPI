@@ -410,7 +410,7 @@ def test_postgres_tiene_unicidad_y_checks(m3_migrada: str) -> None:
         "ck_solicitud_destino_rango",
         "ck_solicitud_estado",
         "ck_calificacion_puntaje",
-        "ck_calificacion_cliente_puntaje",
+        "ck_calificacion_cliente_puntaje_cli",
         "ck_habilitacion_evento_conductor_accion",
         "ck_habilitacion_evento_vehiculo_accion",
     ):
