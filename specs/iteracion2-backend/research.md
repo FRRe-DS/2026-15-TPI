@@ -89,7 +89,7 @@ Decisiones técnicas con su justificación. El stack y las versiones son los de 
 
 ### 11. Idempotencia de ofertas y calificaciones
 
-- **Ofertas**: `POST /solicitudes` recibe `LoteOfertas` de M5. La inserción usa `oferta_id` como clave: un reenvío idéntico no cambia nada y devuelve `200` con `ofertas_recibidas`; el mismo UUID con otros datos responde `409 SOLICITUD_DUPLICADA`. Un lote nuevo con `vence_en` pasado responde `422 DATOS_INVALIDOS`; un reenvío idéntico conserva el vencimiento original.
+- **Ofertas**: `POST /solicitudes/ofertas/lotes` recibe `LoteOfertas` de M5. La inserción usa `oferta_id` como clave: un reenvío idéntico no cambia nada y devuelve `200` con `ofertas_recibidas`; el mismo UUID con otros datos responde `409 SOLICITUD_DUPLICADA`. Un lote nuevo con `vence_en` pasado responde `422 DATOS_INVALIDOS`; un reenvío idéntico conserva el vencimiento original.
 - **Calificaciones**: `id_viaje` es la clave de idempotencia de `calificacion`; `(id_conductor, id_viaje)` lo es de `calificacion_cliente`. Un reenvío idéntico devuelve la fila existente; un puntaje o comentario distinto responde `409 CALIFICACION_DUPLICADA`.
 - **Motivo**: M5 y M2 pueden reintentar sin duplicar ofertas ni puntajes. No se agrega un campo de versión ni un estado de respuesta en M3.
 

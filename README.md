@@ -130,7 +130,7 @@ El backend se divide en dos mitades que se comunican por interfaces (puertos) de
 
 ## Contrato de la API
 
-- Especificación: [`docs/contract/openapi.yaml`](./docs/contract/openapi.yaml) (OpenAPI 3.0.3), versión 3.0.0.
+- Especificación: [`docs/contract/openapi.yaml`](./docs/contract/openapi.yaml) (OpenAPI 3.0.3), versión 3.0.1.
 - **El contrato dirige:** no se implementa ningún endpoint que no esté en el `openapi.yaml`.
 - URL base en desarrollo local: `http://localhost:8080/api/v1`
 - Formato: JSON.
@@ -156,7 +156,7 @@ El backend se divide en dos mitades que se comunican por interfaces (puertos) de
 | `PATCH` | `/conductores/{id_conductor}/estado` | Actualizar estado, vehículo activo y ubicación. `OCUPADO` se pide desde `DISPONIBLE` después de aceptar una oferta en M5. | 2 |
 | `GET` | `/conductores/{id_conductor}/ubicacion` | Consultar la última ubicación registrada y su fecha (`null` si no hay). Lo consulta M4. | 2 |
 | `GET` | `/conductores/{id_conductor}/solicitudes` | Listar solicitudes del conductor. | 2 |
-| `POST` | `/solicitudes` | Recibir el lote de ofertas de una solicitud (lo invoca M5). Contrato 3.0.0, pendiente de implementar. | 2 |
+| `POST` | `/solicitudes/ofertas/lotes` | Recibir el lote de ofertas de una solicitud (lo invoca M5). Contrato 3.0.1. | 2 |
 | `POST` | `/conductores/{id_conductor}/calificaciones` | Registrar la calificación de un cliente al conductor (lo invoca M2). Contrato 3.0.0, pendiente de implementar. | 2 |
 | `POST` | `/conductores/{id_conductor}/calificaciones-cliente` | Guardar la calificación del conductor al cliente. Contrato 3.0.0, pendiente de implementar. | 2 |
 
@@ -424,7 +424,7 @@ Según la consigna, las integraciones clave de M3 son **M1, M4, M5 y M6**. Esta 
 |---|---|---|
 | **M1 - Identidad y Acceso** | Todos los endpoints usan seguridad `bearerAuth` (JWT). | ⚠️ *Por definir.* |
 | **M4 - Ubicación y Disponibilidad** | Consulta `GET /conductores/{id_conductor}/estado` y `GET /conductores/{id_conductor}/ubicacion`, con rol `servicio` de solo lectura. | M4 lee estado y ubicación de M3; no hay operaciones de escritura de M4 en el contrato. |
-| **M5 - Solicitud y Despacho** | `POST /solicitudes` (M5 envía el lote de ofertas) y `GET /conductores/{id_conductor}/solicitudes`. | M5 origina las ofertas; M3 las guarda y las lista. El conductor las acepta o rechaza en M5 y la app informa `OCUPADO` por `PATCH`. |
+| **M5 - Solicitud y Despacho** | `POST /solicitudes/ofertas/lotes` (M5 envía el lote de ofertas) y `GET /conductores/{id_conductor}/solicitudes`. | M5 origina las ofertas; M3 las guarda y las lista. El conductor las acepta o rechaza en M5 y la app informa `OCUPADO` por `PATCH`. |
 | **M6 - Viajes y Ciclo de Vida** | Sin operaciones de M3: la app del conductor llama directo a M6 (llegada, finalización y cancelación) y después informa el estado a M3. | M3 no consume ni expone operaciones de viaje. |
 | **M2 - Clientes** | `POST /conductores/{id_conductor}/calificaciones` (rol `servicio`). | M2 registra la calificación que un cliente le da al conductor. |
 

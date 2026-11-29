@@ -1,4 +1,4 @@
-"""Caso de uso `RecibirOfertas` (POST /solicitudes, contrato 3.0.0).
+"""Caso de uso `RecibirOfertas` (POST /solicitudes/ofertas/lotes, contrato 3.0.1).
 
 Firmas bajo prueba:
     RecibirOfertas(uow: UnidadDeTrabajo, reloj: Reloj)
