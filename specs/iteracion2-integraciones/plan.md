@@ -2,14 +2,14 @@
 
 **Rama**: `docs/spec-integraciones-m5-m6` | **Fecha**: 2026-11-24 | **Reformado**: 2026-11-28 | **Spec**: [spec.md](./spec.md)
 
-**Entrada**: Especificación en `specs/iteracion2-integraciones/spec.md`. Continúa el [backend de la Iteración 2](../iteracion2-backend/plan.md). Contrato de referencia: `docs/contract/openapi.yaml` **3.0.0** (PR #126).
+**Entrada**: Especificación en `specs/iteracion2-integraciones/spec.md`. Continúa el [backend de la Iteración 2](../iteracion2-backend/plan.md). Contrato de referencia: `docs/contract/openapi.yaml` **3.0.1** (PR #126).
 
 ## Resumen
 
-M3 solo **recibe**: no llama a M5, M6 ni M2. El conductor acepta o rechaza en M5 y opera el viaje en M6 desde la app, que después informa el estado a M3. Técnicamente, el código se alinea con el contrato 3.0.0:
+M3 solo **recibe**: no llama a M5, M6 ni M2. El conductor acepta o rechaza en M5 y opera el viaje en M6 desde la app, que después informa el estado a M3. Técnicamente, el código se alinea con el contrato 3.0.1:
 
 1. **Retirar** `responderSolicitud` y aceptar `OCUPADO` por `PATCH` (cierra la deuda que dejó la PR #126).
-2. **Ofertas**: `POST /solicitudes` recibe el lote de M5; la oferta cambia de modelo y el listado devuelve los campos nuevos.
+2. **Ofertas**: `POST /solicitudes/ofertas/lotes` recibe el lote de M5; la oferta cambia de modelo y el listado devuelve los campos nuevos.
 3. **Calificación del conductor** (M2) y **calificación del cliente** (app): dos endpoints de solo guardar, idempotentes.
 
 No hay puertos ni clientes HTTP salientes, no se agregan dependencias ni variables de entorno. La migración, el seed y Keycloak son de Datos y seguridad ([#125](https://github.com/FRRe-DS/2026-15-TPI/issues/125), [#123](https://github.com/FRRe-DS/2026-15-TPI/issues/123)); la pantalla, de Frontend. Lo que Backend necesita de ellos está en [data-model.md](./data-model.md).
@@ -45,7 +45,7 @@ El trabajo se reparte en **4 PRs** contra `dev`, de una sola responsabilidad y d
 | I. TDD | Cada PR empieza por tests que fallan; dominio y casos de uso se testean con fakes | Cumple |
 | II. Cobertura | Cada PR mantiene el umbral vigente | Cumple |
 | III. Pirámide de tests | Unitarios, de API e integración de repositorios; contrato y concurrencia de punta a punta son de Testing | Cumple |
-| IV. API-first | El contrato 3.0.0 ya está en la PR #126; el código lo sigue | Cumple |
+| IV. API-first | El contrato 3.0.1 ya está en la PR #126; el código lo sigue | Cumple |
 | V. Migraciones | El backend no cambia el esquema: lo pide a Datos y seguridad con [data-model.md](./data-model.md) | Cumple |
 | VI. Sin secretos | No se suman credenciales ni URLs | Cumple |
 | VII. Código claro | ruff; un módulo por responsabilidad | Cumple |
@@ -68,7 +68,7 @@ specs/iteracion2-integraciones/
 ├── data-model.md        # Fase 1: lo que Backend necesita de la base (interfaz con Datos y seguridad)
 ├── quickstart.md        # Fase 1: cómo probar el flujo
 ├── contracts/
-│   └── operaciones.md   # operaciones del contrato 3.0.0 que se implementan
+│   └── operaciones.md   # operaciones del contrato 3.0.1 que se implementan
 ├── checklists/
 │   └── requirements.md
 └── tasks.md             # Fase 2 (lo genera /speckit-tasks)
@@ -111,7 +111,7 @@ Todas contra `dev`, de una sola responsabilidad y de hasta unas 1500 líneas con
 | PR | Responsabilidad | Historia | Depende de |
 |---|---|---|---|
 | 1 | **Alinear el código con el contrato**: retirar `responderSolicitud` (caso de uso, router, esquemas, errores, pruebas) y aceptar `OCUPADO` por `PATCH`; sale `RETIRADAS_DEL_CONTRATO` y el `xfail` de `OCUPADO` | 3 y 2.4 | PR #126 mergeada |
-| 2 | **Ofertas**: dominio nuevo de la oferta, `POST /solicitudes` (lote idempotente y atómico), listado con `Solicitud`; rol `servicio` solo para esto | 1, 2 | 1; migración de Datos y seguridad para lo SQL (con fakes se avanza antes) |
+| 2 | **Ofertas**: dominio nuevo de la oferta, `POST /solicitudes/ofertas/lotes` (lote idempotente y atómico), listado con `Solicitud`; rol `servicio` solo para esto | 1, 2 | 1; migración de Datos y seguridad para lo SQL (con fakes se avanza antes) |
 | 3 | **Calificación del conductor (M2)**: dominio, repositorio, `POST .../calificaciones`, totales en el conductor | 4 | migración para lo SQL |
 | 4 | **Calificación del cliente**: dominio, repositorio, `POST .../calificaciones-cliente` | 5 | migración para lo SQL |
 

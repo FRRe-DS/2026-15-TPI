@@ -47,7 +47,7 @@ Decisiones de diseño con su razón y las alternativas descartadas. No quedan `N
 
 ## 8. Rol `servicio`: una sola cuenta, dos escrituras
 
-- **Decisión**: una dependencia `requerir_servicio` (solo `servicio`) en `POST /solicitudes` y `POST .../calificaciones`. En `calificaciones-cliente` rige el acceso del conductor dueño y el operador. No se toca la matriz del resto.
+- **Decisión**: una dependencia `requerir_servicio` (solo `servicio`) en `POST /solicitudes/ofertas/lotes` y `POST .../calificaciones`. En `calificaciones-cliente` rige el acceso del conductor dueño y el operador. No se toca la matriz del resto.
 - **Razón**: el contrato define una cuenta compartida por M4, M5 y M2. La matriz de roles agrega estas filas con `403` para los roles que no corresponden.
 - **Riesgo aceptado**: cualquier módulo con ese token puede calificar a cualquier conductor. Separar roles o claims por módulo lo ve Datos y seguridad.
 

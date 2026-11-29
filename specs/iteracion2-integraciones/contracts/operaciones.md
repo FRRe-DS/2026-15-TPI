@@ -1,10 +1,10 @@
 # Contrato: operaciones de M3 que se implementan
 
-Resumen de lo que M3 expone. La fuente de verdad es `docs/contract/openapi.yaml` **3.0.0** (PR #126): todo lo de esta tabla ya está en el contrato y falta en el código.
+Resumen de lo que M3 expone. La fuente de verdad es `docs/contract/openapi.yaml` **3.0.1** (PR #126): todo lo de esta tabla está en el contrato y ya está implementado en el código (PRs #128, #129 y #132).
 
 | # | Operación | Roles | PR |
 |---|---|---|---|
-| 1 | `POST /solicitudes` (`recibirOfertas`) | `servicio` (M5) | 2 |
+| 1 | `POST /solicitudes/ofertas/lotes` (`recibirOfertas`) | `servicio` (M5) | 2 |
 | 2 | `GET /conductores/{id_conductor}/solicitudes` con `Solicitud` | `conductor` (propio), `operador` | 2 |
 | 3 | `POST /conductores/{id_conductor}/calificaciones` (`calificarConductor`) | `servicio` (M2) | 3 |
 | 4 | `POST /conductores/{id_conductor}/calificaciones-cliente` (`calificarCliente`) | `conductor` (propio), `operador` | 4 |

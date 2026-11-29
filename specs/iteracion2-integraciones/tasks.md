@@ -3,11 +3,13 @@
 **Entrada**: Documentos de diseño en `specs/iteracion2-integraciones/`
 **Requisitos previos**: [plan.md](./plan.md), [spec.md](./spec.md), [research.md](./research.md), [data-model.md](./data-model.md), [contracts/operaciones.md](./contracts/operaciones.md), [quickstart.md](./quickstart.md)
 
-**Alcance**: llevar el código al contrato 3.0.0 (PR #126). M3 solo recibe: no hay clientes hacia otros módulos. Las tareas de base de datos (migración, ORM, seed) son de Datos y seguridad ([#125](https://github.com/FRRe-DS/2026-15-TPI/issues/125)): acá solo figuran las de **repositorio SQL**, que dependen de esa migración.
+**Alcance**: llevar el código al contrato 3.0.1 (PR #126). M3 solo recibe: no hay clientes hacia otros módulos. Las tareas de base de datos (migración, ORM, seed) son de Datos y seguridad ([#125](https://github.com/FRRe-DS/2026-15-TPI/issues/125)): acá solo figuran las de **repositorio SQL**, que dependen de esa migración.
 
 **Pruebas**: obligatorias (constitución, principio I). Cada implementación va precedida por su test que falla primero (Red → Green → Refactor). Los tests no se modifican para hacerlos pasar. Antes de commitear: `uv run --group dev ruff check .` y `ruff format`.
 
 **Numeración**: T801 en adelante.
+
+**Estado (2026-11-29)**: el backend ya implementa el contrato 3.0.1. La PR 1 entró como #129; las PRs 2 a 4 las cubrió la #128 de Datos y seguridad (ofertas en lote, calificaciones y migración) con los arreglos de revisión, y la ruta del lote pasó a `POST /solicitudes/ofertas/lotes` con la #132. Las casillas siguen sin marcar: revisar cada tarea contra el código antes de marcarla, en particular T825 (sacar el `xfail` de campos pendientes de `tests/contrato/conftest.py`) y las pruebas contra PostgreSQL.
 
 ## Formato: `- [ ] ID [P] [Historia] Descripción con ruta`
 
@@ -61,7 +63,7 @@ Una responsabilidad por PR y hasta unas 1500 líneas con tests. Sin `Co-authored
 
 ## PR 2 — Ofertas de M5 en lote (US1, US2, US6)
 
-**Meta**: `POST /solicitudes` guarda el lote de forma atómica e idempotente; el listado devuelve `Solicitud`. **Prueba independiente**: con token `servicio`, enviar un lote de dos conductores y listar las ofertas de cada uno.
+**Meta**: `POST /solicitudes/ofertas/lotes` guarda el lote de forma atómica e idempotente; el listado devuelve `Solicitud`. **Prueba independiente**: con token `servicio`, enviar un lote de dos conductores y listar las ofertas de cada uno.
 
 ### Dominio y casos de uso (con repositorios en memoria)
 
@@ -74,12 +76,12 @@ Una responsabilidad por PR y hasta unas 1500 líneas con tests. Sin `Co-authored
 
 ### API
 
-- [ ] T818 [P] [US1] Test (Red) en `backend/tests/api/test_solicitudes.py`: `POST /api/v1/solicitudes` con token `servicio` da `200` con `{solicitud_id, ofertas_recibidas}`; reenvío `200`; `409 SOLICITUD_DUPLICADA`; `404`; `422 DATOS_INVALIDOS` (duplicados, más de 50, rango, tipo, `vence_en`); `400` cuerpo mal formado; `401` sin token; `403` para `conductor` y `operador`. Quitar los casos de `POST /conductores/{id}/solicitudes` si existen.
+- [ ] T818 [P] [US1] Test (Red) en `backend/tests/api/test_solicitudes.py`: `POST /api/v1/solicitudes/ofertas/lotes` con token `servicio` da `200` con `{solicitud_id, ofertas_recibidas}`; reenvío `200`; `409 SOLICITUD_DUPLICADA`; `404`; `422 DATOS_INVALIDOS` (duplicados, más de 50, rango, tipo, `vence_en`); `400` cuerpo mal formado; `401` sin token; `403` para `conductor` y `operador`. Quitar los casos de `POST /conductores/{id}/solicitudes` si existen.
 - [ ] T819 [P] [US2] Test (Red) en `backend/tests/api/test_solicitudes.py`: `GET /conductores/{id}/solicitudes` devuelve `oferta_id`, `solicitud_id`, `id_conductor`, `tipo_vehiculo`, las cuatro coordenadas, `estado` y `vence_en`; filtro `estado=PENDIENTE|VENCIDA`; ajeno `403 ACCESO_PROHIBIDO`; operador permitido.
 - [ ] T820 [US1] Impl (Green) en `backend/app/api/esquemas/solicitud.py`: `LoteOfertas` (hasta 50 ofertas), `OfertaDelLote`, `ResultadoLoteOfertas` y `Solicitud` con los nombres del contrato.
-- [ ] T821 [US1] Impl (Green): `requerir_servicio` en `backend/app/api/seguridad.py`; proveedor en `backend/app/api/dependencias.py`; `POST /solicitudes` en `backend/app/api/routers/solicitudes.py`; mapear `SolicitudDuplicada` a `409 SOLICITUD_DUPLICADA` en `backend/app/api/errores.py`. Cumple T818.
+- [ ] T821 [US1] Impl (Green): `requerir_servicio` en `backend/app/api/seguridad.py`; proveedor en `backend/app/api/dependencias.py`; `POST /solicitudes/ofertas/lotes` en `backend/app/api/routers/solicitudes.py`; mapear `SolicitudDuplicada` a `409 SOLICITUD_DUPLICADA` en `backend/app/api/errores.py`. Cumple T818.
 - [ ] T822 [US2] Impl (Green) en `backend/app/api/routers/solicitudes.py`: el `GET` devuelve el esquema nuevo. Cumple T819.
-- [ ] T823 [US6] Test (Red) en `backend/tests/api/` (matriz de roles): `servicio` lee listado de conductores, conductor, estado y ubicación; recibe `403` en `PATCH` de estado, habilitación, documentación y alta de vehículo; `conductor` y `operador` reciben `403` en `POST /solicitudes`.
+- [ ] T823 [US6] Test (Red) en `backend/tests/api/` (matriz de roles): `servicio` lee listado de conductores, conductor, estado y ubicación; recibe `403` en `PATCH` de estado, habilitación, documentación y alta de vehículo; `conductor` y `operador` reciben `403` en `POST /solicitudes/ofertas/lotes`.
 - [ ] T824 [US6] Impl (Green): ajustar la matriz en `backend/app/api/seguridad.py` si hace falta para T823.
 - [ ] T825 [US1] Contrato: en `backend/tests/contrato/conftest.py` quitar `_CAMPOS_PENDIENTES` y los helpers de xfail (`_errores_de_esquema`, `_solo_faltan_campos_pendientes`, `_pendiente_por_ofertas_m5`); las pruebas de ejemplos y de esquema de las ofertas pasan sin `xfail`. Verificar en el CI.
 - [ ] T826 [US1] Quitar de `backend/tests/api/test_paridad_rutas.py` cualquier excepción restante de `recibirOfertas`; la paridad exige la ruta.
@@ -105,7 +107,7 @@ Una responsabilidad por PR y hasta unas 1500 líneas con tests. Sin `Co-authored
 - [ ] T834 [US4] Impl (Green): puerto `backend/app/aplicacion/puertos/repositorio_calificaciones.py` (`guardar`, `obtener_por_viaje`), caso de uso `backend/app/aplicacion/casos_de_uso/calificar_conductor.py` (bloquea al conductor y suma en la misma transacción), `UnidadDeTrabajo` y fakes en memoria. Cumple T833.
 - [ ] T835 [US4] Test (Red) en `backend/tests/api/test_calificaciones.py`: `POST` con token `servicio` da `201`; reenvío `201`; `409 CALIFICACION_DUPLICADA`; `404`; `422 DATOS_INVALIDOS` (puntaje, `id_viaje` ausente o no UUID); `400` id del path no UUID; `401`; `403` para `conductor` y `operador`.
 - [ ] T836 [US4] Impl (Green): esquemas `CalificacionConductorRequest` y `CalificacionConductor` en `backend/app/api/esquemas/calificacion.py`, router `backend/app/api/routers/calificaciones.py` registrado en `backend/app/api/main.py`, proveedor en `backend/app/api/dependencias.py`, mapeo de `CalificacionDuplicada` a `409` en `backend/app/api/errores.py`. Cumple T835.
-- [ ] T837 [US6] Ajustar la matriz de roles (`backend/tests/api/`): `servicio` solo escribe en `POST /solicitudes` y `POST .../calificaciones`.
+- [ ] T837 [US6] Ajustar la matriz de roles (`backend/tests/api/`): `servicio` solo escribe en `POST /solicitudes/ofertas/lotes` y `POST .../calificaciones`.
 - [ ] T838 [US4] Quitar de `backend/tests/api/test_paridad_rutas.py` lo pendiente de `calificarConductor`; verificar que las pruebas de contrato de la operación pasan.
 - [ ] T839 [US4] Test de integración (Red) en `backend/tests/integracion/repositorios/` y `concurrencia/` (solo CI): unicidad de `id_viaje`; 20 calificaciones simultáneas suman 20 en cantidad y promedio.
 - [ ] T840 [US4] Impl (Green): `backend/app/infraestructura/repositorios/sql_calificaciones.py`, `UnidadDeTrabajo` SQL en `sql_unidad_de_trabajo.py`, traducción del `IntegrityError` de `id_viaje`.
