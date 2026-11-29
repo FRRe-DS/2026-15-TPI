@@ -46,7 +46,7 @@ def listar_solicitudes(
 
 
 @router.post(
-    "/solicitudes",
+    "/solicitudes/ofertas/lotes",
     response_model=ResultadoLoteOfertas,
     operation_id="recibirOfertas",
     dependencies=[Depends(requerir_servicio)],
