@@ -259,13 +259,10 @@ def test_actualizar_estado_ocupado_desde_ocupado_es_200_sin_cambios(
     assert respuesta.json()["actualizado"] == "2026-11-02T01:30:00Z"
 
 
-@pytest.mark.parametrize("estado_inicial", ["DESCONECTADO", "CONECTADO"])
-def test_actualizar_estado_ocupado_desde_otro_estado_es_409(
-    client_estado, casos_estado, headers_conductor_de, estado_inicial
+def test_actualizar_estado_ocupado_con_transicion_invalida_es_409(
+    client_estado, casos_estado, headers_conductor_de
 ) -> None:
-    casos_estado["actualizar_estado"].error = TransicionInvalida(
-        f"No se puede pasar de {estado_inicial} a OCUPADO"
-    )
+    casos_estado["actualizar_estado"].error = TransicionInvalida("No se puede pasar a OCUPADO")
 
     respuesta = client_estado.patch(
         ESTADO.format(id=uid(1)), json={"estado": "OCUPADO"}, headers=headers_conductor_de(uid(1))

@@ -1,7 +1,7 @@
 """Reglas del estado operativo del conductor.
 
 Un solo lugar decide cuando un conductor puede quedar `DISPONIBLE`, aplica los cambios
-de estado y vehiculo activo, y marca `OCUPADO` al aceptar una solicitud.
+de estado y vehiculo activo. `OCUPADO` lo pide la app despues de aceptar en M5.
 """
 
 from datetime import datetime
@@ -102,19 +102,3 @@ def aplicar_cambio_estado(
     conductor.id_vehiculo_activo = id_nuevo
     conductor.fecha_ultimo_cambio_estado = ahora
     return True
-
-
-def marcar_ocupado(
-    conductor: Conductor,
-    vehiculo_activo: Vehiculo | None,
-    ahora: datetime,
-) -> None:
-    _verificar_vehiculo(conductor, vehiculo_activo, conductor.id_vehiculo_activo)
-    if (
-        conductor.estado not in (EstadoConductor.CONECTADO, EstadoConductor.DISPONIBLE)
-        or conductor.id_vehiculo_activo is None
-        or not puede_quedar_disponible(conductor, vehiculo_activo)
-    ):
-        raise ConductorNoHabilitado("El conductor no esta habilitado para aceptar una solicitud")
-    conductor.estado = EstadoConductor.OCUPADO
-    conductor.fecha_ultimo_cambio_estado = ahora

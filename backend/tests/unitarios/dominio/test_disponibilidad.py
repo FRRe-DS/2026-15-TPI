@@ -4,7 +4,6 @@ Firmas bajo prueba:
     puede_quedar_disponible(conductor, vehiculo_activo) -> bool
     aplicar_cambio_estado(conductor, vehiculo_activo, *, estado, id_vehiculo_activo, ahora)
         -> bool
-    marcar_ocupado(conductor, vehiculo_activo, ahora) -> None
 
 `aplicar_cambio_estado` distingue "no informado" de `None`: para el vehiculo activo,
 no informarlo conserva el actual y `None` lo quita.
@@ -16,7 +15,6 @@ import pytest
 from app.dominio.conductor import Conductor, EstadoConductor
 from app.dominio.disponibilidad import (
     aplicar_cambio_estado,
-    marcar_ocupado,
     puede_quedar_disponible,
 )
 from app.dominio.errores import ConductorNoHabilitado, DatosInvalidos, TransicionInvalida
@@ -308,65 +306,6 @@ def test_cambiar_solo_la_ubicacion_no_toca_la_fecha_del_estado():
     assert conductor.fecha_ultimo_cambio_estado == ANTES
 
 
-# --- marcar_ocupado ---
-
-
-@pytest.mark.parametrize("estado_inicial", [EstadoConductor.CONECTADO, EstadoConductor.DISPONIBLE])
-def test_marcar_ocupado_deja_ocupado_y_actualiza_la_fecha(estado_inicial):
-    conductor = crear_conductor(estado=estado_inicial, id_vehiculo_activo=uid(5))
-
-    marcar_ocupado(conductor, crear_vehiculo(), AHORA)
-
-    assert conductor.estado is EstadoConductor.OCUPADO
-    assert conductor.fecha_ultimo_cambio_estado == AHORA
-
-
-@pytest.mark.parametrize("estado_inicial", [EstadoConductor.DESCONECTADO, EstadoConductor.OCUPADO])
-def test_marcar_ocupado_lanza_si_el_estado_no_es_conectado_ni_disponible(estado_inicial):
-    conductor = crear_conductor(estado=estado_inicial, id_vehiculo_activo=uid(5))
-
-    with pytest.raises(ConductorNoHabilitado):
-        marcar_ocupado(conductor, crear_vehiculo(), AHORA)
-
-    assert conductor.estado is estado_inicial
-    assert conductor.fecha_ultimo_cambio_estado == ANTES
-
-
-@pytest.mark.parametrize(
-    ("habilitacion_conductor", "habilitacion_vehiculo", "con_vehiculo"),
-    [
-        (PENDIENTE, APROBADA, True),
-        (SUSPENDIDA, APROBADA, True),
-        (APROBADA, PENDIENTE, True),
-        (APROBADA, SUSPENDIDA, True),
-        (APROBADA, APROBADA, False),
-    ],
-    ids=[
-        "conductor-pendiente",
-        "conductor-suspendido",
-        "vehiculo-pendiente",
-        "vehiculo-suspendido",
-        "sin-vehiculo",
-    ],
-)
-def test_marcar_ocupado_lanza_si_no_cumple_la_regla_y_no_cambia_nada(
-    habilitacion_conductor, habilitacion_vehiculo, con_vehiculo
-):
-    conductor = crear_conductor(
-        estado=EstadoConductor.CONECTADO,
-        habilitacion=habilitacion_conductor,
-        id_vehiculo_activo=uid(5) if con_vehiculo else None,
-    )
-    vehiculo = crear_vehiculo(habilitacion=habilitacion_vehiculo) if con_vehiculo else None
-
-    with pytest.raises(ConductorNoHabilitado):
-        marcar_ocupado(conductor, vehiculo, AHORA)
-
-    assert conductor.estado is EstadoConductor.CONECTADO
-    assert conductor.id_vehiculo_activo == (uid(5) if con_vehiculo else None)
-    assert conductor.fecha_ultimo_cambio_estado == ANTES
-
-
 # --- pedir OCUPADO y coherencia del vehiculo activo ---
 
 
@@ -447,27 +386,6 @@ def test_un_vehiculo_de_otro_conductor_lanza_en_aplicar_cambio_estado():
 
     with pytest.raises(DatosInvalidos):
         aplicar_cambio_estado(conductor, ajeno, estado=EstadoConductor.DISPONIBLE, ahora=AHORA)
-
-    assert conductor.estado is EstadoConductor.CONECTADO
-
-
-def test_marcar_ocupado_con_el_vehiculo_de_otro_conductor_lanza_y_no_cambia_nada():
-    conductor = crear_conductor(estado=EstadoConductor.CONECTADO, id_vehiculo_activo=uid(5))
-    ajeno = crear_vehiculo()
-    ajeno.id_conductor = uid(99)
-
-    with pytest.raises(DatosInvalidos):
-        marcar_ocupado(conductor, ajeno, AHORA)
-
-    assert conductor.estado is EstadoConductor.CONECTADO
-    assert conductor.fecha_ultimo_cambio_estado == ANTES
-
-
-def test_marcar_ocupado_con_un_vehiculo_distinto_del_activo_lanza():
-    conductor = crear_conductor(estado=EstadoConductor.CONECTADO, id_vehiculo_activo=uid(5))
-
-    with pytest.raises(DatosInvalidos):
-        marcar_ocupado(conductor, crear_vehiculo(id_vehiculo=uid(7)), AHORA)
 
     assert conductor.estado is EstadoConductor.CONECTADO
 
