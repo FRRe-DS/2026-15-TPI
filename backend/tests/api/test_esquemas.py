@@ -343,14 +343,9 @@ def test_estado_request_exige_al_menos_un_campo() -> None:
         EstadoConductorRequest()
 
 
-@pytest.mark.parametrize("estado", ["DESCONECTADO", "CONECTADO", "DISPONIBLE"])
+@pytest.mark.parametrize("estado", ["DESCONECTADO", "CONECTADO", "DISPONIBLE", "OCUPADO"])
 def test_estado_request_admite_los_estados_pedibles(estado: str) -> None:
     assert EstadoConductorRequest(estado=estado).estado.value == estado
-
-
-def test_estado_request_rechaza_ocupado() -> None:
-    with pytest.raises(ValidationError):
-        EstadoConductorRequest(estado="OCUPADO")
 
 
 def test_estado_request_admite_solo_el_vehiculo_activo_incluso_nulo() -> None:

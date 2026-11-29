@@ -1,6 +1,9 @@
 from pathlib import Path
 
 from app.api.main import crear_app
+from fastapi.testclient import TestClient
+
+from tests.api.conftest import instalar_limitador_falso
 
 CONTRATO = Path(__file__).resolve().parents[3] / "docs" / "contract" / "openapi.yaml"
 
@@ -69,7 +72,7 @@ def _pares_generados() -> dict[tuple[str, str], str]:
     return pares
 
 
-def test_el_alcance_son_las_19_operaciones_del_contrato() -> None:
+def test_el_codigo_expone_19_operaciones() -> None:
     assert len(ESPERADOS) == 19
     assert len(set(ESPERADOS.values())) == 19
 
@@ -85,5 +88,14 @@ def test_los_operation_id_coinciden_con_el_contrato() -> None:
 def test_los_operation_id_existen_en_el_contrato_versionado() -> None:
     texto = CONTRATO.read_text(encoding="utf-8")
 
-    for operation_id in ESPERADOS.values():
+    for operation_id in set(ESPERADOS.values()):
         assert f"operationId: {operation_id}" in texto
+
+
+def test_la_ruta_de_responder_solicitud_ya_no_existe(entorno: None) -> None:
+    app = crear_app()
+    instalar_limitador_falso(app)
+    with TestClient(app) as cliente:
+        respuesta = cliente.post("/api/v1/solicitudes/00000000-0000-4000-8000-000000000001")
+
+    assert respuesta.status_code == 404

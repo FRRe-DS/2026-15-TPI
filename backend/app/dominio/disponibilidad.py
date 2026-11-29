@@ -1,14 +1,14 @@
 """Reglas del estado operativo del conductor.
 
 Un solo lugar decide cuando un conductor puede quedar `DISPONIBLE`, aplica los cambios
-de estado y vehiculo activo, y marca `OCUPADO` al aceptar una solicitud.
+de estado y vehiculo activo. `OCUPADO` lo pide la app despues de aceptar en M5.
 """
 
 from datetime import datetime
 from uuid import UUID
 
 from app.dominio.conductor import Conductor, EstadoConductor
-from app.dominio.errores import ConductorNoHabilitado, DatosInvalidos
+from app.dominio.errores import ConductorNoHabilitado, DatosInvalidos, TransicionInvalida
 from app.dominio.habilitacion import EstadoHabilitacion
 from app.dominio.vehiculo import Vehiculo
 
@@ -63,7 +63,20 @@ def aplicar_cambio_estado(
     """
     estado = _normalizar_estado(estado)
     if estado is EstadoConductor.OCUPADO:
-        raise DatosInvalidos("OCUPADO lo asigna el sistema al aceptar una solicitud")
+        # Lo pide la app del conductor cuando M5 confirmó la aceptación; M3 no lo verifica.
+        # No se consulta habilitación ni se tocan vehículo activo o ubicación: por eso se
+        # rechaza pedir otro vehículo activo junto con OCUPADO en vez de ignorarlo.
+        if id_vehiculo_activo is not NO_INFORMADO and id_vehiculo_activo != (
+            conductor.id_vehiculo_activo
+        ):
+            raise DatosInvalidos("No se puede cambiar el vehiculo activo al pedir OCUPADO")
+        if conductor.estado is EstadoConductor.OCUPADO:
+            return False
+        if conductor.estado is not EstadoConductor.DISPONIBLE:
+            raise TransicionInvalida("Solo se puede pasar a OCUPADO desde DISPONIBLE o OCUPADO")
+        conductor.estado = EstadoConductor.OCUPADO
+        conductor.fecha_ultimo_cambio_estado = ahora
+        return True
 
     id_anterior = conductor.id_vehiculo_activo
     id_nuevo = id_anterior if id_vehiculo_activo is NO_INFORMADO else id_vehiculo_activo
@@ -94,19 +107,3 @@ def aplicar_cambio_estado(
     conductor.id_vehiculo_activo = id_nuevo
     conductor.fecha_ultimo_cambio_estado = ahora
     return True
-
-
-def marcar_ocupado(
-    conductor: Conductor,
-    vehiculo_activo: Vehiculo | None,
-    ahora: datetime,
-) -> None:
-    _verificar_vehiculo(conductor, vehiculo_activo, conductor.id_vehiculo_activo)
-    if (
-        conductor.estado not in (EstadoConductor.CONECTADO, EstadoConductor.DISPONIBLE)
-        or conductor.id_vehiculo_activo is None
-        or not puede_quedar_disponible(conductor, vehiculo_activo)
-    ):
-        raise ConductorNoHabilitado("El conductor no esta habilitado para aceptar una solicitud")
-    conductor.estado = EstadoConductor.OCUPADO
-    conductor.fecha_ultimo_cambio_estado = ahora
