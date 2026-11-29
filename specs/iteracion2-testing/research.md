@@ -74,7 +74,7 @@
 
 ### 8. Contrato de 19 operaciones y validación con openapi-core
 
-**Decisión**: `backend/tests/contrato/test_openapi_ejemplos.py` pasa de 10 a 19 operaciones en `OPERACIONES_EN_ALCANCE`. Se agregan las 9 operaciones nuevas: `GET .../vehiculos/{id}/tipos-servicio`, `POST .../vehiculos/{id}/documentacion`, `GET` y `PATCH /conductores/{id}/estado`, `GET /conductores/{id}/ubicacion`, `GET /conductores/{id}/solicitudes`, `POST /solicitudes`, `POST /conductores/{id}/calificaciones` y `POST /conductores/{id}/calificaciones-cliente`. `CODIGOS_POR_ESTADO` incorpora `ACCESO_PROHIBIDO`, `SOLICITUD_DUPLICADA`, `CALIFICACION_DUPLICADA`, `CONDUCTOR_NO_HABILITADO`, `LIMITE_DE_SOLICITUDES` y `SERVICIO_TEMPORALMENTE_NO_DISPONIBLE`. Además de los ejemplos, las respuestas reales de los 9 endpoints se validan contra el YAML con `openapi-core`.
+**Decisión**: `backend/tests/contrato/test_openapi_ejemplos.py` pasa de 10 a 19 operaciones en `OPERACIONES_EN_ALCANCE`. Se agregan las 9 operaciones nuevas: `GET .../vehiculos/{id}/tipos-servicio`, `POST .../vehiculos/{id}/documentacion`, `GET` y `PATCH /conductores/{id}/estado`, `GET /conductores/{id}/ubicacion`, `GET /conductores/{id}/solicitudes`, `POST /solicitudes/ofertas/lotes`, `POST /conductores/{id}/calificaciones` y `POST /conductores/{id}/calificaciones-cliente`. `CODIGOS_POR_ESTADO` incorpora `ACCESO_PROHIBIDO`, `SOLICITUD_DUPLICADA`, `CALIFICACION_DUPLICADA`, `CONDUCTOR_NO_HABILITADO`, `LIMITE_DE_SOLICITUDES` y `SERVICIO_TEMPORALMENTE_NO_DISPONIBLE`. Además de los ejemplos, las respuestas reales de los 9 endpoints se validan contra el YAML con `openapi-core`.
 
 **Motivo**: el test actual de 10 operaciones deja fuera toda la superficie nueva y no detecta que el catálogo de códigos quedó desactualizado. Validar solo ejemplos no comprueba que la respuesta real respete el esquema.
 
@@ -88,7 +88,7 @@
 |---|---|
 | Estado | `DISPONIBLE` da `422 CONDUCTOR_NO_HABILITADO` si el conductor no está aprobado o su vehículo activo no está aprobado; desde `DESCONECTADO` y cumpliendo queda `DISPONIBLE`; `OCUPADO` solo se acepta desde `DISPONIBLE`. |
 | Vehículo activo | Quitarlo o cambiarlo por uno no aprobado baja de `DISPONIBLE` a `CONECTADO`. |
-| Ofertas | `POST /solicitudes` guarda el lote de M5 y responde `200`; reenvío idéntico no duplica, `oferta_id` con otros datos da `409 SOLICITUD_DUPLICADA`. |
+| Ofertas | `POST /solicitudes/ofertas/lotes` guarda el lote de M5 y responde `200`; reenvío idéntico no duplica, `oferta_id` con otros datos da `409 SOLICITUD_DUPLICADA`. |
 | Concurrencia | `PATCH /estado` y un alta de calificación sobre el mismo conductor, a la vez, no pierden cambios; dos lotes idénticos no duplican ofertas. |
 | Calificaciones | Idempotentes por `id_viaje` y por `(id_conductor, id_viaje)`; datos distintos dan `409 CALIFICACION_DUPLICADA`. Una `PENDIENTE` vencida se expone como `VENCIDA`. |
 | Promedio | `puntaje_promedio` y `cantidad_calificaciones` se leen del seed; sin calificaciones son `null` y `0`; se actualizan al registrar calificaciones. |
@@ -99,7 +99,7 @@
 ### 10. Roles y helper de token `servicio`
 
 **Decisión**:
-- El rol `servicio` es de solo lectura salvo las escrituras delegadas: recibe `403` en acciones de operador y en `PATCH /conductores/{id}/estado`; escribe ofertas con `POST /solicitudes` (M5) y calificaciones de conductor con `POST /conductores/{id}/calificaciones` (M2). Puede leer `GET /conductores`, detalle, habilitación, vehículos, tipos de servicio, `/estado` y `/ubicacion`.
+- El rol `servicio` es de solo lectura salvo las escrituras delegadas: recibe `403` en acciones de operador y en `PATCH /conductores/{id}/estado`; escribe ofertas con `POST /solicitudes/ofertas/lotes` (M5) y calificaciones de conductor con `POST /conductores/{id}/calificaciones` (M2). Puede leer `GET /conductores`, detalle, habilitación, vehículos, tipos de servicio, `/estado` y `/ubicacion`.
 - Un conductor solo opera sobre su propio `id_conductor`: `403` al consultar o modificar datos de otro conductor y `403` en `GET /conductores`. En `GET /conductores/{id}/solicitudes` y `POST /conductores/{id}/calificaciones-cliente`, un `id_conductor` ajeno da `403 ACCESO_PROHIBIDO` y uno inexistente da `404`.
 - Se agrega un helper para firmar tokens con rol `servicio`, equivalente a `headers_conductor` y `headers_operador`; acepta la lista de roles y los claims `id_conductor`/`id_operador` del caso.
 
@@ -125,7 +125,7 @@ El contrato de M3 tiene 19 operaciones (3.0.0). Se retiraron `PATCH /integracion
 
 - **M1**: `specs/iteracion1/contracts/token-jwt.md` describe `realm_access.roles`, `id_operador` e `id_conductor`; incorpora `operador`, `conductor` y `servicio`. Los claims de identificador son UUID. La cuenta técnica de servicio la define Datos y seguridad. No se encontró OpenAPI de M1 en el repo común. Para las pruebas, el helper de token debe aceptar `roles=[...]` y los claims `id_conductor`/`id_operador`.
 - **M4**: consume M3 en solo lectura: `GET /conductores`, `GET /conductores/{id}`, `GET /conductores/{id}/estado` y `GET /conductores/{id}/ubicacion`. M4 no escribe en M3. `estado` tiene cuatro valores; la ubicación ausente son tres `null`, nunca `0,0`. El doble de lectura es un token firmado con rol `servicio`.
-- **M5**: `GET /conductores/{id}/solicitudes` y `POST /solicitudes` pertenecen a la Iteración 2. Se verifican la recepción idempotente del lote, `409 SOLICITUD_DUPLICADA`, el estado efectivo `VENCIDA` y el paso a `OCUPADO` que la app informa con `PATCH /estado`.
+- **M5**: `GET /conductores/{id}/solicitudes` y `POST /solicitudes/ofertas/lotes` pertenecen a la Iteración 2. Se verifican la recepción idempotente del lote, `409 SOLICITUD_DUPLICADA`, el estado efectivo `VENCIDA` y el paso a `OCUPADO` que la app informa con `PATCH /estado`.
 - **M2**: `POST /conductores/{id}/calificaciones` y `POST /conductores/{id}/calificaciones-cliente`. Se verifican `201`, idempotencia por viaje y `409 CALIFICACION_DUPLICADA`.
 - **M6**: no es una frontera de esta iteración. Sus operaciones se retiraron del contrato de M3, M3 no implementa clientes HTTP salientes y M6 tampoco escribe en M3.
 

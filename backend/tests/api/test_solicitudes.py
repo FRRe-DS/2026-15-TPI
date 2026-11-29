@@ -1,4 +1,4 @@
-"""Endpoints de ofertas de solicitudes del contrato 3.0.0.
+"""Endpoints de ofertas de solicitudes del contrato 3.0.1.
 
 GET /conductores/{id_conductor}/solicitudes (operación `listarSolicitudesConductor`)
 POST /solicitudes/ofertas/lotes (operación `recibirOfertas`)
@@ -287,7 +287,7 @@ def test_la_ruta_vieja_de_los_lotes_ya_no_existe(
         "/api/v1/solicitudes", json=cuerpo_lote(), headers=headers_servicio
     )
 
-    assert respuesta.status_code in (404, 405)
+    assert respuesta.status_code == 404
     assert casos_solicitudes["recibir"].llamadas == []
 
 
