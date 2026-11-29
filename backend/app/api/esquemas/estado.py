@@ -24,11 +24,12 @@ _CAMPOS_SIN_NULO = ("estado", "latitud", "longitud")
 
 
 class EstadoPedido(StrEnum):
-    """Estados que el conductor puede pedir: `OCUPADO` lo asigna M3 al aceptar una solicitud."""
+    """Estados que el conductor puede pedir, incluido `OCUPADO` (contrato 3.0.0)."""
 
     DESCONECTADO = "DESCONECTADO"
     CONECTADO = "CONECTADO"
     DISPONIBLE = "DISPONIBLE"
+    OCUPADO = "OCUPADO"
 
 
 class EstadoConductorRequest(BaseModel):

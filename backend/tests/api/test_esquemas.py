@@ -17,7 +17,6 @@ from app.api.esquemas.habilitacion import (
 from app.api.esquemas.solicitud import (
     EstadoSolicitud as EstadoSolicitudEsquema,
 )
-from app.api.esquemas.solicitud import RespuestaSolicitudRequest
 from app.api.esquemas.solicitud import Solicitud as SolicitudRespuesta
 from app.api.esquemas.vehiculo import TipoServicioHabilitado, VehiculoCreate
 from app.api.esquemas.vehiculo import Vehiculo as VehiculoRespuesta
@@ -344,14 +343,9 @@ def test_estado_request_exige_al_menos_un_campo() -> None:
         EstadoConductorRequest()
 
 
-@pytest.mark.parametrize("estado", ["DESCONECTADO", "CONECTADO", "DISPONIBLE"])
+@pytest.mark.parametrize("estado", ["DESCONECTADO", "CONECTADO", "DISPONIBLE", "OCUPADO"])
 def test_estado_request_admite_los_estados_pedibles(estado: str) -> None:
     assert EstadoConductorRequest(estado=estado).estado.value == estado
-
-
-def test_estado_request_rechaza_ocupado() -> None:
-    with pytest.raises(ValidationError):
-        EstadoConductorRequest(estado="OCUPADO")
 
 
 def test_estado_request_admite_solo_el_vehiculo_activo_incluso_nulo() -> None:
@@ -424,39 +418,6 @@ def test_estado_solicitud_tiene_los_cuatro_estados() -> None:
         "RECHAZADO",
         "VENCIDA",
     }
-
-
-@pytest.mark.parametrize("respuesta", ["ACEPTADO", "RECHAZADO"])
-def test_respuesta_solicitud_admite_aceptado_y_rechazado(respuesta: str) -> None:
-    pedido = RespuestaSolicitudRequest(respuesta=respuesta, hora_rta="2026-10-03T18:44:10Z")
-
-    assert pedido.respuesta.value == respuesta
-
-
-@pytest.mark.parametrize(
-    "datos",
-    [
-        {},
-        {"respuesta": "ACEPTADO"},
-        {"hora_rta": "2026-10-03T18:44:10Z"},
-        {"respuesta": "PENDIENTE", "hora_rta": "2026-10-03T18:44:10Z"},
-        {"respuesta": "VENCIDA", "hora_rta": "2026-10-03T18:44:10Z"},
-        {"respuesta": "ACEPTADO", "hora_rta": "2026-10-03T18:44:10"},
-        {"respuesta": "ACEPTADO", "hora_rta": "2026-10-03"},
-    ],
-    ids=[
-        "vacio",
-        "sin-hora",
-        "sin-respuesta",
-        "pendiente",
-        "vencida",
-        "hora-sin-zona",
-        "solo-fecha",
-    ],
-)
-def test_respuesta_solicitud_exige_respuesta_valida_y_hora(datos: dict) -> None:
-    with pytest.raises(ValidationError):
-        RespuestaSolicitudRequest(**datos)
 
 
 def test_tipo_servicio_habilitado_tiene_tipo_y_habilitado() -> None:

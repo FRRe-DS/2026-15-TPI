@@ -19,7 +19,7 @@ from app.dominio.disponibilidad import (
     marcar_ocupado,
     puede_quedar_disponible,
 )
-from app.dominio.errores import ConductorNoHabilitado, DatosInvalidos
+from app.dominio.errores import ConductorNoHabilitado, DatosInvalidos, TransicionInvalida
 from app.dominio.habilitacion import EstadoHabilitacion
 from app.dominio.vehiculo import TipoServicio, TipoVehiculo, Vehiculo
 
@@ -370,16 +370,45 @@ def test_marcar_ocupado_lanza_si_no_cumple_la_regla_y_no_cambia_nada(
 # --- pedir OCUPADO y coherencia del vehiculo activo ---
 
 
-@pytest.mark.parametrize("estado_inicial", list(EstadoConductor))
-def test_pedir_ocupado_lanza_datos_invalidos_y_no_cambia_nada(estado_inicial):
+def test_pedir_ocupado_desde_disponible_cambia_el_estado_y_la_fecha():
+    conductor = crear_conductor(estado=EstadoConductor.DISPONIBLE, id_vehiculo_activo=uid(5))
+
+    cambio = aplicar_cambio_estado(
+        conductor, crear_vehiculo(), estado=EstadoConductor.OCUPADO, ahora=AHORA
+    )
+
+    assert cambio is True
+    assert conductor.estado is EstadoConductor.OCUPADO
+    assert conductor.id_vehiculo_activo == uid(5)
+    assert conductor.fecha_ultimo_cambio_estado == AHORA
+
+
+def test_pedir_ocupado_desde_ocupado_no_cambia_nada():
+    conductor = crear_conductor(estado=EstadoConductor.OCUPADO, id_vehiculo_activo=uid(5))
+
+    cambio = aplicar_cambio_estado(
+        conductor, crear_vehiculo(), estado=EstadoConductor.OCUPADO, ahora=AHORA
+    )
+
+    assert cambio is False
+    assert conductor.estado is EstadoConductor.OCUPADO
+    assert conductor.id_vehiculo_activo == uid(5)
+    assert conductor.fecha_ultimo_cambio_estado == ANTES
+
+
+@pytest.mark.parametrize(
+    "estado_inicial", [EstadoConductor.DESCONECTADO, EstadoConductor.CONECTADO]
+)
+def test_pedir_ocupado_desde_desconectado_o_conectado_lanza_transicion_invalida(estado_inicial):
     conductor = crear_conductor(estado=estado_inicial, id_vehiculo_activo=uid(5))
 
-    with pytest.raises(DatosInvalidos):
+    with pytest.raises(TransicionInvalida):
         aplicar_cambio_estado(
             conductor, crear_vehiculo(), estado=EstadoConductor.OCUPADO, ahora=AHORA
         )
 
     assert conductor.estado is estado_inicial
+    assert conductor.id_vehiculo_activo == uid(5)
     assert conductor.fecha_ultimo_cambio_estado == ANTES
 
 

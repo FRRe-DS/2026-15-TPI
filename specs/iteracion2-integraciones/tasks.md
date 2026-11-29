@@ -41,17 +41,19 @@ Una responsabilidad por PR y hasta unas 1500 líneas con tests. Sin `Co-authored
 
 **Meta**: `PATCH` acepta `OCUPADO`; la ruta `POST /solicitudes/{id_solicitud}` deja de existir. **Prueba independiente**: con un conductor `DISPONIBLE`, `PATCH` a `OCUPADO` da `200`; `POST /solicitudes/{id}` da `404`.
 
-- [ ] T801 [US3] Test (Red) en `backend/tests/unitarios/dominio/test_disponibilidad.py`: `DISPONIBLE → OCUPADO` cambia el estado; `OCUPADO → OCUPADO` no cambia nada; desde `DESCONECTADO` y `CONECTADO` lanza la transición inválida.
-- [ ] T802 [US3] Test (Red) en `backend/tests/unitarios/aplicacion/test_actualizar_estado_conductor.py`: el caso de uso acepta `OCUPADO` con esos tres resultados y no toca la ubicación.
-- [ ] T803 [US3] Test (Red) en `backend/tests/api/test_estado_ubicacion.py`: sacar el `xfail` estricto de `test_actualizar_estado_acepta_ocupado_segun_el_contrato_3_0_0`; reemplazar el test que esperaba `400` para `OCUPADO` por `200` (desde `DISPONIBLE`), `200` sin cambios (ya `OCUPADO`) y `409 TRANSICION_INVALIDA` (desde `CONECTADO` y `DESCONECTADO`); conductor ajeno `403`.
-- [ ] T804 [US3] Impl (Green) en `backend/app/dominio/disponibilidad.py` y `backend/app/aplicacion/casos_de_uso/actualizar_estado_conductor.py`: soportar `OCUPADO` según la tabla de [contracts/operaciones.md](./contracts/operaciones.md) #5. Cumple T801–T802.
-- [ ] T805 [US3] Impl (Green) en `backend/app/api/esquemas/` (esquema del `PATCH` de estado) y `backend/app/api/routers/estado.py`: aceptar `OCUPADO` en el cuerpo y mapear la transición inválida a `409 TRANSICION_INVALIDA`. Cumple T803.
-- [ ] T806 [US3] Test (Red) en `backend/tests/api/test_paridad_rutas.py`: vaciar `RETIRADAS_DEL_CONTRATO` y exigir que el código ya no exponga `responderSolicitud` (la ruta responde `404`).
-- [ ] T807 [US3] Borrar `backend/tests/unitarios/aplicacion/test_responder_solicitud.py` y los tests de responder de `backend/tests/api/test_solicitudes.py` y `backend/tests/integracion/solicitudes/` (la operación se retira).
-- [ ] T808 [US3] Impl (Green): borrar `backend/app/aplicacion/casos_de_uso/responder_solicitud.py`, su router y proveedor en `backend/app/api/dependencias.py` (`obtener_caso_responder_solicitud`), los esquemas de respuesta en `backend/app/api/esquemas/solicitud.py` y la referencia en `backend/app/api/seguridad.py` (comentario de roles). Cumple T806.
-- [ ] T809 [US3] Impl (Refactor): quitar de `backend/app/dominio/errores.py` los errores que solo usaba responder (`SolicitudVencida`, `SolicitudYaRespondida`) y su mapeo en `backend/app/api/errores.py`; dejar `Solicitud.responder` y `RESPUESTAS_VALIDAS` en `backend/app/dominio/solicitud.py` para borrarlos en la PR 2. Confirmar con `grep` que nada más los usa.
-- [ ] T810 [US3] Quitar de `backend/tests/api/test_paridad_rutas.py` la constante `RETIRADAS_DEL_CONTRATO` y su uso, y de `backend/tests/api/test_estado_ubicacion.py` el `xfail` ya pasado.
-- [ ] T811 [US3] `docs(specs)`: marcar T801–T810 y verificar `ruff`, `pytest tests/unitarios tests/api` y la paridad de rutas.
+- [x] T801 [US3] Test (Red) en `backend/tests/unitarios/dominio/test_disponibilidad.py`: `DISPONIBLE → OCUPADO` cambia el estado; `OCUPADO → OCUPADO` no cambia nada; desde `DESCONECTADO` y `CONECTADO` lanza la transición inválida.
+- [x] T802 [US3] Test (Red) en `backend/tests/unitarios/aplicacion/test_actualizar_estado_conductor.py`: el caso de uso acepta `OCUPADO` con esos tres resultados y no toca la ubicación.
+- [x] T803 [US3] Test (Red) en `backend/tests/api/test_estado_ubicacion.py`: sacar el `xfail` estricto de `test_actualizar_estado_acepta_ocupado_segun_el_contrato_3_0_0`; reemplazar el test que esperaba `400` para `OCUPADO` por `200` (desde `DISPONIBLE`), `200` sin cambios (ya `OCUPADO`) y `409 TRANSICION_INVALIDA` (desde `CONECTADO` y `DESCONECTADO`); conductor ajeno `403`.
+- [x] T804 [US3] Impl (Green) en `backend/app/dominio/disponibilidad.py` y `backend/app/aplicacion/casos_de_uso/actualizar_estado_conductor.py`: soportar `OCUPADO` según la tabla de [contracts/operaciones.md](./contracts/operaciones.md) #5. Cumple T801–T802.
+- [x] T805 [US3] Impl (Green) en `backend/app/api/esquemas/` (esquema del `PATCH` de estado) y `backend/app/api/routers/estado.py`: aceptar `OCUPADO` en el cuerpo y mapear la transición inválida a `409 TRANSICION_INVALIDA`. Cumple T803.
+- [x] T806 [US3] Test (Red) en `backend/tests/api/test_paridad_rutas.py`: vaciar `RETIRADAS_DEL_CONTRATO` y exigir que el código ya no exponga `responderSolicitud` (la ruta responde `404`).
+- [x] T807 [US3] Borrar `backend/tests/unitarios/aplicacion/test_responder_solicitud.py` y los tests de responder de `backend/tests/api/test_solicitudes.py` y `backend/tests/integracion/solicitudes/` (la operación se retira).
+- [x] T808 [US3] Impl (Green): borrar `backend/app/aplicacion/casos_de_uso/responder_solicitud.py`, su router y proveedor en `backend/app/api/dependencias.py` (`obtener_caso_responder_solicitud`), los esquemas de respuesta en `backend/app/api/esquemas/solicitud.py` y la referencia en `backend/app/api/seguridad.py` (comentario de roles). Cumple T806.
+- [x] T809 [US3] Impl (Refactor): quitar de `backend/app/dominio/errores.py` los errores que solo usaba responder (`SolicitudVencida`, `SolicitudYaRespondida`) y su mapeo en `backend/app/api/errores.py`; dejar `Solicitud.responder` y `RESPUESTAS_VALIDAS` en `backend/app/dominio/solicitud.py` para borrarlos en la PR 2. Confirmar con `grep` que nada más los usa.
+- [x] T810 [US3] Quitar de `backend/tests/api/test_paridad_rutas.py` la constante `RETIRADAS_DEL_CONTRATO` y su uso, y de `backend/tests/api/test_estado_ubicacion.py` el `xfail` ya pasado.
+
+  Nota T809: se retiraron solo los mapeos de API; `SolicitudVencida` y `SolicitudYaRespondida` siguen en el dominio porque `Solicitud.responder` (legacy) los lanza hasta que la PR 2 rehaga las ofertas.
+- [x] T811 [US3] `docs(specs)`: marcar T801–T810 y verificar `ruff`, `pytest tests/unitarios tests/api` y la paridad de rutas.
 
 **Checkpoint PR 1**: el código coincide con el contrato en `OCUPADO` y en el retiro de la ruta.
 

@@ -12,7 +12,7 @@ from app.api.seguridad import obtener_cliente_jwks
 from app.aplicacion.casos_de_uso.resultados import EstadoDelConductor, UbicacionDelConductor
 from app.dominio.conductor import EstadoConductor
 from app.dominio.disponibilidad import NO_INFORMADO
-from app.dominio.errores import ConductorNoHabilitado, NoEncontrado
+from app.dominio.errores import ConductorNoHabilitado, NoEncontrado, TransicionInvalida
 from fastapi.testclient import TestClient
 
 from tests.api.conftest import CasoDeUsoFalso, devolver_caso, instalar_limitador_falso
@@ -221,18 +221,58 @@ def test_actualizar_estado_distingue_vehiculo_nulo_de_no_informado(
     assert llamada["id_vehiculo_activo"] is None
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="PATCH con OCUPADO: contrato 3.0.0, pendiente de implementar en la PR siguiente",
-)
-def test_actualizar_estado_acepta_ocupado_segun_el_contrato_2_1_0(
+def test_actualizar_estado_acepta_ocupado_segun_el_contrato_3_0_0(
     client_estado, casos_estado, headers_conductor_de
 ) -> None:
+    casos_estado["actualizar_estado"].resultado = EstadoDelConductor(
+        id_conductor=uid(1),
+        estado=EstadoConductor.OCUPADO,
+        id_vehiculo_activo=uid(5),
+        actualizado=FECHA,
+    )
+
     respuesta = client_estado.patch(
         ESTADO.format(id=uid(1)), json={"estado": "OCUPADO"}, headers=headers_conductor_de(uid(1))
     )
 
     assert respuesta.status_code == 200
+    assert respuesta.json()["estado"] == "OCUPADO"
+    assert casos_estado["actualizar_estado"].llamadas[0]["estado"] is EstadoConductor.OCUPADO
+
+
+def test_actualizar_estado_ocupado_desde_ocupado_es_200_sin_cambios(
+    client_estado, casos_estado, headers_conductor_de
+) -> None:
+    casos_estado["actualizar_estado"].resultado = EstadoDelConductor(
+        id_conductor=uid(1),
+        estado=EstadoConductor.OCUPADO,
+        id_vehiculo_activo=uid(5),
+        actualizado=FECHA,
+    )
+
+    respuesta = client_estado.patch(
+        ESTADO.format(id=uid(1)), json={"estado": "OCUPADO"}, headers=headers_conductor_de(uid(1))
+    )
+
+    assert respuesta.status_code == 200
+    assert respuesta.json()["estado"] == "OCUPADO"
+    assert respuesta.json()["actualizado"] == "2026-11-02T01:30:00Z"
+
+
+@pytest.mark.parametrize("estado_inicial", ["DESCONECTADO", "CONECTADO"])
+def test_actualizar_estado_ocupado_desde_otro_estado_es_409(
+    client_estado, casos_estado, headers_conductor_de, estado_inicial
+) -> None:
+    casos_estado["actualizar_estado"].error = TransicionInvalida(
+        f"No se puede pasar de {estado_inicial} a OCUPADO"
+    )
+
+    respuesta = client_estado.patch(
+        ESTADO.format(id=uid(1)), json={"estado": "OCUPADO"}, headers=headers_conductor_de(uid(1))
+    )
+
+    assert respuesta.status_code == 409
+    assert respuesta.json()["codigo"] == "TRANSICION_INVALIDA"
 
 
 @pytest.mark.parametrize(
@@ -241,11 +281,10 @@ def test_actualizar_estado_acepta_ocupado_segun_el_contrato_2_1_0(
         {},
         {"latitud": -27.1},
         {"longitud": -58.2},
-        {"estado": "OCUPADO"},
         {"estado": None},
         {"latitud": None, "longitud": None},
     ],
-    ids=["vacio", "solo-latitud", "solo-longitud", "ocupado", "estado-nulo", "coordenadas-nulas"],
+    ids=["vacio", "solo-latitud", "solo-longitud", "estado-nulo", "coordenadas-nulas"],
 )
 def test_actualizar_estado_con_pedido_invalido_es_400(
     client_estado, casos_estado, headers_operador, cuerpo
@@ -297,12 +336,13 @@ def test_actualizar_estado_con_el_rol_servicio_es_403(
     assert casos_estado["actualizar_estado"].llamadas == []
 
 
+@pytest.mark.parametrize("estado_pedido", ["CONECTADO", "OCUPADO"])
 def test_actualizar_estado_de_otro_conductor_es_403(
-    client_estado, casos_estado, headers_conductor_de
+    client_estado, casos_estado, headers_conductor_de, estado_pedido
 ) -> None:
     respuesta = client_estado.patch(
         ESTADO.format(id=uid(99)),
-        json={"estado": "CONECTADO"},
+        json={"estado": estado_pedido},
         headers=headers_conductor_de(uid(1)),
     )
 

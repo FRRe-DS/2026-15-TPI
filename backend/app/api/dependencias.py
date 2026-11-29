@@ -45,7 +45,6 @@ from app.aplicacion.casos_de_uso.registrar_documento_vehiculo import (
 )
 from app.aplicacion.casos_de_uso.registrar_licencia import RegistrarLicencia
 from app.aplicacion.casos_de_uso.registrar_vehiculo import RegistrarVehiculo
-from app.aplicacion.casos_de_uso.responder_solicitud import ResponderSolicitud
 from app.aplicacion.puertos.reloj import Reloj
 from app.aplicacion.puertos.unidad_de_trabajo import UnidadDeTrabajo
 from app.infraestructura.db.sesion import crear_sessionmaker
@@ -166,12 +165,6 @@ def obtener_caso_listar_solicitudes_conductor(
     uow: UnidadDeTrabajoInyectada,
 ) -> ListarSolicitudesConductor:
     return ListarSolicitudesConductor(uow, RelojDelSistema())
-
-
-def obtener_caso_responder_solicitud(
-    uow: UnidadDeTrabajoInyectada,
-) -> ResponderSolicitud:
-    return ResponderSolicitud(uow, RelojDelSistema())
 
 
 def obtener_caso_listar_tipos_servicio_vehiculo(

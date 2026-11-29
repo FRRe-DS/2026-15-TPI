@@ -23,8 +23,6 @@ from app.dominio.errores import (
     NoEncontrado,
     PatenteDuplicada,
     RolNoAutorizado,
-    SolicitudVencida,
-    SolicitudYaRespondida,
     TransicionInvalida,
 )
 
@@ -40,8 +38,6 @@ MAPEO_ERRORES_DOMINIO: tuple[tuple[type[Exception], int, str], ...] = (
     (DatosInvalidos, 422, "DATOS_INVALIDOS"),
     (AccesoProhibido, 403, "ACCESO_PROHIBIDO"),
     (RolNoAutorizado, 403, "SIN_PERMISOS"),
-    (SolicitudYaRespondida, 409, "SOLICITUD_YA_RESPONDIDA"),
-    (SolicitudVencida, 410, "SOLICITUD_VENCIDA"),
     (ConductorNoHabilitado, 422, "CONDUCTOR_NO_HABILITADO"),
 )
 

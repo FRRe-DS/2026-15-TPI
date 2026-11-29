@@ -1,10 +1,10 @@
-"""Esquemas de las solicitudes de viaje (operaciones 16 y 17)."""
+"""Esquemas de las solicitudes de viaje (operación 16)."""
 
 from datetime import datetime
 from enum import StrEnum
 from uuid import UUID
 
-from pydantic import AwareDatetime, BaseModel
+from pydantic import BaseModel
 
 from app.dominio.solicitud import Solicitud as SolicitudDominio
 
@@ -21,12 +21,6 @@ class RespuestaSolicitud(StrEnum):
 
     ACEPTADO = "ACEPTADO"
     RECHAZADO = "RECHAZADO"
-
-
-class RespuestaSolicitudRequest(BaseModel):
-    respuesta: RespuestaSolicitud
-    # Con zona horaria: se guarda tal cual en una columna `timestamptz`.
-    hora_rta: AwareDatetime
 
 
 class Solicitud(BaseModel):

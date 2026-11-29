@@ -14,8 +14,6 @@ from app.dominio.errores import (
     NoEncontrado,
     PatenteDuplicada,
     RolNoAutorizado,
-    SolicitudVencida,
-    SolicitudYaRespondida,
     TransicionInvalida,
 )
 from fastapi import FastAPI
@@ -63,14 +61,6 @@ def _app_con_errores() -> FastAPI:
     def rol_no_autorizado() -> None:
         raise RolNoAutorizado("El rol del token no permite esta operación")
 
-    @app.get("/solicitud-ya-respondida")
-    def solicitud_ya_respondida() -> None:
-        raise SolicitudYaRespondida("La solicitud ya fue respondida")
-
-    @app.get("/solicitud-vencida")
-    def solicitud_vencida() -> None:
-        raise SolicitudVencida("La solicitud venció")
-
     @app.get("/conductor-no-habilitado")
     def conductor_no_habilitado() -> None:
         raise ConductorNoHabilitado("El conductor no está habilitado")
@@ -116,8 +106,6 @@ def client_errores() -> TestClient:
         ("/datos-invalidos", 422, "DATOS_INVALIDOS"),
         ("/acceso-prohibido", 403, "ACCESO_PROHIBIDO"),
         ("/rol-no-autorizado", 403, "SIN_PERMISOS"),
-        ("/solicitud-ya-respondida", 409, "SOLICITUD_YA_RESPONDIDA"),
-        ("/solicitud-vencida", 410, "SOLICITUD_VENCIDA"),
         ("/conductor-no-habilitado", 422, "CONDUCTOR_NO_HABILITADO"),
         ("/error-api", 409, "CONFLICTO"),
     ],
@@ -206,7 +194,5 @@ def test_catalogo_completo_se_registra() -> None:
         DatosInvalidos,
         AccesoProhibido,
         RolNoAutorizado,
-        SolicitudYaRespondida,
-        SolicitudVencida,
         ConductorNoHabilitado,
     }

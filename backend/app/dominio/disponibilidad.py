@@ -8,7 +8,7 @@ from datetime import datetime
 from uuid import UUID
 
 from app.dominio.conductor import Conductor, EstadoConductor
-from app.dominio.errores import ConductorNoHabilitado, DatosInvalidos
+from app.dominio.errores import ConductorNoHabilitado, DatosInvalidos, TransicionInvalida
 from app.dominio.habilitacion import EstadoHabilitacion
 from app.dominio.vehiculo import Vehiculo
 
@@ -63,7 +63,15 @@ def aplicar_cambio_estado(
     """
     estado = _normalizar_estado(estado)
     if estado is EstadoConductor.OCUPADO:
-        raise DatosInvalidos("OCUPADO lo asigna el sistema al aceptar una solicitud")
+        # Lo pide la app del conductor cuando M5 confirmó la aceptación; M3 no lo verifica.
+        # No se consulta habilitación ni se tocan vehículo activo o ubicación.
+        if conductor.estado is EstadoConductor.OCUPADO:
+            return False
+        if conductor.estado is not EstadoConductor.DISPONIBLE:
+            raise TransicionInvalida("Solo se puede pasar a OCUPADO desde DISPONIBLE o OCUPADO")
+        conductor.estado = EstadoConductor.OCUPADO
+        conductor.fecha_ultimo_cambio_estado = ahora
+        return True
 
     id_anterior = conductor.id_vehiculo_activo
     id_nuevo = id_anterior if id_vehiculo_activo is NO_INFORMADO else id_vehiculo_activo
