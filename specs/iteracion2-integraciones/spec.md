@@ -6,7 +6,7 @@
 
 **Estado**: Borrador para revisión
 
-**Entrada**: Lo que falta en el backend de los issues #111 (ofertas de M5), #112 (ubicación y estado con M4), #113 (calificaciones) y #125 (base de datos). Referencia: contrato `docs/contract/openapi.yaml`, versión **3.0.0** (PR #126), que ya define las operaciones y los errores. Backend plantea la lógica, los endpoints y el modelo de datos que hace falta; los cambios en la base son del grupo de Datos y seguridad.
+**Entrada**: Lo que falta en el backend de los issues #111 (ofertas de M5), #112 (ubicación y estado con M4), #113 (calificaciones) y #125 (base de datos). Referencia: contrato `docs/contract/openapi.yaml`, versión **3.0.1** (PR #126), que ya define las operaciones y los errores. Backend plantea la lógica, los endpoints y el modelo de datos que hace falta; los cambios en la base son del grupo de Datos y seguridad.
 
 ## Cómo se integra M3 con los otros módulos
 
@@ -14,7 +14,7 @@ M3 **no llama a ningún módulo**: solo recibe pedidos y responde consultas. Lo 
 
 | Módulo | Qué hace con M3 | Cómo |
 |---|---|---|
-| M5 | Envía las ofertas de una solicitud | `POST /solicitudes` (lote), rol `servicio` |
+| M5 | Envía las ofertas de una solicitud | `POST /solicitudes/ofertas/lotes` (lote), rol `servicio` |
 | M5 | Consulta `id_vehiculo_activo` | `GET /conductores/{id}/estado`, ya existe |
 | M2 | Registra la calificación que un cliente le da al conductor | `POST /conductores/{id}/calificaciones`, rol `servicio` |
 | M4 | Consulta habilitación, vehículos, estado y ubicación | Con `GET`, ya existen. M3 no le empuja nada |
@@ -25,11 +25,11 @@ Por eso se descartan los clientes HTTP hacia M5 y M6 y la operación `POST /soli
 
 ## Alcance
 
-**En alcance** (operaciones del contrato 3.0.0 que todavía no están en el código):
+**En alcance** (operaciones del contrato 3.0.1 que todavía no están en el código):
 
 | # | Operación | Quién la llama | Rol | Issue |
 |---|---|---|---|---|
-| 1 | `POST /solicitudes` (`recibirOfertas`) | M5 | `servicio` | #111 |
+| 1 | `POST /solicitudes/ofertas/lotes` (`recibirOfertas`) | M5 | `servicio` | #111 |
 | 2 | `GET /conductores/{id_conductor}/solicitudes` con la oferta nueva (`Solicitud`) | App del conductor | `conductor`, `operador` | #111 |
 | 3 | `POST /conductores/{id_conductor}/calificaciones` (`calificarConductor`) | M2 | `servicio` | #113 |
 | 4 | `POST /conductores/{id_conductor}/calificaciones-cliente` (`calificarCliente`) | App del conductor | `conductor` (propio), `operador` | #113 |
@@ -160,7 +160,7 @@ Sumar las escrituras de M5 y M2 al rol `servicio` no le abre otras.
 
 **Ofertas (M5 → M3)**
 
-- **FR-001**: M3 MUST recibir en `POST /solicitudes` un lote con `solicitud_id`, `tipo_vehiculo` (`AUTO` o `MOTO`), `origen_latitud`, `origen_longitud`, `destino_latitud`, `destino_longitud`, `vence_en` y `ofertas` (cada una con `oferta_id` y `conductor_id`), y guardar una oferta `PENDIENTE` por conductor.
+- **FR-001**: M3 MUST recibir en `POST /solicitudes/ofertas/lotes` un lote con `solicitud_id`, `tipo_vehiculo` (`AUTO` o `MOTO`), `origen_latitud`, `origen_longitud`, `destino_latitud`, `destino_longitud`, `vence_en` y `ofertas` (cada una con `oferta_id` y `conductor_id`), y guardar una oferta `PENDIENTE` por conductor.
 - **FR-002**: El lote MUST guardarse completo o no guardarse.
 - **FR-003**: M3 MUST responder `200` con `{ solicitud_id, ofertas_recibidas }`, donde `ofertas_recibidas` es la cantidad de ofertas del lote.
 - **FR-004**: Un reenvío idéntico (mismos `oferta_id` y datos) MUST responder `200` sin crear ofertas, aunque `vence_en` haya pasado: la idempotencia se evalúa antes que el vencimiento. Un lote mixto guarda solo las nuevas.
@@ -168,7 +168,7 @@ Sumar las escrituras de M5 y M2 al rol `servicio` no le abre otras.
 - **FR-006**: M3 MUST responder `404 NO_ENCONTRADO` si algún conductor no existe, sin guardar ninguna oferta.
 - **FR-007**: M3 MUST responder `422 DATOS_INVALIDOS` por `oferta_id` o `conductor_id` repetido en el lote, más de 50 ofertas, coordenadas fuera de rango (latitud −90..90, longitud −180..180), `tipo_vehiculo` desconocido o `vence_en` no posterior a la hora del servidor (si no es un reenvío).
 - **FR-008**: M3 MUST NOT exigir que el conductor esté `DISPONIBLE`, habilitado ni tenga un vehículo del tipo.
-- **FR-009**: `POST /solicitudes` MUST estar reservado al rol `servicio`.
+- **FR-009**: `POST /solicitudes/ofertas/lotes` MUST estar reservado al rol `servicio`.
 - **FR-010**: `GET /conductores/{id_conductor}/solicitudes` MUST devolver `oferta_id`, `solicitud_id`, `id_conductor`, `tipo_vehiculo`, las cuatro coordenadas, `estado` (`PENDIENTE` o `VENCIDA`, calculado con `vence_en`) y `vence_en`, y filtrar por `estado`.
 - **FR-011**: M3 MUST NOT exponer `POST /solicitudes/{id_solicitud}`; se retiran su caso de uso, router, esquemas, errores y pruebas.
 
@@ -220,7 +220,7 @@ Sumar las escrituras de M5 y M2 al rol `servicio` no le abre otras.
 
 - **Datos y seguridad (DB, #125):** tabla de ofertas con el modelo nuevo, `calificacion` y `calificacion_cliente`, migración reversible, seed y tratamiento de filas existentes con `ACEPTADO` o `RECHAZADO`. Backend entrega el modelo en [data-model.md](./data-model.md).
 - **Datos y seguridad (acceso, #123):** token de M6 (M1 frente al realm `m3`), cuenta `servicio` compartida (separar o no por módulo).
-- **M5:** el contrato espera que *el servicio M3 autenticado* llame a `POST /ofertas/{oferta_id}/responder`, y acá lo hace la app. Hay que acordar que M5 acepte el token del conductor, o definir otra forma. También: no reintentar los `4xx` de `POST /solicitudes`, ruta `POST /solicitudes` y máximo de 50 ofertas.
+- **M5:** el contrato espera que *el servicio M3 autenticado* llame a `POST /ofertas/{oferta_id}/responder`, y acá lo hace la app. Hay que acordar que M5 acepte el token del conductor, o definir otra forma. También: no reintentar los `4xx` de `POST /solicitudes/ofertas/lotes` y el máximo de 50 ofertas. La ruta del lote ya se acordó con M5 (contrato 3.0.1).
 - **M2:** conseguir su contrato y confirmar que llama a `POST /conductores/{id}/calificaciones` con el `id_viaje`.
 - **M4:** consulta por `GET`; no se necesita nada nuevo de M3.
 - **Frontend:** ajustar la pantalla de ofertas (usa la ruta retirada) y pasar a llamar a M5, a M6 y al `PATCH` de estado.
@@ -230,7 +230,7 @@ Los pedidos a otros grupos van por issue o comentario de PR, no por archivos ver
 
 ## Supuestos
 
-- El contrato 3.0.0 es la fuente de verdad; si un módulo pide un cambio se hace un contrato nuevo.
+- El contrato 3.0.1 es la fuente de verdad; si un módulo pide un cambio se hace un contrato nuevo.
 - El rol `servicio` es una sola cuenta compartida por M4, M5 y M2; M3 no distingue quién llama. Es un riesgo aceptado: cualquiera con ese token puede calificar a cualquier conductor.
 - Los ids son UUID v4.
 - «Mismos datos» en un reenvío significa que coinciden todos los campos de la oferta y del lote (`solicitud_id`, `tipo_vehiculo`, coordenadas, `vence_en`, `conductor_id`).

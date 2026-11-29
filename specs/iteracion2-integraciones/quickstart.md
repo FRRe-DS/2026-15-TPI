@@ -21,7 +21,7 @@ Las de integración y contrato corren solo en el CI (no hay Docker local).
 
 ## Escenarios manuales
 
-1. **Lote de ofertas (historia 1).** Con token `servicio`: `POST /api/v1/solicitudes` con el cuerpo del contrato. Esperado: `200` con `ofertas_recibidas`. Repetir el mismo lote: `200` sin duplicar. Mismo `oferta_id` con otro `tipo_vehiculo`: `409 SOLICITUD_DUPLICADA`. Un conductor inexistente en el lote: `404` y ninguna oferta guardada. Con token `conductor`: `403`.
+1. **Lote de ofertas (historia 1).** Con token `servicio`: `POST /api/v1/solicitudes/ofertas/lotes` con el cuerpo del contrato. Esperado: `200` con `ofertas_recibidas`. Repetir el mismo lote: `200` sin duplicar. Mismo `oferta_id` con otro `tipo_vehiculo`: `409 SOLICITUD_DUPLICADA`. Un conductor inexistente en el lote: `404` y ninguna oferta guardada. Con token `conductor`: `403`.
 2. **Listado (historia 2).** Con token del conductor: `GET /conductores/{id}/solicitudes?estado=PENDIENTE` devuelve la oferta con `oferta_id`, `solicitud_id`, `tipo_vehiculo` y coordenadas. `POST /api/v1/solicitudes/{id}` responde `404`.
 3. **`OCUPADO` (historia 3).** Con el conductor `DISPONIBLE`: `PATCH .../estado` con `{"estado": "OCUPADO"}` responde `200`; repetirlo, `200`; estando `CONECTADO`, `409 TRANSICION_INVALIDA`.
 4. **Calificar al conductor (historia 4).** Con token `servicio`: `POST /conductores/{id}/calificaciones` con `id_viaje` y `puntaje` 5. Esperado: `201`; `GET /conductores/{id}` muestra `cantidad_calificaciones` y `puntaje_promedio` actualizados. Mismo pedido: `201` sin sumar. Otro puntaje: `409`.
