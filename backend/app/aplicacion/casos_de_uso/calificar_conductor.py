@@ -30,8 +30,7 @@ class CalificarConductor:
                 fecha=self._reloj.ahora(),
             )
             guardada = self._uow.calificaciones.guardar(calificacion)
-            conductor.suma_puntajes += puntaje
-            conductor.cantidad_calificaciones += 1
+            conductor.registrar_calificacion(puntaje)
             self._uow.conductores.guardar(conductor)
             self._uow.commit()
             return guardada
