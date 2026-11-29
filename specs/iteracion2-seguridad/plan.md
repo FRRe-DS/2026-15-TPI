@@ -1,12 +1,12 @@
 # Plan de Implementación: Iteración 2 — Plataforma y Seguridad
 
-**Rama**: `juampa1503-iteracion-2-plataforma-seguridad` | **Contrato**: [OpenAPI 1.2.0](../../docs/contract/openapi.yaml)
+**Rama**: `juampa1503-iteracion-2-plataforma-seguridad` | **Contrato**: [OpenAPI 3.0.0](../../docs/contract/openapi.yaml)
 
 **Entrada**: alcance de datos y seguridad solicitado para la Iteración 2, coordinado con el plan del [Backend](../iteracion2-backend/plan.md), el modelo de datos y el contrato vigente.
 
 ## Resumen
 
-Preparar la persistencia, la identidad y la plataforma de M3 para las 17 operaciones del contrato 1.2.0. El cambio central es una migración Alembic reversible que unifica el estado del conductor, agrega los datos de Iteración 2 y crea las tablas de solicitudes y documentos de vehículos. También se actualizarán los modelos SQLAlchemy, el seed, Keycloak y Compose. Redis se usará como almacén distribuido de rate limiting y la imagen de la API se publicará en Docker Hub desde CI, sin publicar en eventos de pull request.
+Preparar la persistencia, la identidad y la plataforma de M3 para las 19 operaciones del contrato 3.0.0. El cambio central es una migración Alembic reversible que unifica el estado del conductor, agrega los datos de Iteración 2 y crea las tablas de solicitudes y documentos de vehículos. También se actualizarán los modelos SQLAlchemy, el seed, Keycloak y Compose. Redis se usará como almacén distribuido de rate limiting y la imagen de la API se publicará en Docker Hub desde CI, sin publicar en eventos de pull request.
 
 Este plan cubre la plataforma y el grupo de Datos y seguridad. La lógica y los endpoints corresponden al plan de Backend; las pruebas de contrato y la integración continua se coordinan con Testing.
 
@@ -15,7 +15,7 @@ Este plan cubre la plataforma y el grupo de Datos y seguridad. La lógica y los 
 - **M4** solo consulta conductores, estado y ubicación con el rol `servicio`. M3 no expone escrituras para M4.
 - **M5** es el origen de las solicitudes; M3 las consulta y permite que el conductor las acepte o rechace. El backend no crea solicitudes.
 - **M6** no se consume ni se integra en esta iteración. No se implementan viajes ni calificación de clientes. `suma_puntajes` y `cantidad_calificaciones` se cargan en el seed y se exponen como datos de solo lectura.
-- Las 17 operaciones del contrato OpenAPI 1.2.0 son la fuente de verdad. No agregar rutas retiradas de integración M4/M6.
+- Las 19 operaciones del contrato OpenAPI 3.0.0 son la fuente de verdad. No agregar rutas retiradas de integración M4/M6.
 
 ## Plan de trabajo
 
@@ -46,15 +46,15 @@ El seed debe ser determinista e idempotente e incluir:
 - Conductores en los cuatro estados: `DESCONECTADO`, `CONECTADO`, `DISPONIBLE` y `OCUPADO`.
 - Un conductor sin ubicación registrada y otro sin vehículo activo.
 - Un conductor con calificaciones y otro sin ninguna; `suma_puntajes` y `cantidad_calificaciones` se almacenan y `puntaje_promedio` se calcula al leer. No se agrega una escritura funcional de calificación.
-- Solicitudes en los cuatro estados (`PENDIENTE`, `ACEPTADO`, `RECHAZADO`, `VENCIDA`), con una solicitud pendiente vencida y otra vigente.
+- Ofertas de M5 en `PENDIENTE` o `VENCIDA`, con una vencida y otra vigente; M3 no guarda `respuesta` ni `hora_rta`.
 - Documentos de vehículo vigentes y vencidos.
-- Un usuario conductor cuyo claim entero `id_conductor` coincida con un conductor del seed.
+- Un usuario conductor cuyo claim UUID `id_conductor` coincida con un conductor del seed.
 
 ### Keycloak y autorización de servicio
 
 - Agregar el rol `servicio` al realm. La cuenta técnica de M4 obtiene ese rol y credenciales configuradas por variables de entorno, nunca valores secretos versionados.
 - Exponer las variables necesarias en `.env.example` (raíz), pasarlas al servicio `keycloak` en `docker-compose.yml` (raíz) y actualizar `backend/tests/infra/test_realm.py`. Las mismas variables se generan en el paso «Preparar variables de entorno» del job `entorno` de `.github/workflows/ci.yml`; si faltan allí, el humo de Compose falla.
-- Agregar el mapeador de usuario para emitir `id_conductor` como entero en el token, igual que el claim `id_operador`; el usuario de prueba debe apuntar al conductor sembrado.
+- Agregar el mapeador de usuario para emitir `id_conductor` como UUID en el token, igual que el claim `id_operador`; el usuario de prueba debe apuntar al conductor sembrado.
 - La cuenta `servicio` es de solo lectura: puede consultar conductores, vehículos, estado y ubicación; no puede actualizar estados, responder solicitudes ni ejecutar acciones de operador.
 - Mantener la validación JWT con firma/JWKS, issuer, audiencia y expiración, y no guardar secretos en el repositorio.
 
@@ -95,16 +95,16 @@ Las tareas de Backend que usan repositorios en memoria pueden avanzar en paralel
 - **Helper de token `servicio`**: lo crea Backend en V1 (`backend/tests/api/conftest.py`). Datos y seguridad no agrega helpers de token de API; sus pruebas de realm usan el realm importado.
 - **Variables de entorno nuevas**: `REDIS_URL`, `REDIS_PASSWORD`, los límites y `M3_API_IMAGE` se documentan en `.env.example` según corresponda; Compose y el paso «Preparar variables de entorno» de `.github/workflows/ci.yml` reciben las variables necesarias. El smoke test verifica que Redis esté saludable y las respuestas de límite. Los secretos de Docker Hub viven solo en la configuración de GitHub Actions.
 - **Guía de despliegue**: `DESPLIEGUE.md` describe el Compose unificado de la raíz (frontend incluido); si cambian variables o puertos, se actualiza en la misma PR.
-- **Contrato de respuestas**: el contrato **se mantiene en 1.2.0**; las respuestas 429/503 son transversales. Testing mantiene OpenAPI y pruebas de contrato (T617); Datos y seguridad entrega los códigos y encabezados requeridos para 429/503 sin modificar las 17 rutas.
+- **Contrato de respuestas**: el contrato **se mantiene en 3.0.0**; las respuestas 429/503 son transversales. Testing mantiene OpenAPI y pruebas de contrato (T617); Datos y seguridad entrega los códigos y encabezados requeridos para 429/503 sin modificar las 19 rutas.
 
 ## Criterios de aceptación
 
-- La migración `0002` lleva una base de Iteración 1 al esquema 1.2.0, conserva correctamente los estados derivados de los booleanos previos y puede revertirse con `downgrade`.
+- La migración `0002` lleva una base de Iteración 1 al esquema 3.0.0, conserva correctamente los estados derivados de los booleanos previos y puede revertirse con `downgrade`.
 - Los modelos SQLAlchemy, el repositorio SQL existente y el seed funcionan con el nuevo esquema sin referencias a las columnas retiradas.
 - El seed es repetible y cubre los cuatro estados, ubicación y vehículo activos opcionales, calificaciones, solicitudes y documentos requeridos.
-- Keycloak emite tokens de operador, conductor y servicio; `id_conductor` es un entero coincidente con el seed y la cuenta de servicio no puede escribir. `puntaje_promedio` y `cantidad_calificaciones` se exponen solo para lectura.
+- Keycloak emite tokens de operador, conductor y servicio; `id_conductor` es un UUID coincidente con el seed y la cuenta de servicio no puede escribir. `puntaje_promedio` y `cantidad_calificaciones` se exponen solo para lectura.
 - `.env.example` documenta las variables nuevas sin incluir credenciales reales; Compose y las pruebas del realm reflejan el rol y la cuenta técnica.
-- Las pruebas de migración, esquema y realm pasan, y el contrato/documentación conserva las 17 operaciones vigentes sin las integraciones M4/M6 retiradas.
+- Las pruebas de migración, esquema y realm pasan, y el contrato/documentación conserva las 19 operaciones vigentes sin las integraciones M4/M6 retiradas.
 - Compose levanta Redis de forma interna y supervisa su healthcheck; la API puede iniciar aunque Redis esté caído y responde 503 en rutas limitadas hasta su recuperación. El smoke test espera Redis saludable antes de validar cuotas.
 - Las cuotas de 60/min por IP anónima y 120/min por identidad autenticada se comparten entre instancias, expiran en la ventana configurada y responden 429 con `Retry-After`; Redis no disponible produce 503 en rutas limitadas y no afecta `/salud`.
 - JWT autenticado requiere `iss` y `sub` válidos para elegir la cuota de usuario; los fixtures de API reflejan claims realistas y no se usan claims sin verificar.

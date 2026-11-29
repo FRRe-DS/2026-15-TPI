@@ -2,7 +2,7 @@
 
 **Base**: PostgreSQL de M3. Los cambios de esquema se realizan con una migración Alembic versionada.
 
-> **Alcance**: la migración `0002` de la Iteración 2 es parte del trabajo de verificación. La tabla `outbox_evento` y todo lo relacionado con RabbitMQ quedan **bloqueados** mientras la PR 3 no se desbloquee por la decisión FR-007/FR-013; se documentan solo para el caso de que la cátedra confirme esa publicación en un spec propio de Backend.
+> **Alcance**: las migraciones `0002` y `0003` de la Iteración 2 son parte del trabajo de verificación. La tabla `outbox_evento` y todo lo relacionado con RabbitMQ quedan **bloqueados** mientras la PR 3 no se desbloquee por la decisión FR-007/FR-013; se documentan solo para el caso de que la cátedra confirme esa publicación en un spec propio de Backend.
 
 ## Tabla nueva (condicional): `outbox_evento`
 
@@ -12,7 +12,7 @@ Almacena eventos de dominio que deben publicarse. Se inserta dentro de la misma 
 |---|---|---|
 | `event_id` | UUID, PK | Identidad estable en todos los reintentos y entregas duplicadas. |
 | `aggregate_type` | texto corto | Tipo de agregado M3, conductor o vehículo. |
-| `aggregate_id` | bigint | Identificador propio de M3; no FK para conservar el evento aunque cambie la retención del agregado. |
+| `aggregate_id` | UUID | Identificador propio de M3; no FK para conservar el evento aunque cambie la retención del agregado. |
 | `event_type` | texto corto | Nombre establecido por el contrato de eventos acordado. |
 | `payload` | JSONB | Envelope y datos del evento según contrato, no una copia arbitraria de tablas. |
 | `occurred_at` | timestamptz | Instante del cambio de dominio. |
@@ -41,15 +41,15 @@ Almacena eventos de dominio que deben publicarse. Se inserta dentro de la misma 
 
 La retención/borrado de filas publicadas no forma parte del comportamiento de negocio; no se purgan eventos en esta feature.
 
-## Cambios de esquema de la Iteración 2 (migración `0002`)
+## Cambios de esquema de la Iteración 2 (migraciones `0002` y `0003`)
 
-Los cambios de la migración `0002` los aporta el grupo de Datos y seguridad; las pruebas de los 7 endpoints se ejecutan después de integrarla.
+Los cambios los aporta el grupo de Datos y seguridad; las pruebas de los 9 endpoints se ejecutan después de integrar ambas migraciones.
 
-- Reemplaza `conectado` y `disponible` por `estado` (`DESCONECTADO`, `CONECTADO`, `DISPONIBLE`, `OCUPADO`).
-- Mantiene `id_vehiculo_activo`, `fecha_ultimo_cambio_estado`, `suma_puntajes` y `cantidad_calificaciones`; `puntaje_promedio` se deriva y no se persiste.
-- Agrega `solicitud` (estado, `vence_en`, respuesta y hora de respuesta) y `documento_vehiculo`.
-- Mantiene `vehiculo_tipo_servicio.habilitado` sincronizado con la habilitación del vehículo.
-- Los tests existentes que usan `conectado`/`disponible` deben migrarse a `estado` al recibir esta migración.
+- `0002` reemplaza `conectado` y `disponible` por `estado` (`DESCONECTADO`, `CONECTADO`, `DISPONIBLE`, `OCUPADO`).
+- `0002` mantiene `id_vehiculo_activo`, `fecha_ultimo_cambio_estado`, `suma_puntajes` y `cantidad_calificaciones`; `puntaje_promedio` se deriva y no se persiste.
+- `0002` agrega `documento_vehiculo` y mantiene `vehiculo_tipo_servicio.habilitado` sincronizado con la habilitación del vehículo.
+- `0003` convierte las claves a UUID, recrea `solicitud` como ofertas de M5 (`PENDIENTE`/`VENCIDA`, sin respuesta ni hora de respuesta) y agrega `calificacion` y `calificacion_cliente`.
+- Los tests existentes que usan `conectado`/`disponible` o IDs numéricos deben migrarse a `estado` y UUID al recibir estas migraciones.
 
 La tabla `outbox_evento` y cualquier publicación de eventos quedan **fuera de alcance mientras PR 3 esté bloqueada** por el conflicto FR-007/FR-013.
 

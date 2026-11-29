@@ -41,7 +41,7 @@ ESPERADOS: dict[tuple[str, str], str] = {
     ("/api/v1/conductores/{id_conductor}/estado", "patch"): "actualizarEstadoConductor",
     ("/api/v1/conductores/{id_conductor}/ubicacion", "get"): "obtenerUbicacionConductor",
     ("/api/v1/conductores/{id_conductor}/solicitudes", "get"): "listarSolicitudesConductor",
-    ("/api/v1/solicitudes/{id_solicitud}", "post"): "responderSolicitud",
+    ("/api/v1/solicitudes", "post"): "recibirOfertas",
     (
         "/api/v1/conductores/{id_conductor}/vehiculos/{id_vehiculo}/tipos-servicio",
         "get",
@@ -50,13 +50,12 @@ ESPERADOS: dict[tuple[str, str], str] = {
         "/api/v1/conductores/{id_conductor}/vehiculos/{id_vehiculo}/documentacion",
         "post",
     ): "crearDocumentacionVehiculo",
+    ("/api/v1/conductores/{id_conductor}/calificaciones", "post"): "calificarConductor",
+    (
+        "/api/v1/conductores/{id_conductor}/calificaciones-cliente",
+        "post",
+    ): "calificarCliente",
 }
-
-
-# Operaciones que el contrato 3.0.0 ya no tiene pero que el código todavía expone: se retiran en
-# una PR siguiente, que cierra esta deuda antes de terminar la iteración. Aceptar o rechazar una
-# oferta lo hace el conductor en M5.
-RETIRADAS_DEL_CONTRATO = {"responderSolicitud"}
 
 
 def _pares_generados() -> dict[tuple[str, str], str]:
@@ -70,9 +69,9 @@ def _pares_generados() -> dict[tuple[str, str], str]:
     return pares
 
 
-def test_el_codigo_expone_17_operaciones() -> None:
-    assert len(ESPERADOS) == 17
-    assert len(set(ESPERADOS.values())) == 17
+def test_el_alcance_son_las_19_operaciones_del_contrato() -> None:
+    assert len(ESPERADOS) == 19
+    assert len(set(ESPERADOS.values())) == 19
 
 
 def test_genera_exactamente_los_pares_del_alcance() -> None:
@@ -86,12 +85,5 @@ def test_los_operation_id_coinciden_con_el_contrato() -> None:
 def test_los_operation_id_existen_en_el_contrato_versionado() -> None:
     texto = CONTRATO.read_text(encoding="utf-8")
 
-    for operation_id in set(ESPERADOS.values()) - RETIRADAS_DEL_CONTRATO:
+    for operation_id in ESPERADOS.values():
         assert f"operationId: {operation_id}" in texto
-
-
-def test_las_operaciones_retiradas_ya_no_estan_en_el_contrato() -> None:
-    texto = CONTRATO.read_text(encoding="utf-8")
-
-    for operation_id in RETIRADAS_DEL_CONTRATO:
-        assert f"operationId: {operation_id}" not in texto

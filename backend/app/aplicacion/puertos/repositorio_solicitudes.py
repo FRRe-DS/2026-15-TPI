@@ -7,12 +7,12 @@ from app.dominio.solicitud import Solicitud
 class RepositorioSolicitudes(ABC):
     @abstractmethod
     def guardar(self, solicitud: Solicitud) -> Solicitud:
-        """Persiste la solicitud: alta (asigna id) si no lo tiene, actualización si ya lo tiene."""
+        """Persiste la oferta con su ``oferta_id``; falla si ya existe."""
 
     @abstractmethod
-    def obtener(self, id_solicitud: UUID) -> Solicitud | None:
-        """Devuelve la solicitud, o None si no existe."""
+    def obtener(self, oferta_id: UUID) -> Solicitud | None:
+        """Devuelve la oferta por su ``oferta_id``, o None si no existe."""
 
     @abstractmethod
     def listar_por_conductor(self, id_conductor: UUID) -> list[Solicitud]:
-        """Lista todas las solicitudes del conductor, sin orden garantizado (los ids son UUID)."""
+        """Lista todas las ofertas del conductor, en orden de alta."""

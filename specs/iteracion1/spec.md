@@ -13,7 +13,7 @@
 ### Sesión 2026-10-22
 
 - Q: ¿Qué cambios de estado de habilitación se permiten al aplicar una acción sobre un conductor o un vehículo? → A: Matriz fija: `PENDIENTE` → `APROBADA`, `OBSERVADA` o `RECHAZADA`; `OBSERVADA` → `APROBADA` o `RECHAZADA`; `APROBADA` → `SUSPENDIDA`; `SUSPENDIDA` → `APROBADA` o `RECHAZADA`; `RECHAZADA` es final. Cualquier otra transición devuelve `409`.
-- Q: ¿De dónde sale el número que se guarda como `id_operador` al aplicar una acción de habilitación? → A: El usuario operador tiene un atributo numérico `id_operador` en el servicio de identidad, que viaja dentro del token; M3 lo lee de ahí y el contrato no cambia.
+- Q: ¿De dónde sale el número que se guarda como `id_operador` al aplicar una acción de habilitación? → A: El usuario operador tiene un atributo UUID `id_operador` en el servicio de identidad, que viaja dentro del token; M3 lo lee de ahí y el contrato no cambia.
 - Q: ¿Qué puede hacer cada tipo de usuario con los endpoints de conductores, licencia y vehículos, además de las acciones de habilitación? → A: Cualquier usuario autenticado (operador o conductor) puede usar todos los endpoints, salvo las acciones de habilitación, que son solo del operador. El acceso de cada conductor únicamente a sus propios datos queda para la Iteración 2.
 - Q: ¿Qué filtros del listado de conductores se implementan en esta iteración? → A: `habilitado`, `disponible` y `tipo_vehiculo`. Los filtros por ubicación (`latitud`/`longitud`) y `tipo_servicio` quedan para la Iteración 2.
 - Q: ¿Se puede aprobar la habilitación de un conductor que no tiene una licencia vigente cargada? → A: No. Aprobar a un conductor exige una licencia `VIGENTE` cargada; si no la tiene se rechaza con `422`. La regla aplica al conductor, no al vehículo.
@@ -126,7 +126,7 @@ El equipo levanta la API, la base de datos y el servicio de identidad con un ún
 3. **Dado** cualquier configuración sensible, **cuando** se revisa el repositorio, **entonces** no hay credenciales ni claves versionadas.
 4. **Dado** una solicitud sin token o con un token inválido, **cuando** se invoca cualquier endpoint, **entonces** se responde `401`.
 5. **Dado** un usuario autenticado sin rol de operador, **cuando** intenta aplicar una acción de habilitación, **entonces** se responde `403`.
-6. **Dado** un operador autenticado, **cuando** aplica una acción de habilitación, **entonces** el evento queda registrado con el `id_operador` numérico que trae su token.
+6. **Dado** un operador autenticado, **cuando** aplica una acción de habilitación, **entonces** el evento queda registrado con el `id_operador` UUID que trae su token.
 7. **Dado** un usuario autenticado con rol de conductor o de operador, **cuando** registra o consulta conductores, licencias y vehículos, **entonces** la operación se permite; solo las acciones de habilitación exigen el rol de operador.
 8. **Dado** un token de operador sin el atributo `id_operador`, **cuando** intenta aplicar una acción de habilitación, **entonces** se rechaza con `403`.
 
@@ -195,7 +195,7 @@ Una persona abre una única pantalla que muestra el listado de conductores obten
 - **FR-015**: El proyecto DEBE incluir una justificación técnica breve del stack elegido y documentación versionada junto al código.
 - **FR-016**: La lógica de los 10 endpoints DEBE desarrollarse con TDD, alcanzando al menos 65–70% de cobertura sobre lo implementado.
 - **FR-017**: Todos los endpoints DEBEN exigir un token válido emitido por el servicio de identidad (`401` si falta o es inválido) y las acciones de habilitación DEBEN requerir el rol de operador (`403` si no lo tiene).
-- **FR-018**: El servicio de identidad DEBE levantarse con el entorno, con usuarios y roles de prueba (operador y conductor) cargados automáticamente; los operadores de prueba DEBEN tener un atributo numérico `id_operador` incluido en su token.
+- **FR-018**: El servicio de identidad DEBE levantarse con el entorno, con usuarios y roles de prueba (operador y conductor) cargados automáticamente; los operadores de prueba DEBEN tener un atributo UUID `id_operador` incluido en su token.
 - **FR-019**: El sistema DEBE rechazar con `422` la aprobación de un conductor que no tiene una licencia `VIGENTE` cargada.
 
 ### Entidades Clave

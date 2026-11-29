@@ -53,7 +53,7 @@ class SqlRepositorioDocumentosVehiculo(RepositorioDocumentosVehiculo):
         consulta = (
             select(DocumentoVehiculoOrm)
             .where(DocumentoVehiculoOrm.id_vehiculo == id_vehiculo)
-            .order_by(DocumentoVehiculoOrm.id_documento)
+            .order_by(DocumentoVehiculoOrm.fecha_registro)
         )
         return [a_dominio(fila) for fila in self._sesion.scalars(consulta)]
 
@@ -66,7 +66,7 @@ class SqlRepositorioDocumentosVehiculo(RepositorioDocumentosVehiculo):
         consulta = (
             select(DocumentoVehiculoOrm)
             .where(DocumentoVehiculoOrm.id_vehiculo.in_(list(por_vehiculo)))
-            .order_by(DocumentoVehiculoOrm.id_documento)
+            .order_by(DocumentoVehiculoOrm.fecha_registro)
         )
         for fila in self._sesion.scalars(consulta):
             por_vehiculo[fila.id_vehiculo].append(a_dominio(fila))

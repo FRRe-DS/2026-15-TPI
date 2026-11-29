@@ -9,13 +9,13 @@
 
 **Organización**: las tareas se agrupan por **stack** y, dentro de cada stack, por **PR**. Cada PR tiene una sola responsabilidad y cada tarea lleva su historia de usuario cuando corresponde.
 
-**Cambio de contrato 1.2.0**: se sacaron las operaciones de integración con M4 y M6 y se unificaron `conectado` y `disponible` en `estado`. Las historias US3 y US4 quedaron retiradas y esta lista ya no las incluye; el spec conserva sus números.
+**Cambio de contrato 3.0.0**: se sacaron las operaciones de integración con M4 y M6 y se unificaron `conectado` y `disponible` en `estado`. Las historias US3 y US4 quedaron retiradas y esta lista ya no las incluye; el spec conserva sus números. Las tareas que mencionan `responder_solicitud`, `SOLICITUD_YA_RESPONDIDA`, `SOLICITUD_VENCIDA`, `hora_rta` u `OCUPADO` asignado por M3 (T332–T334, T357, T365, T383–T384 y T402) quedan **supersedidas**: M5 gestiona la respuesta, M3 recibe ofertas con `POST /solicitudes`, registra calificaciones y solo informa `OCUPADO` con `PATCH /estado`. Los códigos vigentes son `SOLICITUD_DUPLICADA` y `CALIFICACION_DUPLICADA`.
 
 ## Formato: `- [ ] ID [P] [Stack] [Historia] Descripción con ruta`
 
 - **[P]**: se puede hacer en paralelo con la tarea anterior (archivos distintos, sin depender de tareas incompletas).
 - **[S1]** lógica y **[S2]** servidor: stack dueño de la tarea (ver el [plan](./plan.md)). Las de cierre no llevan stack.
-- **[US1]…[US8]**: historia de [spec.md](./spec.md): US1 acceso por rol y servicio de solo lectura, US2 estado y ubicación, US5 solicitudes, US6 vehículo, US7 listado y campos nuevos, US8 acceso propio del conductor (US3 y US4 están retiradas).
+- **[US1]…[US8]**: historia de [spec.md](./spec.md): US1 acceso por rol y rol `servicio`, US2 estado y ubicación, US5 ofertas y calificaciones, US6 vehículo, US7 listado y campos nuevos, US8 acceso propio del conductor (US3 y US4 están retiradas).
 - Las tareas de **test** dicen "Test (Red)"; las de **implementación**, "Impl (Green)" y nombran el test que cumplen.
 
 ## PRs (todas contra `dev`)
@@ -67,7 +67,7 @@ Cierre: C1
 |---|---|---|
 | Datos y seguridad | Migración y modelos con las columnas y tablas del [data-model.md](./data-model.md), incluido el paso de `conectado` y `disponible` a `estado` (issue #36) | L9 y L10 |
 | Datos y seguridad | Rol `servicio`, cuenta técnica de M4 y claim `id_conductor` del conductor | La verificación contra el entorno real (C1) |
-| Testing | Ampliar las pruebas de contrato a las 17 operaciones, el umbral de cobertura y los casos de concurrencia de punta a punta (tareas T601+ en [su plan](../iteracion2-testing/plan.md)) | Después de la ola 6 |
+| Testing | Ampliar las pruebas de contrato a las 19 operaciones, el umbral de cobertura y los casos de concurrencia de punta a punta (tareas T601+ en [su plan](../iteracion2-testing/plan.md)) | Después de la ola 6 |
 | Testing | Reutiliza los helpers `headers_servicio` y `headers_conductor_de` de V1 en `backend/tests/api/conftest.py`; Testing no crea otros | Después de V1 |
 | Datos y seguridad | Rate limiting con Redis (T515–T523, T529): su T517 se conecta en `seguridad.py` **después de V1 (T364)**; Backend no agrega nada de limitación | Después de V1 |
 | Frontend | Pasar de `conectado` y `disponible` a `estado` en tipos y pantallas | Después de V6 |
@@ -80,7 +80,7 @@ Cierre: C1
 
 ## Fase 1: Stack 1 — Lógica del backend
 
-**Meta**: dominio, política de acceso, puertos, casos de uso y repositorios SQL de los 7 endpoints nuevos y de las adaptaciones, con TDD y sin depender de FastAPI. Las PRs L1 a L8 trabajan con repositorios en memoria y no esperan a nadie; L9 y L10 esperan la migración y los modelos de Datos y seguridad.
+**Meta**: dominio, política de acceso, puertos, casos de uso y repositorios SQL de los 9 endpoints nuevos y de las adaptaciones, con TDD y sin depender de FastAPI. Las PRs L1 a L8 trabajan con repositorios en memoria y no esperan a nadie; L9 y L10 esperan la migración y los modelos de Datos y seguridad.
 
 ### PR `feat/s1-dominio-conductor-estado` (L1, T301–T309): Dominio del conductor: estado unificado y puntaje
 
@@ -103,7 +103,7 @@ Cierre: C1
 
 ### PR `feat/s1-politica-acceso` (L3, T314–T317): Política pura de acceso
 
-- [X] T314 [S1] [US8] Test (Red) `backend/tests/unitarios/aplicacion/test_politica_acceso.py`: `verificar_acceso(identidad, id_conductor_recurso, admite)` con la matriz de [contracts/token-jwt.md](./contracts/token-jwt.md): el operador pasa sin `id_conductor`; el conductor pasa solo con su propio id; con el id de otro lanza `AccesoProhibido`; un conductor sin `id_conductor` (nulo, booleano o no entero) lanza `AccesoProhibido`; el servicio pasa solo si la operación lo admite y si no lanza `RolNoAutorizado`; un rol no admitido lanza `RolNoAutorizado`; con varios roles vale el que más permite (operador y conductor juntos no quedan limitados por el id)
+- [X] T314 [S1] [US8] Test (Red) `backend/tests/unitarios/aplicacion/test_politica_acceso.py`: `verificar_acceso(identidad, id_conductor_recurso, admite)` con la matriz de [contracts/token-jwt.md](./contracts/token-jwt.md): el operador pasa sin `id_conductor`; el conductor pasa solo con su propio id; con el id de otro lanza `AccesoProhibido`; un conductor sin `id_conductor` (nulo, booleano o no UUID) lanza `AccesoProhibido`; el servicio pasa solo si la operación lo admite y si no lanza `RolNoAutorizado`; un rol no admitido lanza `RolNoAutorizado`; con varios roles vale el que más permite (operador y conductor juntos no quedan limitados por el id)
 - [X] T315 [S1] [US8] Impl (Green) `backend/app/dominio/errores.py` (`AccesoProhibido`, `RolNoAutorizado`), `backend/app/aplicacion/politicas/__init__.py` y `backend/app/aplicacion/politicas/acceso.py` (`Identidad` con roles, `id_conductor` e `id_operador`, y `verificar_acceso`), hasta que pase T314
 - [X] T316 [S1] [US1] Test (Red) `backend/tests/unitarios/aplicacion/test_politica_acceso.py`: `verificar_rol(identidad, admite)` para operaciones sin id de conductor (listado y alta): `GET /conductores` admite operador y servicio; el alta admite operador y conductor y no al servicio; un conductor recibe `RolNoAutorizado` en el listado
 - [X] T317 [S1] [US1] Impl (Green) `backend/app/aplicacion/politicas/acceso.py`: `verificar_rol` y las constantes de roles admitidos por patrón de operación, hasta que pase T316
@@ -174,13 +174,13 @@ Cierre: C1
 
 ## Fase 2: Stack 2 — Servidor HTTP
 
-**Meta**: seguridad por rol, acceso propio del conductor, los 7 endpoints nuevos y los esquemas ampliados, contra casos de uso simulados (`CasoDeUsoFalso`) y tokens firmados en el test. Cada PR de esta fase agrega a `ESPERADOS` de `backend/tests/api/test_paridad_rutas.py` los pares (ruta, método) que incorpora, con el test que falla primero.
+**Meta**: seguridad por rol, acceso propio del conductor, los 9 endpoints nuevos y los esquemas ampliados, contra casos de uso simulados (`CasoDeUsoFalso`) y tokens firmados en el test. Cada PR de esta fase agrega a `ESPERADOS` de `backend/tests/api/test_paridad_rutas.py` los pares (ruta, método) que incorpora, con el test que falla primero.
 
 ### PR `feat/s2-seguridad-rol-servicio` (V1, T359–T366): Rol servicio, claim del conductor y dependencias de acceso
 
 - [X] T359 [S2] [US1] Test (Red) `backend/tests/api/conftest.py`: `crear_token` acepta varios roles e `id_conductor` e incluye por defecto un `sub` de texto no vacío (junto al `iss` existente), porque el rate limiting de Datos y seguridad (T517) clasifica por `(iss, sub)`; fixtures `headers_servicio` (solo rol `servicio`) y `headers_conductor_de(id)` (rol `conductor` con ese `id_conductor`); `test_fixtures_de_acceso` verifica el contenido de cada token
 - [X] T360 [S2] [US1] Impl (Green) `backend/tests/api/conftest.py`: los ayudantes anteriores, sin cambiar las fixtures existentes, hasta que pase T359
-- [X] T361 [S2] [US1] Test (Red) `backend/tests/api/test_seguridad_servicio.py`: un token con solo el rol `servicio` es aceptado; un token sin ningún rol reconocido responde `403`; se lee el claim `id_conductor` entero; un `id_conductor` booleano o no numérico se trata como ausente
+- [X] T361 [S2] [US1] Test (Red) `backend/tests/api/test_seguridad_servicio.py`: un token con solo el rol `servicio` es aceptado; un token sin ningún rol reconocido responde `403`; se lee el claim `id_conductor` UUID; un `id_conductor` booleano o no UUID se trata como ausente
 - [X] T362 [S2] [US1] Impl (Green) `backend/app/api/seguridad.py`: agregar `servicio` a `ROLES_VALIDOS` y construir la `Identidad` desde el payload, hasta que pase T361
 - [X] T363 [S2] [US1] Test (Red) `backend/tests/api/test_dependencias_acceso.py` (aplicación mínima de prueba): `requerir_operador_o_servicio`; `requerir_conductor_propio_u_operador(id)`; `requerir_conductor_propio_operador_o_servicio(id)`; el chequeo por id responde `403` `ACCESO_PROHIBIDO` antes de buscar el recurso; el rol `servicio` recibe `403` en las dependencias que no lo admiten; `requerir_operador` existente no cambia
 - [X] T364 [S2] [US1] Impl (Green) `backend/app/api/seguridad.py`: las dependencias de acceso, una por patrón de la matriz y apoyadas en `aplicacion/politicas/acceso.py`, hasta que pase T363
@@ -222,15 +222,15 @@ Cierre: C1
 - [X] T388 [S2] [US6] Test (Red) `backend/tests/api/test_vehiculos_i2.py`: tipos de servicio según la matriz de roles y `404`; el documento responde `201` con el estado calculado; `400` con tipo inválido o URL inválida; `422` con vencimiento anterior a la emisión; `404` si el vehículo es de otro conductor; `servicio` recibe `403` al crear el documento
 - [X] T389 [S2] [US6] Impl (Green) `backend/app/api/esquemas/vehiculo.py` y `documento.py`, los proveedores de `listar_tipos_servicio_vehiculo` y `registrar_documento_vehiculo` en `dependencias.py` y las dos rutas en `backend/app/api/routers/vehiculos.py`, hasta que pasen T386 a T388
 
-### PR `feat/s2-conductor-campos-nuevos` (V6, T390–T397): Estado, campos nuevos y filtros del conductor, y versión 1.2.0
+### PR `feat/s2-conductor-campos-nuevos` (V6, T390–T397): Estado, campos nuevos y filtros del conductor, y versión 3.0.0
 
 - [X] T390 [S2] [US7] Test (Red) `backend/tests/api/test_esquemas.py`: `Conductor` incluye `estado` (uno de los cuatro valores) en lugar de `conectado` y `disponible`, `puntaje_promedio` (número de 1 a 5 o nulo) y `cantidad_calificaciones` (entero no negativo, por defecto 0); `ConductorConUbicacion` incluye `id_vehiculo_activo` (nulo); el alta (`POST /conductores`) sigue devolviendo `Conductor` sin ubicación y con `estado` `DESCONECTADO`
 - [X] T391 [S2] [US7] Impl (Green) `backend/app/api/esquemas/conductor.py` y `backend/tests/api/conftest.py` (`conductor_de_prueba`): `estado` en lugar de `conectado` y `disponible`, los campos nuevos y su mapeo desde el detalle, hasta que pase T390
 - [X] T392 [S2] [US7] Test (Red) `backend/tests/api/test_conductores_listar.py`: el filtro `estado` (en lugar de `disponible`) llega al caso de uso y un valor inválido responde `400`; `tipo_servicio` llega al caso de uso; `latitud` y `longitud` siguen aceptándose (solo juntas y en rango) pero no llegan al caso de uso ni cambian el resultado; una sola de las dos responde `400`; los campos nuevos aparecen en la respuesta
 - [X] T393 [S2] [US7] Impl (Green) `backend/app/api/routers/conductores.py`: reemplazar el parámetro `disponible` por `estado`, pasar `tipo_servicio` al caso de uso y descartar `latitud` y `longitud`, hasta que pase T392
-- [X] T394 [S2] [US7] Test (Red) `backend/tests/api/test_main.py`: la aplicación declara la versión `1.2.0`
-- [X] T395 [S2] [US7] Impl (Green) `backend/app/api/main.py`: `version="1.2.0"`, hasta que pase T394
-- [X] T396 [S2] [US7] Test (Red) `backend/tests/api/test_paridad_rutas.py`: cambiar el nombre de las pruebas de "10" a "17" y exigir que la aplicación genere exactamente las 17 operaciones del contrato, con sus `operationId` y los pares que sumaron V3 a V5
+- [X] T394 [S2] [US7] Test (Red) `backend/tests/api/test_main.py`: la aplicación declara la versión `3.0.0`
+- [X] T395 [S2] [US7] Impl (Green) `backend/app/api/main.py`: `version="3.0.0"`, hasta que pase T394
+- [X] T396 [S2] [US7] Test (Red) `backend/tests/api/test_paridad_rutas.py`: cambiar el nombre de las pruebas de "10" a "19" y exigir que la aplicación genere exactamente las 19 operaciones del contrato, con sus `operationId` y los pares que sumaron V3 a V5
 - [X] T397 [S2] [US7] Impl (Green) completar lo que falte para que pase T396 y ejecutar la suite completa con `--cov-fail-under=65`
 
 ---
@@ -241,7 +241,7 @@ Cierre: C1
 
 ### PR `docs/backend-cierre-i2` (C1, T398–T401): Documentación y verificación final de Backend
 
-- [X] T398 Actualizar `README.md`: la tabla de endpoints marca como implementados los 17, la sección de la API refleja el rol `servicio` de solo lectura, el acceso propio del conductor, el listado solo para operador y servicio y el campo `estado` en lugar de `conectado` y `disponible`, y se quita la nota sobre la diferencia con la Iteración 1
+- [X] T398 Actualizar `README.md`: la tabla de endpoints marca como implementados los 19, la sección de la API refleja el rol `servicio` de solo lectura, el acceso propio del conductor, el listado solo para operador y servicio y el campo `estado` en lugar de `conectado` y `disponible`, y se quita la nota sobre la diferencia con la Iteración 1
 - [X] T399 Recorrer [quickstart.md](./quickstart.md) contra el entorno real una vez que L9 y L10 y la migración de Datos y seguridad están en `dev`, y anotar cualquier diferencia
 - [X] T400 Informar a Testing el valor propuesto para el umbral de cobertura (70 %) y los resultados de `pytest --cov` sobre lo implementado (por comentario en el issue de Testing #71)
 - [X] T401 PR de contrato aparte (`docs/contrato-roles-bearer`): ajustar en `docs/contract/openapi.yaml` la descripción de roles de `bearerAuth`, que hoy dice que el conductor consulta conductores y vehículos, para que el listado figure como de operador y servicio; en el mismo PR, `url_archivo` de `DocumentoConductorCreate` y `DocumentoVehiculoCreate` pasa a documentarse como `http` o `https` (`pattern: '^[Hh][Tt][Tt][Pp][Ss]?://'`), y se declaran los largos que el servidor ya aplica (`numero` 50, `url_archivo` 500 y `entidad_emisora` 255 del documento del vehículo); además, la descripción de `listarConductores` debe decir que `tipo_servicio` sí filtra (al menos un vehículo con ese servicio habilitado) y que `latitud` y `longitud` se aceptan pero no filtran, y que el parámetro `disponible` de la versión 1.0.0 responde `400` (no figura en el contrato)
@@ -266,10 +266,10 @@ Cierre: C1
 |---|---|
 | US1 Acceso por rol y servicio | Un token `servicio` lee conductores y no hace acciones de operador ni actualiza estados o solicitudes; sin token `401` |
 | US2 Estado y ubicación | Se actualiza el estado de un conductor aprobado y se consulta; pedir `OCUPADO` da `400`; sin ubicación, `200` con los tres campos nulos; el conductor sin ubicación que se conecta recibe la simulada |
-| US3 y US4 | Retiradas con el contrato 1.2.0 |
-| US5 Solicitudes | Vigente se responde; vencida da `410`; ya respondida da `409`; aceptar deja al conductor `OCUPADO` y un conductor `OCUPADO` no puede aceptar otra |
+| US3 y US4 | Retiradas con el contrato 3.0.0 |
+| US5 Solicitudes | M5 envía ofertas `PENDIENTE`/`VENCIDA`; M3 no responde; `OCUPADO` se informa desde `DISPONIBLE` con `PATCH /estado`; reenvío con datos distintos da `409 SOLICITUD_DUPLICADA` |
 | US6 Vehículo | Tipos de servicio con su `habilitado`; documento con estado calculado; `422` con vencimiento anterior a la emisión |
-| US7 Listado y campos nuevos | `estado` y `tipo_servicio` filtran; `latitud` y `longitud` no cambian el resultado; `estado`, `puntaje_promedio` e `id_vehiculo_activo` salen en la respuesta; versión 1.2.0 |
+| US7 Listado y campos nuevos | `estado` y `tipo_servicio` filtran; `latitud` y `longitud` no cambian el resultado; `estado`, `puntaje_promedio` e `id_vehiculo_activo` salen en la respuesta; versión 3.0.0 |
 | US8 Acceso propio | Un conductor recibe `403` sobre datos de otro, con el mismo resultado exista o no ese conductor; el operador accede a todo |
 
 ## Estrategia de implementación
@@ -283,9 +283,9 @@ Cada hito deja la rama `dev` en verde.
 ## Notas
 
 - **Total**: 101 tareas en 17 PRs (10 de lógica, 6 de servidor y 1 de cierre).
-- **Paridad de rutas**: cada PR de servidor agrega sus pares a `ESPERADOS` de `backend/tests/api/test_paridad_rutas.py` con su test en rojo primero. La lista llega a las 17 operaciones en V6.
+- **Paridad de rutas**: cada PR de servidor agrega sus pares a `ESPERADOS` de `backend/tests/api/test_paridad_rutas.py` con su test en rojo primero. La lista llega a las 19 operaciones en V6.
 - **No incluido** (otros grupos): migración, seed, Keycloak, pruebas de contrato y de concurrencia de punta a punta.
-- **Pendiente con M4 y M6**: el contrato ya no tiene operaciones de entrada para ellos. Quién marca `OCUPADO` más allá de aceptar una solicitud, y de dónde salen los puntajes, se acuerda con ellos.
+- **Pendiente con M4 y M6**: el contrato ya no tiene operaciones de entrada para ellos. M5 envía ofertas, M2 envía calificaciones y la app informa `OCUPADO` con `PATCH /estado`; cualquier escritura adicional se acuerda con los otros módulos.
 
 ## Fase 4: Convergence
 

@@ -50,7 +50,7 @@ class SqlRepositorioDocumentos(RepositorioDocumentos):
         consulta = (
             select(DocumentoOrm)
             .where(DocumentoOrm.id_conductor == id_conductor)
-            .order_by(DocumentoOrm.id_documento)
+            .order_by(DocumentoOrm.fecha_registro)
         )
         return [_a_dominio(fila) for fila in self._sesion.scalars(consulta)]
 
@@ -61,7 +61,7 @@ class SqlRepositorioDocumentos(RepositorioDocumentos):
         consulta = (
             select(DocumentoOrm)
             .where(DocumentoOrm.id_conductor.in_(list(por_conductor)))
-            .order_by(DocumentoOrm.id_documento)
+            .order_by(DocumentoOrm.fecha_registro)
         )
         for fila in self._sesion.scalars(consulta):
             por_conductor[fila.id_conductor].append(_a_dominio(fila))
