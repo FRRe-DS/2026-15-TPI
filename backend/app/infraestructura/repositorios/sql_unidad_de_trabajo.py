@@ -12,6 +12,7 @@ from app.dominio.vehiculo import Vehiculo
 from app.infraestructura.db.modelos import Conductor as ConductorOrm
 from app.infraestructura.db.modelos import Solicitud as SolicitudOrm
 from app.infraestructura.db.modelos import Vehiculo as VehiculoOrm
+from app.infraestructura.repositorios.sql_calificaciones import SqlRepositorioCalificaciones
 from app.infraestructura.repositorios.sql_conductores import (
     SqlRepositorioConductores,
 )
@@ -50,6 +51,7 @@ class SqlUnidadDeTrabajo(UnidadDeTrabajo):
         self.documentos = SqlRepositorioDocumentos(self._sesion)
         self.habilitaciones = SqlRepositorioHabilitaciones(self._sesion)
         self.solicitudes = SqlRepositorioSolicitudes(self._sesion)
+        self.calificaciones = SqlRepositorioCalificaciones(self._sesion)
         self.documentos_vehiculo = SqlRepositorioDocumentosVehiculo(self._sesion)
         return self
 
@@ -95,7 +97,7 @@ class SqlUnidadDeTrabajo(UnidadDeTrabajo):
     def bloquear_solicitud(self, id_solicitud: UUID) -> Solicitud | None:
         consulta = (
             select(SolicitudOrm)
-            .where(SolicitudOrm.id_solicitud == id_solicitud)
+            .where(SolicitudOrm.oferta_id == id_solicitud)
             .with_for_update()
             .execution_options(populate_existing=True)
         )

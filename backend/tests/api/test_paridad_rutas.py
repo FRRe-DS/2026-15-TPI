@@ -44,6 +44,7 @@ ESPERADOS: dict[tuple[str, str], str] = {
     ("/api/v1/conductores/{id_conductor}/estado", "patch"): "actualizarEstadoConductor",
     ("/api/v1/conductores/{id_conductor}/ubicacion", "get"): "obtenerUbicacionConductor",
     ("/api/v1/conductores/{id_conductor}/solicitudes", "get"): "listarSolicitudesConductor",
+    ("/api/v1/solicitudes", "post"): "recibirOfertas",
     (
         "/api/v1/conductores/{id_conductor}/vehiculos/{id_vehiculo}/tipos-servicio",
         "get",
@@ -52,6 +53,11 @@ ESPERADOS: dict[tuple[str, str], str] = {
         "/api/v1/conductores/{id_conductor}/vehiculos/{id_vehiculo}/documentacion",
         "post",
     ): "crearDocumentacionVehiculo",
+    ("/api/v1/conductores/{id_conductor}/calificaciones", "post"): "calificarConductor",
+    (
+        "/api/v1/conductores/{id_conductor}/calificaciones-cliente",
+        "post",
+    ): "calificarCliente",
 }
 
 
@@ -66,9 +72,9 @@ def _pares_generados() -> dict[tuple[str, str], str]:
     return pares
 
 
-def test_el_codigo_expone_16_operaciones() -> None:
-    assert len(ESPERADOS) == 16
-    assert len(set(ESPERADOS.values())) == 16
+def test_el_codigo_expone_19_operaciones() -> None:
+    assert len(ESPERADOS) == 19
+    assert len(set(ESPERADOS.values())) == 19
 
 
 def test_genera_exactamente_los_pares_del_alcance() -> None:

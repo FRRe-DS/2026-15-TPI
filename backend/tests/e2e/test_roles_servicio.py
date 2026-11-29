@@ -64,6 +64,13 @@ DOCUMENTO_VEHICULO = {
 
 ESTADO = {"estado": "CONECTADO"}
 
+CALIFICACION_CLIENTE = {
+    "id_viaje": ID_INEXISTENTE,
+    "id_cliente": ID_INEXISTENTE,
+    "puntaje_cli": 4,
+    "comentario_cli": "Intento de escritura con rol servicio",
+}
+
 # Operaciones de escritura de la matriz: el servicio siempre recibe 403.
 OPERACIONES_ESCRITURA = [
     pytest.param("post", BASE, ALTA_CONDUCTOR, id="1-alta-conductor"),
@@ -102,6 +109,12 @@ OPERACIONES_ESCRITURA = [
         f"{BASE}/{ID_INEXISTENTE}/estado",
         ESTADO,
         id="14-actualizar-estado",
+    ),
+    pytest.param(
+        "post",
+        f"{BASE}/{ID_INEXISTENTE}/calificaciones-cliente",
+        CALIFICACION_CLIENTE,
+        id="17-calificar-cliente",
     ),
 ]
 

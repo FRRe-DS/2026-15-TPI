@@ -7,6 +7,7 @@ from app.api.errores import (
 )
 from app.dominio.errores import (
     AccesoProhibido,
+    CalificacionDuplicada,
     ConductorNoHabilitado,
     DatosInvalidos,
     DniDuplicado,
@@ -14,6 +15,7 @@ from app.dominio.errores import (
     NoEncontrado,
     PatenteDuplicada,
     RolNoAutorizado,
+    SolicitudDuplicada,
     TransicionInvalida,
 )
 from fastapi import FastAPI
@@ -61,6 +63,14 @@ def _app_con_errores() -> FastAPI:
     def rol_no_autorizado() -> None:
         raise RolNoAutorizado("El rol del token no permite esta operación")
 
+    @app.get("/solicitud-duplicada")
+    def solicitud_duplicada() -> None:
+        raise SolicitudDuplicada("La oferta ya existe con otros datos")
+
+    @app.get("/calificacion-duplicada")
+    def calificacion_duplicada() -> None:
+        raise CalificacionDuplicada("El viaje ya fue calificado con otro puntaje")
+
     @app.get("/conductor-no-habilitado")
     def conductor_no_habilitado() -> None:
         raise ConductorNoHabilitado("El conductor no está habilitado")
@@ -106,6 +116,8 @@ def client_errores() -> TestClient:
         ("/datos-invalidos", 422, "DATOS_INVALIDOS"),
         ("/acceso-prohibido", 403, "ACCESO_PROHIBIDO"),
         ("/rol-no-autorizado", 403, "SIN_PERMISOS"),
+        ("/solicitud-duplicada", 409, "SOLICITUD_DUPLICADA"),
+        ("/calificacion-duplicada", 409, "CALIFICACION_DUPLICADA"),
         ("/conductor-no-habilitado", 422, "CONDUCTOR_NO_HABILITADO"),
         ("/error-api", 409, "CONFLICTO"),
     ],
@@ -194,5 +206,7 @@ def test_catalogo_completo_se_registra() -> None:
         DatosInvalidos,
         AccesoProhibido,
         RolNoAutorizado,
+        SolicitudDuplicada,
+        CalificacionDuplicada,
         ConductorNoHabilitado,
     }

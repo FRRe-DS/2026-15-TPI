@@ -1,4 +1,8 @@
-"""Rate limiting distribuido basado en una ventana deslizante de Redis."""
+"""Rate limiting distribuido basado en una ventana deslizante de Redis.
+
+El ``Retry-After`` nunca baja de 1 segundo: cuando faltan milisegundos para
+liberar la ventana se prefiere esperar un segundo antes que devolver 0.
+"""
 
 from __future__ import annotations
 
@@ -17,6 +21,17 @@ logger = logging.getLogger(__name__)
 
 class RedisEvalClient(Protocol):
     def eval(self, script: str, numkeys: int, *keys_and_args: str | int) -> list[int]: ...
+
+
+class Limitador(Protocol):
+    def verificar(
+        self,
+        *,
+        scope: str,
+        identidad: str,
+        limite: int,
+        ventana_segundos: int,
+    ) -> None: ...
 
 
 _SCRIPT_VENTANA_DESLIZANTE = """

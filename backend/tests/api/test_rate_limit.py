@@ -4,6 +4,7 @@ import hashlib
 import hmac
 from collections import defaultdict
 from math import ceil
+from types import SimpleNamespace
 
 import pytest
 from app.api.errores import ErrorAPI, limite_de_solicitudes
@@ -56,6 +57,23 @@ class LimitadorCaptura:
 
     def verificar(self, **argumentos: str | int) -> None:
         self.llamadas.append(argumentos)
+
+
+def test_obtener_rate_limiter_acepta_implementaciones_del_puerto() -> None:
+    limitador = LimitadorCaptura()
+    solicitud = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(rate_limiter=limitador)))
+
+    assert obtener_rate_limiter(solicitud) is limitador
+
+
+def test_obtener_rate_limiter_sin_limitador_responde_503() -> None:
+    solicitud = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace()))
+
+    with pytest.raises(ErrorAPI) as error:
+        obtener_rate_limiter(solicitud)
+
+    assert error.value.status_code == 503
+    assert error.value.codigo == "SERVICIO_TEMPORALMENTE_NO_DISPONIBLE"
 
 
 def _limitar(
@@ -115,6 +133,19 @@ def test_evento_en_el_borde_exacto_de_la_ventana_ya_esta_expirado() -> None:
     redis.ahora_ms += 59_999
 
     _verificar(limitador, limite=2)
+
+
+def test_retry_after_nunca_baja_de_un_segundo() -> None:
+    redis = RedisFalso()
+    limitador = _limitar(redis)
+    _verificar(limitador, limite=1)
+    redis.ahora_ms += 59_999
+
+    with pytest.raises(ErrorAPI) as error:
+        _verificar(limitador, limite=1)
+
+    assert error.value.headers is not None
+    assert error.value.headers["Retry-After"] == "1"
 
 
 def test_retry_after_se_redondea_hacia_arriba_sin_extender_ventana() -> None:
@@ -268,12 +299,18 @@ def test_jwt_verificado_se_limita_por_issuer_y_subject(
     ]
 
 
-def test_jwt_sin_subject_no_vacio_se_limita_por_ip_y_se_rechaza(
+@pytest.mark.parametrize(
+    "cambios",
+    [{"sub": " "}, {"iss": " "}],
+    ids=["subject-en-blanco", "issuer-en-blanco"],
+)
+def test_claims_invalidos_no_consumen_la_cuota_anonima(
     client_y_limitador: tuple[TestClient, LimitadorCaptura],
     crear_token,
+    cambios: dict[str, str],
 ) -> None:
     client, limitador = client_y_limitador
-    token = crear_token(sub=" ")
+    token = crear_token(**cambios)
 
     respuesta = client.get(
         "/api/v1/protegido",
@@ -281,7 +318,28 @@ def test_jwt_sin_subject_no_vacio_se_limita_por_ip_y_se_rechaza(
     )
 
     assert respuesta.status_code == 401
-    assert [llamada["scope"] for llamada in limitador.llamadas] == ["preauth-ip", "ip"]
+    assert [llamada["scope"] for llamada in limitador.llamadas] == [
+        "preauth-ip",
+        "auth-invalida",
+    ]
+    assert all(llamada["limite"] == 1000 for llamada in limitador.llamadas)
+
+
+def test_jwt_malformado_no_consume_la_cuota_anonima(
+    client_y_limitador: tuple[TestClient, LimitadorCaptura],
+) -> None:
+    client, limitador = client_y_limitador
+
+    respuesta = client.get(
+        "/api/v1/protegido",
+        headers={"Authorization": "Bearer esto-no-es-un-token-jwt"},
+    )
+
+    assert respuesta.status_code == 401
+    assert [llamada["scope"] for llamada in limitador.llamadas] == [
+        "preauth-ip",
+        "auth-invalida",
+    ]
 
 
 def test_cuota_preliminar_rechaza_antes_de_consultar_jwks(

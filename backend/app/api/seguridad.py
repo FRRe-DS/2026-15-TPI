@@ -17,7 +17,7 @@ from app.api.errores import (
     servicio_temporalmente_no_disponible,
     sin_permisos,
 )
-from app.api.rate_limit import RedisRateLimiter
+from app.api.rate_limit import Limitador
 from app.aplicacion.politicas.acceso import (
     ROL_CONDUCTOR,
     ROL_OPERADOR,
@@ -26,6 +26,7 @@ from app.aplicacion.politicas.acceso import (
     ROLES_ESCRITURA_CONDUCTOR,
     ROLES_LECTURA_CONDUCTOR,
     ROLES_LISTAR_CONDUCTORES,
+    ROLES_SOLO_SERVICIO,
     Identidad,
     verificar_acceso,
     verificar_rol,
@@ -61,12 +62,25 @@ def obtener_cliente_jwks(
     return _crear_cliente_jwks(url)
 
 
-def obtener_rate_limiter(request: Request) -> RedisRateLimiter:
+def obtener_rate_limiter(request: Request) -> Limitador:
     """Obtiene el limitador creado durante el ciclo de vida de la aplicación."""
     limitador = getattr(request.app.state, "rate_limiter", None)
-    if not isinstance(limitador, RedisRateLimiter):
+    if limitador is None or not callable(getattr(limitador, "verificar", None)):
         raise servicio_temporalmente_no_disponible()
     return limitador
+
+
+def _limitar_autenticacion_invalida(
+    rate_limiter: Limitador,
+    settings: Settings,
+    identidad_ip: str,
+) -> None:
+    rate_limiter.verificar(
+        scope="auth-invalida",
+        identidad=identidad_ip,
+        limite=settings.RATE_LIMIT_PREAUTH_REQUESTS,
+        ventana_segundos=settings.RATE_LIMIT_WINDOW_SECONDS,
+    )
 
 
 def _roles_del_payload(payload: dict[str, Any]) -> list[Any] | None:
@@ -85,7 +99,7 @@ def requerir_usuario(
     ],
     settings: Annotated[Settings, Depends(obtener_configuracion)],
     jwks: Annotated[PyJWKClient, Depends(obtener_cliente_jwks)],
-    rate_limiter: Annotated[RedisRateLimiter, Depends(obtener_rate_limiter)],
+    rate_limiter: Annotated[Limitador, Depends(obtener_rate_limiter)],
 ) -> dict[str, Any]:
     """Valida el JWT y exige al menos un rol reconocido."""
     identidad_ip = request.client.host if request.client is not None else "unknown"
@@ -118,31 +132,16 @@ def requerir_usuario(
             options={"require": ["exp", "iss"]},
         )
     except (jwt.PyJWTError, PyJWKClientError, ValueError, TypeError):
-        rate_limiter.verificar(
-            scope="ip",
-            identidad=identidad_ip,
-            limite=settings.RATE_LIMIT_ANON_REQUESTS,
-            ventana_segundos=settings.RATE_LIMIT_WINDOW_SECONDS,
-        )
+        _limitar_autenticacion_invalida(rate_limiter, settings, identidad_ip)
         raise no_autenticado() from None
 
     issuer = payload.get("iss")
     sujeto = payload.get("sub")
     if not isinstance(issuer, str) or not issuer.strip():
-        rate_limiter.verificar(
-            scope="ip",
-            identidad=identidad_ip,
-            limite=settings.RATE_LIMIT_ANON_REQUESTS,
-            ventana_segundos=settings.RATE_LIMIT_WINDOW_SECONDS,
-        )
+        _limitar_autenticacion_invalida(rate_limiter, settings, identidad_ip)
         raise no_autenticado()
     if not isinstance(sujeto, str) or not sujeto.strip():
-        rate_limiter.verificar(
-            scope="ip",
-            identidad=identidad_ip,
-            limite=settings.RATE_LIMIT_ANON_REQUESTS,
-            ventana_segundos=settings.RATE_LIMIT_WINDOW_SECONDS,
-        )
+        _limitar_autenticacion_invalida(rate_limiter, settings, identidad_ip)
         raise no_autenticado()
 
     rate_limiter.verificar(
@@ -239,4 +238,12 @@ def requerir_conductor_propio_operador_o_servicio(
 ) -> Identidad:
     """Lecturas sobre un conductor: operador, servicio o el propio conductor."""
     verificar_acceso(identidad, id_conductor, ROLES_LECTURA_CONDUCTOR)
+    return identidad
+
+
+def requerir_servicio(
+    identidad: Annotated[Identidad, Depends(requerir_identidad)],
+) -> Identidad:
+    """Operaciones internas invocadas por los otros módulos con el rol servicio."""
+    verificar_rol(identidad, ROLES_SOLO_SERVICIO)
     return identidad

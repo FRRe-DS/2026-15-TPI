@@ -30,11 +30,11 @@ class ConductorNoHabilitado(ErrorDeDominio):
     pass
 
 
-class SolicitudVencida(ErrorDeDominio):
+class SolicitudDuplicada(ErrorDeDominio):
     pass
 
 
-class SolicitudYaRespondida(ErrorDeDominio):
+class CalificacionDuplicada(ErrorDeDominio):
     pass
 
 

@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from uuid import uuid4
 
 import pytest
 from app.infraestructura.db.modelos import Base
-from sqlalchemy import CheckConstraint, Date, UniqueConstraint, create_engine, text
+from sqlalchemy import CheckConstraint, Date, UniqueConstraint, Uuid, create_engine, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
 
@@ -17,6 +18,8 @@ TABLAS = {
     "documento_conductor",
     "vehiculo_documento",
     "solicitud",
+    "calificacion",
+    "calificacion_cliente",
     "habilitacion_evento_conductor",
     "habilitacion_evento_vehiculo",
 }
@@ -30,7 +33,7 @@ def _checks(tabla: str) -> str:
     )
 
 
-def test_existen_las_ocho_tablas_en_el_metadata() -> None:
+def test_existen_las_diez_tablas_en_el_metadata() -> None:
     assert TABLAS <= set(Base.metadata.tables)
 
 
@@ -71,11 +74,17 @@ def test_checks_de_estados_tipos_y_acciones_en_el_metadata() -> None:
     assert "cantidad_calificaciones = 0 OR" in checks_conductor
     assert "5 * cantidad_calificaciones" in checks_conductor
 
-    for estado in ("PENDIENTE", "ACEPTADO", "RECHAZADO", "VENCIDA"):
+    for estado in ("PENDIENTE", "VENCIDA"):
         assert estado in checks_solicitud
 
-    for respuesta in ("ACEPTADO", "RECHAZADO"):
-        assert respuesta in checks_solicitud
+    assert "ACEPTADO" not in checks_solicitud
+    assert "RECHAZADO" not in checks_solicitud
+
+    checks_calificacion = _checks("calificacion")
+    checks_calificacion_cliente = _checks("calificacion_cliente")
+    assert "puntaje BETWEEN 1 AND 5" in checks_calificacion
+    assert "puntaje_cli BETWEEN 1 AND 5" in checks_calificacion_cliente
+    assert "char_length(comentario_cli) <= 500" in checks_calificacion_cliente
 
     for tipo in ("SEGURO", "CEDULA_VERDE", "VTV"):
         assert tipo in checks_documento_vehiculo
@@ -154,8 +163,24 @@ def test_solicitud_y_documento_de_vehiculo_tienen_sus_columnas() -> None:
     solicitud = Base.metadata.tables["solicitud"]
     documento_vehiculo = Base.metadata.tables["vehiculo_documento"]
 
-    for columna in ("id_conductor", "id_viaje", "estado", "vence_en", "respuesta", "hora_rta"):
+    for columna in (
+        "oferta_id",
+        "solicitud_id",
+        "id_conductor",
+        "tipo_vehiculo",
+        "origen_latitud",
+        "origen_longitud",
+        "destino_latitud",
+        "destino_longitud",
+        "estado",
+        "vence_en",
+        "fecha_alta",
+    ):
         assert columna in solicitud.c
+    assert "id_viaje" not in solicitud.c
+    assert "respuesta" not in solicitud.c
+    assert "hora_rta" not in solicitud.c
+    assert isinstance(solicitud.c.oferta_id.type, Uuid)
     for columna in (
         "id_vehiculo",
         "tipo",
@@ -167,6 +192,41 @@ def test_solicitud_y_documento_de_vehiculo_tienen_sus_columnas() -> None:
         "fecha_registro",
     ):
         assert columna in documento_vehiculo.c
+
+
+def test_calificaciones_tienen_columnas_unicidad_y_checks() -> None:
+    calificacion = Base.metadata.tables["calificacion"]
+    cliente = Base.metadata.tables["calificacion_cliente"]
+
+    for columna in ("id", "id_conductor", "id_viaje", "puntaje", "fecha"):
+        assert columna in calificacion.c
+    for columna in ("id", "id_conductor", "id_viaje"):
+        assert isinstance(calificacion.c[columna].type, Uuid)
+    for columna in (
+        "id_calificacion_cliente",
+        "id_conductor",
+        "id_viaje",
+        "id_cliente",
+        "puntaje_cli",
+        "comentario_cli",
+        "fecha",
+    ):
+        assert columna in cliente.c
+    for columna in ("id_calificacion_cliente", "id_conductor", "id_viaje", "id_cliente"):
+        assert isinstance(cliente.c[columna].type, Uuid)
+
+    unicas_calificacion = {
+        constraint.name
+        for constraint in calificacion.constraints
+        if isinstance(constraint, UniqueConstraint)
+    }
+    unicas_cliente = {
+        constraint.name
+        for constraint in cliente.constraints
+        if isinstance(constraint, UniqueConstraint)
+    }
+    assert "uq_calificacion_id_viaje" in unicas_calificacion
+    assert "uq_calificacion_cliente_conductor_viaje" in unicas_cliente
 
 
 def test_claves_foraneas_en_el_metadata() -> None:
@@ -187,6 +247,18 @@ def test_claves_foraneas_en_el_metadata() -> None:
         ),
         (
             "solicitud",
+            "id_conductor",
+            "conductor",
+            "id_conductor",
+        ),
+        (
+            "calificacion",
+            "id_conductor",
+            "conductor",
+            "id_conductor",
+        ),
+        (
+            "calificacion_cliente",
             "id_conductor",
             "conductor",
             "id_conductor",
@@ -278,7 +350,12 @@ def test_postgres_tiene_unicidad_y_checks(m3_migrada: str) -> None:
                         """
                         SELECT conname
                         FROM pg_constraint
-                        WHERE conrelid IN ('conductor'::regclass, 'vehiculo'::regclass)
+                        WHERE conrelid IN (
+                            'conductor'::regclass,
+                            'vehiculo'::regclass,
+                            'calificacion'::regclass,
+                            'calificacion_cliente'::regclass
+                        )
                           AND contype = 'u'
                         """
                     )
@@ -297,6 +374,8 @@ def test_postgres_tiene_unicidad_y_checks(m3_migrada: str) -> None:
                             'vehiculo_tipo_servicio'::regclass,
                             'vehiculo_documento'::regclass,
                             'solicitud'::regclass,
+                            'calificacion'::regclass,
+                            'calificacion_cliente'::regclass,
                             'habilitacion_evento_conductor'::regclass,
                             'habilitacion_evento_vehiculo'::regclass
                         )
@@ -308,7 +387,12 @@ def test_postgres_tiene_unicidad_y_checks(m3_migrada: str) -> None:
     finally:
         engine.dispose()
 
-    assert {"uq_conductor_dni", "uq_vehiculo_patente"} <= uniques
+    assert {
+        "uq_conductor_dni",
+        "uq_vehiculo_patente",
+        "uq_calificacion_id_viaje",
+        "uq_calificacion_cliente_conductor_viaje",
+    } <= uniques
     for clave in (
         "ck_conductor_estado_habilitacion",
         "ck_conductor_estado",
@@ -321,15 +405,21 @@ def test_postgres_tiene_unicidad_y_checks(m3_migrada: str) -> None:
         "ck_vehiculo_tipo_servicio_tipo_servicio",
         "ck_vehiculo_documento_tipo",
         "ck_vehiculo_documento_fechas_coherentes",
+        "ck_solicitud_tipo_vehiculo",
+        "ck_solicitud_origen_rango",
+        "ck_solicitud_destino_rango",
         "ck_solicitud_estado",
-        "ck_solicitud_respuesta",
-        "ck_solicitud_respuesta_y_hora_juntas",
-        "ck_solicitud_estado_coincide_con_respuesta",
-        "ck_solicitud_respuesta_obligatoria",
+        "ck_calificacion_puntaje",
+        "ck_calificacion_cliente_puntaje",
         "ck_habilitacion_evento_conductor_accion",
         "ck_habilitacion_evento_vehiculo_accion",
     ):
         assert clave in checks
+    assert any(
+        clave.startswith("ck_calificacion_cliente_")
+        and "char_length(comentario_cli) <= 500" in definicion
+        for clave, definicion in checks.items()
+    )
     definiciones = " ".join(checks.values())
     for valor in (
         "PENDIENTE",
@@ -348,8 +438,6 @@ def test_postgres_tiene_unicidad_y_checks(m3_migrada: str) -> None:
         "SEGURO",
         "CEDULA_VERDE",
         "VTV",
-        "ACEPTADO",
-        "RECHAZADO",
         "VENCIDA",
         "ALTA",
         "APROBAR",
@@ -358,6 +446,8 @@ def test_postgres_tiene_unicidad_y_checks(m3_migrada: str) -> None:
         "RECHAZAR",
     ):
         assert valor in definiciones
+    assert "ACEPTADO" not in definiciones
+    assert "RECHAZADO" not in definiciones
 
 
 @pytest.mark.integration
@@ -443,16 +533,27 @@ def test_la_base_rechaza_estado_operativo_invalido(motor: Engine) -> None:
 
 
 @pytest.mark.integration
-def test_la_base_rechaza_solicitud_con_respuesta_sin_hora(motor: Engine) -> None:
+@pytest.mark.parametrize(
+    ("dni", "estado", "tipo_vehiculo", "origen_latitud"),
+    [
+        ("20000006", "ACEPTADO", "AUTO", -31.6107),
+        ("20000008", "PENDIENTE", "CAMION", -31.6107),
+        ("20000009", "PENDIENTE", "AUTO", -91),
+    ],
+)
+def test_la_base_rechaza_solicitud_invalida(
+    motor: Engine, dni: str, estado: str, tipo_vehiculo: str, origen_latitud: float
+) -> None:
     with motor.begin() as conexion:
         id_conductor = conexion.execute(
             text(
                 """
                 INSERT INTO conductor (dni, nombre, apellido, telefono, email)
-                VALUES ('20000006', 'Soli', 'Citante', '3624000093', 'solicitud@m3.local')
+                VALUES (:dni, 'Soli', 'Citante', '3624000093', 'solicitud@m3.local')
                 RETURNING id_conductor
                 """
-            )
+            ),
+            {"dni": dni},
         ).scalar_one()
 
     with pytest.raises(IntegrityError):
@@ -461,40 +562,21 @@ def test_la_base_rechaza_solicitud_con_respuesta_sin_hora(motor: Engine) -> None
                 text(
                     """
                     INSERT INTO solicitud
-                        (id_conductor, id_viaje, estado, vence_en, respuesta)
+                        (solicitud_id, id_conductor, tipo_vehiculo,
+                         origen_latitud, origen_longitud,
+                         destino_latitud, destino_longitud, estado, vence_en)
                     VALUES
-                        (:id_conductor, gen_random_uuid(), 'ACEPTADO', now(), 'ACEPTADO')
+                        (:solicitud_id, :id_conductor, :tipo_vehiculo,
+                         :origen_latitud, -60.6973, -31.7333, -60.5297, :estado, now())
                     """
                 ),
-                {"id_conductor": id_conductor},
-            )
-
-
-@pytest.mark.integration
-def test_la_base_rechaza_solicitud_aceptada_sin_respuesta(motor: Engine) -> None:
-    with motor.begin() as conexion:
-        id_conductor = conexion.execute(
-            text(
-                """
-                INSERT INTO conductor (dni, nombre, apellido, telefono, email)
-                VALUES ('20000007', 'Soli', 'Sin', '3624000092', 'sinrespuesta@m3.local')
-                RETURNING id_conductor
-                """
-            )
-        ).scalar_one()
-
-    with pytest.raises(IntegrityError):
-        with motor.begin() as conexion:
-            conexion.execute(
-                text(
-                    """
-                    INSERT INTO solicitud
-                        (id_conductor, id_viaje, estado, vence_en)
-                    VALUES
-                        (:id_conductor, gen_random_uuid(), 'ACEPTADO', now())
-                    """
-                ),
-                {"id_conductor": id_conductor},
+                {
+                    "solicitud_id": uuid4(),
+                    "id_conductor": id_conductor,
+                    "tipo_vehiculo": tipo_vehiculo,
+                    "origen_latitud": origen_latitud,
+                    "estado": estado,
+                },
             )
 
 

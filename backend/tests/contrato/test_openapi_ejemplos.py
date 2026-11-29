@@ -305,11 +305,18 @@ def _insertar_solicitud(engine: Engine, id_conductor: UUID, *, vence_en: datetim
     with engine.begin() as conexion:
         return conexion.execute(
             text(
-                "INSERT INTO solicitud (id_conductor, id_viaje, estado, vence_en) "
-                "VALUES (:id_conductor, :id_viaje, 'PENDIENTE', :vence_en) "
-                "RETURNING id_solicitud"
+                "INSERT INTO solicitud "
+                "(solicitud_id, id_conductor, tipo_vehiculo, origen_latitud, origen_longitud, "
+                "destino_latitud, destino_longitud, estado, vence_en) "
+                "VALUES (:solicitud_id, :id_conductor, 'AUTO', -34.6037, -58.3816, "
+                "-34.6038, -58.3817, 'PENDIENTE', :vence_en) "
+                "RETURNING oferta_id"
             ),
-            {"id_conductor": id_conductor, "id_viaje": str(uid(5521)), "vence_en": vence_en},
+            {
+                "solicitud_id": uid(5521),
+                "id_conductor": id_conductor,
+                "vence_en": vence_en,
+            },
         ).scalar_one()
 
 
@@ -399,4 +406,4 @@ def test_respuestas_reales_de_los_7_endpoints_nuevos_cumplen_el_contrato(
     )
     assert listado.status_code == 200, listado.text
     validar_contrato(listado)
-    assert [solicitud["id"] for solicitud in listado.json()] == [id_solicitud]
+    assert [solicitud["oferta_id"] for solicitud in listado.json()] == [str(id_solicitud)]

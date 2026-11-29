@@ -24,6 +24,8 @@ from app.aplicacion.casos_de_uso.accionar_habilitacion_vehiculo import (
     AccionarHabilitacionVehiculo,
 )
 from app.aplicacion.casos_de_uso.actualizar_estado_conductor import ActualizarEstadoConductor
+from app.aplicacion.casos_de_uso.calificar_cliente import CalificarCliente
+from app.aplicacion.casos_de_uso.calificar_conductor import CalificarConductor
 from app.aplicacion.casos_de_uso.consultar_habilitacion_conductor import (
     ConsultarHabilitacionConductor,
 )
@@ -40,6 +42,7 @@ from app.aplicacion.casos_de_uso.obtener_conductor import ObtenerConductor
 from app.aplicacion.casos_de_uso.obtener_estado_conductor import ObtenerEstadoConductor
 from app.aplicacion.casos_de_uso.obtener_ubicacion_conductor import ObtenerUbicacionConductor
 from app.aplicacion.casos_de_uso.obtener_vehiculo import ObtenerVehiculo
+from app.aplicacion.casos_de_uso.recibir_ofertas import RecibirOfertas
 from app.aplicacion.casos_de_uso.registrar_documento_vehiculo import (
     RegistrarDocumentoVehiculo,
 )
@@ -165,6 +168,24 @@ def obtener_caso_listar_solicitudes_conductor(
     uow: UnidadDeTrabajoInyectada,
 ) -> ListarSolicitudesConductor:
     return ListarSolicitudesConductor(uow, RelojDelSistema())
+
+
+def obtener_caso_recibir_ofertas(
+    uow: UnidadDeTrabajoInyectada,
+) -> RecibirOfertas:
+    return RecibirOfertas(uow, RelojDelSistema())
+
+
+def obtener_caso_calificar_conductor(
+    uow: UnidadDeTrabajoInyectada,
+) -> CalificarConductor:
+    return CalificarConductor(uow, RelojDelSistema())
+
+
+def obtener_caso_calificar_cliente(
+    uow: UnidadDeTrabajoInyectada,
+) -> CalificarCliente:
+    return CalificarCliente(uow, RelojDelSistema())
 
 
 def obtener_caso_listar_tipos_servicio_vehiculo(

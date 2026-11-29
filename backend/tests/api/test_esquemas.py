@@ -18,7 +18,7 @@ from app.api.esquemas.solicitud import (
     EstadoSolicitud as EstadoSolicitudEsquema,
 )
 from app.api.esquemas.solicitud import Solicitud as SolicitudRespuesta
-from app.api.esquemas.vehiculo import TipoServicioHabilitado, VehiculoCreate
+from app.api.esquemas.vehiculo import TipoServicioHabilitado, TipoVehiculo, VehiculoCreate
 from app.api.esquemas.vehiculo import Vehiculo as VehiculoRespuesta
 from app.aplicacion.casos_de_uso.resultados import ConductorDetalle
 from app.dominio.conductor import Conductor, EstadoConductor
@@ -391,33 +391,35 @@ def test_estado_request_no_admite_nulos_en_estado_ni_en_coordenadas(datos: dict)
 
 def test_solicitud_tiene_los_campos_del_contrato() -> None:
     solicitud = SolicitudRespuesta(
-        id=uid(340),
+        oferta_id=uid(340),
+        solicitud_id=uid(341),
         id_conductor=uid(15),
+        tipo_vehiculo="AUTO",
+        origen_latitud=-34.6037,
+        origen_longitud=-58.3816,
+        destino_latitud=-34.6038,
+        destino_longitud=-58.3817,
         estado="PENDIENTE",
         vence_en="2026-10-03T18:45:30Z",
     )
 
-    assert solicitud.id_viaje is None
-    assert solicitud.respuesta is None
-    assert solicitud.hora_rta is None
+    assert solicitud.tipo_vehiculo is TipoVehiculo.AUTO
     assert set(SolicitudRespuesta.model_fields) == {
-        "id",
+        "oferta_id",
+        "solicitud_id",
         "id_conductor",
-        "id_viaje",
+        "tipo_vehiculo",
+        "origen_latitud",
+        "origen_longitud",
+        "destino_latitud",
+        "destino_longitud",
         "estado",
         "vence_en",
-        "respuesta",
-        "hora_rta",
     }
 
 
-def test_estado_solicitud_tiene_los_cuatro_estados() -> None:
-    assert {estado.value for estado in EstadoSolicitudEsquema} == {
-        "PENDIENTE",
-        "ACEPTADO",
-        "RECHAZADO",
-        "VENCIDA",
-    }
+def test_estado_solicitud_tiene_los_dos_estados_del_contrato() -> None:
+    assert {estado.value for estado in EstadoSolicitudEsquema} == {"PENDIENTE", "VENCIDA"}
 
 
 def test_tipo_servicio_habilitado_tiene_tipo_y_habilitado() -> None:

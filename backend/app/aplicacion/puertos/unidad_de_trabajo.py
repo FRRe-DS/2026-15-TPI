@@ -3,6 +3,7 @@ from types import TracebackType
 from typing import Self
 from uuid import UUID
 
+from app.aplicacion.puertos.repositorio_calificaciones import RepositorioCalificaciones
 from app.aplicacion.puertos.repositorio_conductores import RepositorioConductores
 from app.aplicacion.puertos.repositorio_documentos import RepositorioDocumentos
 from app.aplicacion.puertos.repositorio_documentos_vehiculo import (
@@ -24,6 +25,7 @@ class UnidadDeTrabajo(ABC):
     documentos: RepositorioDocumentos
     habilitaciones: RepositorioHabilitaciones
     solicitudes: RepositorioSolicitudes
+    calificaciones: RepositorioCalificaciones
     documentos_vehiculo: RepositorioDocumentosVehiculo
 
     @abstractmethod

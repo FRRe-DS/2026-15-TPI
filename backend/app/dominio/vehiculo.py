@@ -51,7 +51,7 @@ class Vehiculo:
         exigir_texto("patente", patente)
         exigir_texto("marca", marca)
         exigir_texto("modelo", modelo)
-        if not _es_entero(anio):
+        if not _es_anio_valido(anio):
             raise DatosInvalidos("El año debe ser un número entero")
         _exigir_tipos_servicio_distintos(tipos_servicio)
         return cls(
@@ -64,7 +64,7 @@ class Vehiculo:
         )
 
 
-def _es_entero(valor: object) -> bool:
+def _es_anio_valido(valor: object) -> bool:
     return isinstance(valor, int) and not isinstance(valor, bool)
 
 
