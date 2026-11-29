@@ -729,8 +729,15 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/EstadoConductorRequest'
-            example:
-              estado: CONECTADO
+            examples:
+              conectado:
+                summary: Conectar conductor
+                value:
+                  estado: CONECTADO
+              ocupado:
+                summary: Informar que el conductor aceptó una oferta en M5
+                value:
+                  estado: OCUPADO
       responses:
         '429':
           $ref: '#/components/responses/TooManyRequests'
@@ -1095,14 +1102,22 @@ components:
             codigo: NO_AUTENTICADO
             mensaje: Token ausente o inválido.
     Forbidden:
-      description: Sin permisos
+      description: Sin permisos para el rol autenticado o acceso a un recurso ajeno
       content:
         application/json:
           schema:
             $ref: '#/components/schemas/Error'
-          example:
-            codigo: SIN_PERMISOS
-            mensaje: Se requiere el rol operador.
+          examples:
+            sinPermisos:
+              summary: El rol no puede realizar la operación
+              value:
+                codigo: SIN_PERMISOS
+                mensaje: Se requiere el rol operador.
+            accesoProhibido:
+              summary: El conductor intenta acceder a un recurso ajeno
+              value:
+                codigo: ACCESO_PROHIBIDO
+                mensaje: El conductor solo puede operar sobre sus propios recursos.
     NotFound:
       description: Recurso inexistente
       content:

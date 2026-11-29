@@ -1,4 +1,4 @@
-"""Endpoints de calificaciones del contrato 3.0.0.
+"""Endpoints de calificaciones del contrato 3.0.1.
 
 POST /conductores/{id_conductor}/calificaciones (operación `calificarConductor`)
 POST /conductores/{id_conductor}/calificaciones-cliente (operación `calificarCliente`)

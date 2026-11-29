@@ -1,4 +1,4 @@
-"""Calificaciones 3.0.0 validadas contra el contrato con la API y SQL reales."""
+"""Calificaciones 3.0.1 validadas contra el contrato con la API y SQL reales."""
 
 from __future__ import annotations
 
