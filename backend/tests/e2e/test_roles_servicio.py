@@ -11,7 +11,9 @@ La matriz verificada es la de
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
 from typing import Any
+from uuid import uuid4
 
 import httpx
 import pytest
@@ -19,6 +21,7 @@ import pytest
 pytestmark = pytest.mark.e2e
 
 BASE = "/api/v1/conductores"
+OFERTAS = "/api/v1/solicitudes/ofertas/lotes"
 ID_CONDUCTOR_SEED = "a1f3c5d7-2b4e-4f60-8a91-3c5e7d9f0001"  # conductor.m3 en el seed
 ID_INEXISTENTE = "00000000-0000-4000-8000-000000999999"
 
@@ -130,6 +133,43 @@ def _pedir(
     if cuerpo is None:
         return getattr(cliente, metodo)(ruta, headers=headers)
     return getattr(cliente, metodo)(ruta, json=cuerpo, headers=headers)
+
+
+def _lote_valido() -> dict[str, Any]:
+    vence_en = (datetime.now(UTC) + timedelta(minutes=5)).isoformat(timespec="seconds")
+    return {
+        "solicitud_id": str(uuid4()),
+        "origen_latitud": -31.6107,
+        "origen_longitud": -60.6973,
+        "destino_latitud": -31.7333,
+        "destino_longitud": -60.5297,
+        "tipo_vehiculo": "AUTO",
+        "ofertas": [{"oferta_id": str(uuid4()), "conductor_id": ID_CONDUCTOR_SEED}],
+        "vence_en": vence_en.replace("+00:00", "Z"),
+    }
+
+
+def _ofertas_recibidas(
+    cliente: httpx.Client,
+    headers: dict[str, str],
+    oferta_id: str,
+) -> list[dict[str, Any]]:
+    """El servicio no puede listar solicitudes: verifica el operador."""
+    respuesta = cliente.get(f"{BASE}/{ID_CONDUCTOR_SEED}/solicitudes", headers=headers)
+    assert respuesta.status_code == 200, respuesta.text
+    return [oferta for oferta in respuesta.json() if oferta["oferta_id"] == oferta_id]
+
+
+def _cantidad_calificaciones(cliente: httpx.Client, headers: dict[str, str]) -> int:
+    respuesta = cliente.get(f"{BASE}/{ID_CONDUCTOR_SEED}", headers=headers)
+    assert respuesta.status_code == 200, respuesta.text
+    return respuesta.json()["cantidad_calificaciones"]
+
+
+def _estado_actual(cliente: httpx.Client, headers: dict[str, str]) -> dict[str, Any]:
+    respuesta = cliente.get(f"{BASE}/{ID_CONDUCTOR_SEED}/estado", headers=headers)
+    assert respuesta.status_code == 200, respuesta.text
+    return respuesta.json()
 
 
 def test_servicio_lee_los_endpoints_permitidos(
@@ -297,3 +337,89 @@ def test_conductor_sobre_un_conductor_inexistente_recibe_403_y_no_404(
 
     assert respuesta.status_code == 403, respuesta.text
     assert respuesta.json()["codigo"] == "ACCESO_PROHIBIDO"
+
+
+@pytest.mark.parametrize("nombre_headers", ["headers_conductor", "headers_operador"])
+def test_roles_no_servicio_no_guardan_el_lote_rechazado(
+    cliente_api: httpx.Client,
+    headers_operador: dict[str, str],
+    request: pytest.FixtureRequest,
+    nombre_headers: str,
+) -> None:
+    headers = request.getfixturevalue(nombre_headers)
+    lote = _lote_valido()
+    oferta_id = lote["ofertas"][0]["oferta_id"]
+
+    assert _ofertas_recibidas(cliente_api, headers_operador, oferta_id) == []
+
+    respuesta = cliente_api.post(OFERTAS, json=lote, headers=headers)
+
+    assert respuesta.status_code == 403, respuesta.text
+    assert respuesta.json()["codigo"] == "SIN_PERMISOS"
+    assert _ofertas_recibidas(cliente_api, headers_operador, oferta_id) == []
+
+
+@pytest.mark.parametrize("nombre_headers", ["headers_conductor", "headers_operador"])
+def test_roles_no_servicio_no_registran_la_calificacion_rechazada(
+    cliente_api: httpx.Client,
+    headers_servicio: dict[str, str],
+    request: pytest.FixtureRequest,
+    nombre_headers: str,
+) -> None:
+    headers = request.getfixturevalue(nombre_headers)
+    cuerpo = {"id_viaje": str(uuid4()), "puntaje": 5}
+    cantidad_antes = _cantidad_calificaciones(cliente_api, headers_servicio)
+
+    respuesta = cliente_api.post(
+        f"{BASE}/{ID_CONDUCTOR_SEED}/calificaciones", json=cuerpo, headers=headers
+    )
+
+    assert respuesta.status_code == 403, respuesta.text
+    assert respuesta.json()["codigo"] == "SIN_PERMISOS"
+    assert _cantidad_calificaciones(cliente_api, headers_servicio) == cantidad_antes
+
+
+def test_servicio_no_cambia_el_estado_al_ser_rechazado(
+    cliente_api: httpx.Client,
+    headers_servicio: dict[str, str],
+) -> None:
+    antes = _estado_actual(cliente_api, headers_servicio)
+    objetivo = "DISPONIBLE" if antes["estado"] != "DISPONIBLE" else "CONECTADO"
+
+    respuesta = cliente_api.patch(
+        f"{BASE}/{ID_CONDUCTOR_SEED}/estado",
+        json={"estado": objetivo},
+        headers=headers_servicio,
+    )
+
+    assert respuesta.status_code == 403, respuesta.text
+    assert respuesta.json()["codigo"] == "SIN_PERMISOS"
+    assert _estado_actual(cliente_api, headers_servicio) == antes
+
+
+def test_servicio_no_guarda_la_calificacion_al_cliente_al_ser_rechazada(
+    cliente_api: httpx.Client,
+    headers_servicio: dict[str, str],
+    headers_conductor: dict[str, str],
+) -> None:
+    id_viaje = str(uuid4())
+    rechazada = {
+        "id_viaje": id_viaje,
+        "id_cliente": str(uuid4()),
+        "puntaje_cli": 4,
+        "comentario_cli": "Intento de escritura con rol servicio",
+    }
+    ruta = f"{BASE}/{ID_CONDUCTOR_SEED}/calificaciones-cliente"
+
+    respuesta = cliente_api.post(ruta, json=rechazada, headers=headers_servicio)
+
+    assert respuesta.status_code == 403, respuesta.text
+    assert respuesta.json()["codigo"] == "SIN_PERMISOS"
+
+    # Si el rechazo hubiera escrito la fila, este puntaje distinto daría 409.
+    permitida = {**rechazada, "puntaje_cli": 5, "comentario_cli": "Registro legítimo posterior"}
+    confirmacion = cliente_api.post(ruta, json=permitida, headers=headers_conductor)
+
+    assert confirmacion.status_code == 201, confirmacion.text
+    assert confirmacion.json()["id_viaje"] == id_viaje
+    assert confirmacion.json()["puntaje_cli"] == 5
