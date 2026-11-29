@@ -176,3 +176,9 @@ def peticiones_simultaneas() -> Callable[..., list[httpx.Response]]:
             return [futuro.result(timeout=ESPERA_MAXIMA_DE_LAS_RESPUESTAS) for futuro in futuros]
 
     return _ejecutar
+
+
+@pytest.fixture
+def headers_servicio(crear_token) -> dict[str, str]:
+    """Headers de un módulo que integra con M3 (M2, M4 o M5)."""
+    return {"Authorization": f"Bearer {crear_token(roles=['servicio'])}"}
