@@ -22,7 +22,12 @@ from app.dominio.calificacion import Calificacion, CalificacionCliente
 from app.dominio.conductor import Conductor, EstadoConductor
 from app.dominio.documento import Documento
 from app.dominio.documento_vehiculo import DocumentoVehiculo
-from app.dominio.errores import CalificacionDuplicada, DniDuplicado, PatenteDuplicada
+from app.dominio.errores import (
+    CalificacionDuplicada,
+    DniDuplicado,
+    PatenteDuplicada,
+    SolicitudDuplicada,
+)
 from app.dominio.habilitacion import EstadoHabilitacion, EventoHabilitacion
 from app.dominio.solicitud import Solicitud
 from app.dominio.vehiculo import TipoServicio, TipoVehiculo, Vehiculo
@@ -202,6 +207,8 @@ class RepositorioSolicitudesEnMemoria(RepositorioSolicitudes):
         self._estado = estado
 
     def guardar(self, solicitud: Solicitud) -> Solicitud:
+        if solicitud.id is not None and solicitud.id in self._estado.solicitudes:
+            raise SolicitudDuplicada(f"Ya existe una oferta con el oferta_id {solicitud.id}")
         return _guardar(self._estado.solicitudes, solicitud)
 
     def obtener(self, id_solicitud: UUID) -> Solicitud | None:
@@ -232,6 +239,9 @@ class RepositorioCalificacionesEnMemoria(RepositorioCalificaciones):
         )
 
     def guardar_cliente(self, calificacion: CalificacionCliente) -> CalificacionCliente:
+        existente = self.obtener_cliente(calificacion.id_conductor, calificacion.id_viaje)
+        if existente is not None and existente.id != calificacion.id:
+            raise CalificacionDuplicada("El viaje ya fue calificado por este conductor")
         return _guardar(self._estado.calificaciones_cliente, calificacion)
 
     def obtener_cliente(self, id_conductor: UUID, id_viaje: UUID) -> CalificacionCliente | None:

@@ -37,13 +37,18 @@ from app.dominio.calificacion import Calificacion, CalificacionCliente
 from app.dominio.conductor import Conductor, EstadoConductor
 from app.dominio.documento import Documento, TipoDocumento
 from app.dominio.documento_vehiculo import DocumentoVehiculo, TipoDocumentoVehiculo
-from app.dominio.errores import CalificacionDuplicada, DniDuplicado, PatenteDuplicada
+from app.dominio.errores import (
+    CalificacionDuplicada,
+    DniDuplicado,
+    PatenteDuplicada,
+    SolicitudDuplicada,
+)
 from app.dominio.habilitacion import (
     AccionHabilitacion,
     EstadoHabilitacion,
     EventoHabilitacion,
 )
-from app.dominio.solicitud import EstadoSolicitud, Solicitud
+from app.dominio.solicitud import Solicitud
 from app.dominio.vehiculo import TipoServicio, TipoVehiculo, Vehiculo
 
 from tests.ids import uid
@@ -774,15 +779,13 @@ def test_obtener_solicitud_inexistente_devuelve_none(uow):
     assert uow.solicitudes.obtener(uuid4()) is None
 
 
-def test_guardar_de_nuevo_una_solicitud_existente_la_actualiza_sin_duplicar(uow):
+def test_guardar_de_nuevo_una_solicitud_existente_lanza_duplicada(uow):
     conductor = uow.conductores.guardar(nuevo_conductor())
     solicitud = uow.solicitudes.guardar(nueva_solicitud(conductor.id))
-    solicitud.estado = EstadoSolicitud.VENCIDA
 
-    actualizada = uow.solicitudes.guardar(solicitud)
+    with pytest.raises(SolicitudDuplicada):
+        uow.solicitudes.guardar(solicitud)
 
-    assert actualizada.id == solicitud.id
-    assert uow.solicitudes.obtener(solicitud.id).estado is EstadoSolicitud.VENCIDA
     assert len(uow.solicitudes.listar_por_conductor(conductor.id)) == 1
 
 
@@ -828,6 +831,15 @@ def test_guardar_calificacion_cliente_devuelve_la_guardada_por_conductor_y_viaje
     guardada = uow.calificaciones.guardar_cliente(nueva_calificacion_cliente(conductor.id))
 
     assert uow.calificaciones.obtener_cliente(conductor.id, guardada.id_viaje) == guardada
+
+
+def test_guardar_calificacion_cliente_para_un_viaje_ya_calificado_lanza_duplicada(uow):
+    conductor = uow.conductores.guardar(nuevo_conductor())
+    id_viaje = uuid4()
+    uow.calificaciones.guardar_cliente(nueva_calificacion_cliente(conductor.id, id_viaje))
+
+    with pytest.raises(CalificacionDuplicada):
+        uow.calificaciones.guardar_cliente(nueva_calificacion_cliente(conductor.id, id_viaje))
 
 
 def test_obtener_calificaciones_inexistentes_devuelve_none(uow):
