@@ -64,7 +64,7 @@ def crear_app(*, routers: Sequence[APIRouter] | None = None) -> FastAPI:
 
     app = FastAPI(
         title="API M3 - Conductores y Vehículos",
-        version="3.0.0",
+        version="3.0.1",
         lifespan=lifespan,
     )
     registrar_manejadores(app)

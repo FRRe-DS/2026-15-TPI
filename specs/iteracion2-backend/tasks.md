@@ -9,7 +9,7 @@
 
 **Organización**: las tareas se agrupan por **stack** y, dentro de cada stack, por **PR**. Cada PR tiene una sola responsabilidad y cada tarea lleva su historia de usuario cuando corresponde.
 
-**Cambio de contrato 3.0.0**: se sacaron las operaciones de integración con M4 y M6 y se unificaron `conectado` y `disponible` en `estado`. Las historias US3 y US4 quedaron retiradas y esta lista ya no las incluye; el spec conserva sus números. Las tareas que mencionan `responder_solicitud`, `SOLICITUD_YA_RESPONDIDA`, `SOLICITUD_VENCIDA`, `hora_rta` u `OCUPADO` asignado por M3 (T332–T334, T357, T365, T383–T384 y T402) quedan **supersedidas**: M5 gestiona la respuesta, M3 recibe ofertas con `POST /solicitudes`, registra calificaciones y solo informa `OCUPADO` con `PATCH /estado`. Los códigos vigentes son `SOLICITUD_DUPLICADA` y `CALIFICACION_DUPLICADA`.
+**Cambio de contrato 3.0.0**: se sacaron las operaciones de integración con M4 y M6 y se unificaron `conectado` y `disponible` en `estado`. Las historias US3 y US4 quedaron retiradas y esta lista ya no las incluye; el spec conserva sus números. Las tareas que mencionan `responder_solicitud`, `SOLICITUD_YA_RESPONDIDA`, `SOLICITUD_VENCIDA`, `hora_rta` u `OCUPADO` asignado por M3 (T332–T334, T357, T365, T383–T384 y T402) quedan **supersedidas**: M5 gestiona la respuesta, M3 recibe ofertas con `POST /solicitudes/ofertas/lotes`, registra calificaciones y solo informa `OCUPADO` con `PATCH /estado`. Los códigos vigentes son `SOLICITUD_DUPLICADA` y `CALIFICACION_DUPLICADA`.
 
 ## Formato: `- [ ] ID [P] [Stack] [Historia] Descripción con ruta`
 

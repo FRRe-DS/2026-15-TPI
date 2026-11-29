@@ -14,7 +14,7 @@ Los nombres de entrada y salida coinciden con los esquemas de `docs/contract/ope
 | 4 | `PATCH /conductores/{id}/estado` | `actualizar_estado_conductor` | `id_conductor`, `EstadoConductorRequest` | `EstadoConductor` | `NoEncontrado`, `DatosInvalidos` (400 si el valor no es un estado válido), `ConductorNoHabilitado` (422 para `OCUPADO` desde otro estado) |
 | 5 | `GET /conductores/{id}/ubicacion` | `obtener_ubicacion_conductor` | `id_conductor` | `UbicacionConductor` | `NoEncontrado` |
 | 6 | `GET /conductores/{id}/solicitudes` | `listar_solicitudes_conductor` | `id_conductor`, `estado?` | lista de `Solicitud` | `NoEncontrado` |
-| 7 | `POST /solicitudes` | `recibir_ofertas` | `LoteOfertas` | `ResultadoLoteOfertas` | `SolicitudDuplicada` (409), `DatosInvalidos` (422) |
+| 7 | `POST /solicitudes/ofertas/lotes` | `recibir_ofertas` | `LoteOfertas` | `ResultadoLoteOfertas` | `SolicitudDuplicada` (409), `DatosInvalidos` (422) |
 | 8 | `POST /conductores/{id}/calificaciones` | `registrar_calificacion` | `id_conductor`, `CalificacionConductorRequest` | `CalificacionConductor` | `CalificacionDuplicada` (409), `DatosInvalidos` (422) |
 | 9 | `POST /conductores/{id}/calificaciones-cliente` | `registrar_calificacion_cliente` | `id_conductor`, `CalificacionClienteRequest` | `CalificacionCliente` | `CalificacionDuplicada` (409), `DatosInvalidos` (422) |
 

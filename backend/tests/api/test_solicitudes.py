@@ -1,7 +1,7 @@
-"""Endpoints de ofertas de solicitudes del contrato 3.0.0.
+"""Endpoints de ofertas de solicitudes del contrato 3.0.1.
 
 GET /conductores/{id_conductor}/solicitudes (operación `listarSolicitudesConductor`)
-POST /solicitudes (operación `recibirOfertas`)
+POST /solicitudes/ofertas/lotes (operación `recibirOfertas`)
 
 No existe responder/rechazar solicitudes: M3 solo lista las ofertas de M5 y recibe el
 lote. Todos los ids de ruta, token y cuerpo son UUID.
@@ -38,7 +38,7 @@ from tests.ids import uid
 
 ID_CONDUCTOR = uid(1)
 LISTADO = "/api/v1/conductores/{id_conductor}/solicitudes"
-OFERTAS = "/api/v1/solicitudes"
+OFERTAS = "/api/v1/solicitudes/ofertas/lotes"
 VENCE_EN = datetime(2026, 10, 3, 18, 45, 30, tzinfo=UTC)
 VENCE_TEXTO = "2026-10-03T18:45:30Z"
 OTRO_ID = uuid4()
@@ -233,7 +233,7 @@ def test_listar_de_un_conductor_inexistente_es_404(
     assert respuesta.json()["codigo"] == "NO_ENCONTRADO"
 
 
-# --- POST /solicitudes ---------------------------------------------------------------
+# --- POST /solicitudes/ofertas/lotes ---------------------------------------------------
 
 
 def test_recibir_ofertas_devuelve_el_resultado_y_pasa_los_uuids(
@@ -278,6 +278,17 @@ def test_mas_de_50_ofertas_llegan_al_caso_de_uso_que_responde_422(
     assert respuesta.status_code == 422
     assert respuesta.json()["codigo"] == "DATOS_INVALIDOS"
     assert len(casos_solicitudes["recibir"].llamadas) == 1
+
+
+def test_la_ruta_vieja_de_los_lotes_ya_no_existe(
+    client_solicitudes, casos_solicitudes, headers_servicio
+) -> None:
+    respuesta = client_solicitudes.post(
+        "/api/v1/solicitudes", json=cuerpo_lote(), headers=headers_servicio
+    )
+
+    assert respuesta.status_code == 404
+    assert casos_solicitudes["recibir"].llamadas == []
 
 
 def test_solo_el_rol_servicio_recibe_ofertas(

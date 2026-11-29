@@ -43,7 +43,7 @@ OPERACIONES_EN_ALCANCE = [
     ("patch", "/conductores/{id_conductor}/estado"),
     ("get", "/conductores/{id_conductor}/ubicacion"),
     ("get", "/conductores/{id_conductor}/solicitudes"),
-    ("post", "/solicitudes"),
+    ("post", "/solicitudes/ofertas/lotes"),
     ("post", "/conductores/{id_conductor}/calificaciones"),
     ("post", "/conductores/{id_conductor}/calificaciones-cliente"),
 ]

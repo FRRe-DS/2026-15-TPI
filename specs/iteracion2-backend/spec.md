@@ -12,7 +12,7 @@
 
 ### Sesión 2026-11-03
 
-- Q: ¿Cómo llegan las ofertas de M5 a las solicitudes de M3? → A: M5 las envía con `POST /solicitudes` (rol `servicio`). M3 las guarda como `PENDIENTE` y las expone en `GET /conductores/{id_conductor}/solicitudes`. La aceptación o el rechazo se hacen en M5, fuera de M3.
+- Q: ¿Cómo llegan las ofertas de M5 a las solicitudes de M3? → A: M5 las envía con `POST /solicitudes/ofertas/lotes` (rol `servicio`). M3 las guarda como `PENDIENTE` y las expone en `GET /conductores/{id_conductor}/solicitudes`. La aceptación o el rechazo se hacen en M5, fuera de M3.
 - Q: ¿Entra en esta iteración que cada conductor acceda solo a sus propios datos? → A: Sí, en todos los endpoints con `{id_conductor}`, incluidas sus ofertas y calificaciones de cliente. El operador y el servicio no tienen esa restricción. Cualquier intento de un conductor sobre datos de otro responde `403`.
 - Q: ¿Puede un conductor listar a todos los conductores con `GET /conductores`? → A: No. Recibe `403`; solo operador y servicio listan. El conductor consulta lo suyo con `GET /conductores/{id_conductor}`.
 - Q: Los parámetros `latitud` y `longitud` de `GET /conductores`, ¿ordenan por cercanía o excluyen a los lejanos? → A: Ninguna de las dos. M3 no filtra ni ordena por ubicación: la búsqueda por cercanía la hace otro módulo (M4) y M3 solo presenta las coordenadas de cada conductor. Los parámetros se siguen aceptando y se ignoran, como en la Iteración 1.
@@ -40,7 +40,7 @@ Este spec cubre **solo el backend**. Los grupos de Datos y seguridad, Testing y 
 | 4 | `PATCH /conductores/{id_conductor}/estado` | conductor, operador | Disponibilidad |
 | 5 | `GET /conductores/{id_conductor}/ubicacion` | conductor, operador, servicio | Disponibilidad |
 | 6 | `GET /conductores/{id_conductor}/solicitudes` | conductor, operador | Solicitudes |
-| 7 | `POST /solicitudes` | servicio (M5) | Solicitudes |
+| 7 | `POST /solicitudes/ofertas/lotes` | servicio (M5) | Solicitudes |
 | 8 | `POST /conductores/{id_conductor}/calificaciones` | servicio (M2) | Calificaciones |
 | 9 | `POST /conductores/{id_conductor}/calificaciones-cliente` | conductor propio, operador | Calificaciones |
 
@@ -130,7 +130,7 @@ El conductor (o un operador) lista las solicitudes de viaje que recibió, filtra
 
 1. **Dado** un conductor con ofertas, **cuando** se listan, **entonces** se devuelven solo las de ese conductor con `oferta_id`, `solicitud_id`, `estado`, `vence_en` y datos del viaje.
 2. **Dado** el filtro `estado` (`PENDIENTE` o `VENCIDA`), **cuando** se lista, **entonces** se devuelven solo las de ese estado efectivo. Un valor inválido se rechaza con `400`.
-3. **Dado** un lote de M5, **cuando** se envía por `POST /solicitudes`, **entonces** cada oferta se guarda `PENDIENTE` y se devuelve `200` con `ofertas_recibidas`.
+3. **Dado** un lote de M5, **cuando** se envía por `POST /solicitudes/ofertas/lotes`, **entonces** cada oferta se guarda `PENDIENTE` y se devuelve `200` con `ofertas_recibidas`.
 4. **Dado** un `oferta_id` repetido con datos iguales, **cuando** se reenvía, **entonces** no se duplica; con datos distintos responde `409 SOLICITUD_DUPLICADA`.
 5. **Dado** un lote nuevo con `vence_en` pasado, **cuando** se envía, **entonces** responde `422 DATOS_INVALIDOS` y no guarda nada.
 6. **Dado** un conductor inexistente en el lote, **cuando** se envía, **entonces** responde `404` y no guarda ninguna oferta.
@@ -228,7 +228,7 @@ Un conductor autenticado solo puede consultar y modificar sus propios recursos. 
 - **FR-028**: *(Retirado con el contrato 3.0.0: idempotencia del viaje finalizado.)*
 - **FR-029**: `puntaje_promedio` DEBE ser `null` mientras `cantidad_calificaciones` sea 0, y estar entre 1 y 5 en otro caso. Ambos campos DEBEN aparecer en las respuestas de conductor y calcularse desde los totales guardados; los totales se actualizan al registrar la calificación de M2.
 - **FR-030**: El sistema DEBE listar las ofertas de un conductor con filtro opcional por `estado` efectivo (`PENDIENTE` o `VENCIDA`).
-- **FR-031**: El sistema DEBE recibir `POST /solicitudes` de M5 con un lote de ofertas y guardarlo entero de forma idempotente por `oferta_id`. DEBE devolver `409 SOLICITUD_DUPLICADA` si el UUID ya existe con otros datos, `422 DATOS_INVALIDOS` si el lote es nuevo y está vencido, y `404` si algún conductor no existe. M3 NO DEBE registrar aceptación ni rechazo.
+- **FR-031**: El sistema DEBE recibir `POST /solicitudes/ofertas/lotes` de M5 con un lote de ofertas y guardarlo entero de forma idempotente por `oferta_id`. DEBE devolver `409 SOLICITUD_DUPLICADA` si el UUID ya existe con otros datos, `422 DATOS_INVALIDOS` si el lote es nuevo y está vencido, y `404` si algún conductor no existe. M3 NO DEBE registrar aceptación ni rechazo.
 - **FR-031B**: El sistema DEBE registrar la calificación de M2 al conductor y la calificación del cliente hecha por el conductor o el operador, con puntajes de 1 a 5. DEBE ser idempotente por `id_viaje` y por `(id_conductor, id_viaje)` y devolver `409 CALIFICACION_DUPLICADA` si cambian los datos.
 - **FR-032**: El sistema DEBE devolver los tipos de servicio de un vehículo con su estado `habilitado`, y `404` si el vehículo no es del conductor.
 - **FR-033**: El sistema DEBE registrar documentación del vehículo (`SEGURO`, `CEDULA_VERDE`, `VTV`), calcular su estado (`VIGENTE` o `VENCIDO`) al leer y rechazar con `422` un vencimiento anterior a la emisión.

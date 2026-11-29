@@ -76,7 +76,7 @@ Resultado esperado: `403` en ambos (`ACCESO_PROHIBIDO` el primero y `SIN_PERMISO
 curl -s -H "Authorization: Bearer $TOKEN_CONDUCTOR" "http://localhost:8080/api/v1/conductores/$ID/solicitudes?estado=PENDIENTE"
 curl -s -X POST -H "Authorization: Bearer $TOKEN_SERVICIO" -H "Content-Type: application/json" \
   -d '{"solicitud_id":"1d4ed086-70cd-4ef8-a970-20270d7eab8a","origen_latitud":-27.451,"origen_longitud":-58.986,"destino_latitud":-27.465,"destino_longitud":-58.975,"tipo_vehiculo":"AUTO","ofertas":[{"oferta_id":"3a994ed3-1cd9-4095-9c29-f846a72fb303","conductor_id":"'$ID'"}],"vence_en":"2026-11-30T23:59:30Z"}' \
-  http://localhost:8080/api/v1/solicitudes
+  http://localhost:8080/api/v1/solicitudes/ofertas/lotes
 curl -s -X POST -H "Authorization: Bearer $TOKEN_SERVICIO" -H "Content-Type: application/json" \
   -d '{"id_viaje":"7b0e3a8e-4f7c-4d1a-9a52-1f0c2f9d6b11","puntaje":5}' \
   http://localhost:8080/api/v1/conductores/$ID/calificaciones
@@ -87,9 +87,9 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN_CONDUCTOR" -H "Content-Type: ap
 
 Resultado esperado:
 - La lista trae solo las ofertas del conductor; una `PENDIENTE` ya vencida figura como `VENCIDA`.
-- `POST /solicitudes` devuelve `200` con `ofertas_recibidas`; el reenvío idéntico no duplica y unos datos distintos con el mismo `oferta_id` dan `409 SOLICITUD_DUPLICADA`.
+- `POST /solicitudes/ofertas/lotes` devuelve `200` con `ofertas_recibidas`; el reenvío idéntico no duplica y unos datos distintos con el mismo `oferta_id` dan `409 SOLICITUD_DUPLICADA`.
 - Las calificaciones devuelven `201`; un reenvío idéntico devuelve la existente y un cambio de puntaje o comentario da `409 CALIFICACION_DUPLICADA`.
-- `POST /solicitudes` y `POST .../calificaciones` exigen el rol `servicio` (M5 y M2); `.../calificaciones-cliente` la hace el propio conductor o un operador.
+- `POST /solicitudes/ofertas/lotes` y `POST .../calificaciones` exigen el rol `servicio` (M5 y M2); `.../calificaciones-cliente` la hace el propio conductor o un operador.
 - Después de aceptar en M5, la app del conductor llama a `PATCH .../estado` con `OCUPADO`. Para volver a `DISPONIBLE`, lo pide con `PATCH .../estado`.
 
 Las ofertas y calificaciones de prueba las carga el seed; M5 y M2 las envían en producción.

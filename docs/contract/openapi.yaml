@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: API M3 - Conductores y Vehículos
-  version: 3.0.0
+  version: 3.0.1
   description: |
     Contrato del módulo M3 - Conductores y Vehículos.
 
@@ -10,7 +10,7 @@ info:
     | Módulo | Sentido | Operación |
     |---|---|---|
     | M4 | M4 → M3 | `GET /conductores`, `GET /conductores/{id_conductor}`, `GET /conductores/{id_conductor}/estado` y `GET /conductores/{id_conductor}/ubicacion`: lectura de estado y ubicación |
-    | M5 | M5 → M3 | `POST /solicitudes`: M5 envía un lote con las ofertas de una solicitud, una por conductor. M3 las guarda como `PENDIENTE` y las expone en `GET /conductores/{id_conductor}/solicitudes`. |
+    | M5 | M5 → M3 | `POST /solicitudes/ofertas/lotes`: M5 envía un lote con las ofertas de una solicitud, una por conductor. M3 las guarda como `PENDIENTE` y las expone en `GET /conductores/{id_conductor}/solicitudes`. |
     | M2 | M2 → M3 | `POST /conductores/{id_conductor}/calificaciones`: M2 registra la valoración que un cliente le da al conductor. |
 
     El conductor acepta o rechaza una oferta en **M5**, con el endpoint de M5 `POST /ofertas/{oferta_id}/responder`; M3 no participa. Llegada al punto de retiro, finalización y cancelación del viaje las hace la app del conductor directamente en **M6**. Después de cada una, la app informa el estado a M3 con `PATCH /conductores/{id_conductor}/estado`: `OCUPADO` al aceptar una oferta y `DISPONIBLE` al finalizar o cancelar el viaje. M3 no verifica con M5 ni con M6 que eso haya ocurrido.
@@ -978,7 +978,7 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
-  /solicitudes:
+  /solicitudes/ofertas/lotes:
     post:
       tags: [Solicitudes]
       summary: Recibir las ofertas de una solicitud desde M5
