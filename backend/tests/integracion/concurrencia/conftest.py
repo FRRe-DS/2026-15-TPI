@@ -179,6 +179,26 @@ def peticiones_simultaneas() -> Callable[..., list[httpx.Response]]:
 
 
 @pytest.fixture
+def peticiones_simultaneas_distintas() -> Callable[..., list[httpx.Response]]:
+    """Ejecuta peticiones distintas que esperan juntas en una barrera antes de salir."""
+
+    def _ejecutar(
+        peticiones: list[Callable[[], httpx.Response]],
+    ) -> list[httpx.Response]:
+        barrera = Barrier(len(peticiones))
+
+        def _llamar(peticion: Callable[[], httpx.Response]) -> httpx.Response:
+            barrera.wait(timeout=ESPERA_MAXIMA_DE_LA_BARRERA)
+            return peticion()
+
+        with ThreadPoolExecutor(max_workers=len(peticiones)) as ejecutor:
+            futuros = [ejecutor.submit(_llamar, peticion) for peticion in peticiones]
+            return [futuro.result(timeout=ESPERA_MAXIMA_DE_LAS_RESPUESTAS) for futuro in futuros]
+
+    return _ejecutar
+
+
+@pytest.fixture
 def headers_servicio(crear_token) -> dict[str, str]:
     """Headers de un módulo que integra con M3 (M2, M4 o M5)."""
     return {"Authorization": f"Bearer {crear_token(roles=['servicio'])}"}

@@ -18,7 +18,7 @@
 
 ---
 
-## Acción 1 — Contrato 3.0.1: conjunto exacto, errores y ejemplos
+## PR 1 — Contrato 3.0.1: conjunto exacto, errores y ejemplos
 
 **Entrega**: el contrato y el código exponen exactamente las 19 operaciones de `3.0.1`, con ejemplos completos y códigos de error verificables.
 
@@ -36,7 +36,7 @@
 
 ---
 
-## Acción 2 — Integración HTTP → PostgreSQL
+## PR 2 — Integración HTTP → PostgreSQL
 
 **Entrega**: las operaciones nuevas de escritura se ejercitan por HTTP contra PostgreSQL real, con persistencia, idempotencia y atomicidad comprobadas.
 
@@ -54,7 +54,7 @@
 
 ---
 
-## Acción 3 — Concurrencia
+## PR 3 — Concurrencia
 
 **Entrega**: dos peticiones simultáneas no duplican ofertas ni calificaciones y no pierden cambios de estado.
 
@@ -62,15 +62,15 @@
 
 **Antes de empezar**: usar los patrones de `backend/tests/integracion/concurrencia/` (barrera de inicio, clientes independientes, sin `sleep` para inducir carreras).
 
-- [ ] T909 [US3] Red: agregar `backend/tests/integracion/concurrencia/test_ofertas_concurrentes.py`. Dos lotes idénticos en paralelo → ambos `200` y una sola fila por `oferta_id`; dos lotes con el mismo `oferta_id` y datos distintos → `200` + `409 SOLICITUD_DUPLICADA`. Repetir la prueba para comprobar determinismo.
-- [ ] T910 [US3] Red→Green: agregar `backend/tests/integracion/concurrencia/test_calificaciones_concurrentes.py`. Dos calificaciones simultáneas del mismo `id_viaje`: con el mismo puntaje, ambas `201` y totales actualizados una sola vez; con puntajes distintos, una `201` y otra `409`. Verificar en la base que hay una única fila.
-- [ ] T911 [US3] Red→Green: agregar `backend/tests/integracion/concurrencia/test_estado_concurrente.py`. Dos `PATCH /estado` simultáneos (por ejemplo `OCUPADO` y `DISPONIBLE`) y un `PATCH` junto con una calificación: ningún cambio confirmado se pierde y el estado final es un valor válido del contrato, nunca una combinación imposible.
+- [x] T909 [US3] Red: agregar `backend/tests/integracion/concurrencia/test_ofertas_concurrentes.py`. Dos lotes idénticos en paralelo → ambos `200` y una sola fila por `oferta_id`; dos lotes con el mismo `oferta_id` y datos distintos → `200` + `409 SOLICITUD_DUPLICADA`. Repetir la prueba para comprobar determinismo.
+- [x] T910 [US3] Red→Green: agregar `backend/tests/integracion/concurrencia/test_calificaciones_concurrentes.py`. Dos calificaciones simultáneas del mismo `id_viaje`: con el mismo puntaje, ambas `201` y totales actualizados una sola vez; con puntajes distintos, una `201` y otra `409`. Verificar en la base que hay una única fila.
+- [x] T911 [US3] Red→Green: agregar `backend/tests/integracion/concurrencia/test_estado_concurrente.py`. Dos `PATCH /estado` simultáneos (por ejemplo `OCUPADO` y `DISPONIBLE`) y un `PATCH` junto con una calificación: ningún cambio confirmado se pierde y el estado final es un valor válido del contrato, nunca una combinación imposible.
 
 **Criterio independiente**: las tres pruebas pasan repetidamente bajo PostgreSQL real y no dependen del orden de planificación.
 
 ---
 
-## Acción 4 — E2E con Keycloak y Compose
+## PR 4 — E2E con Keycloak y Compose
 
 **Entrega**: el camino feliz de `servicio` y `conductor` y las denegaciones por rol se demuestran con tokens reales.
 
