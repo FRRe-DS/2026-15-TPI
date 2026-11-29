@@ -41,6 +41,7 @@ default-groups = ["dev"]
 pythonpath = ["."]
 testpaths = ["tests"]
 addopts = "-ra"
+junit_family = "xunit2"
 markers = [
     "integration: requiere Docker/Testcontainers y se omite si el daemon no está disponible",
     "e2e: requiere la API y Keycloak reales levantados con Docker Compose",
