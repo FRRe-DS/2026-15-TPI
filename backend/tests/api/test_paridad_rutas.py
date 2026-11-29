@@ -66,7 +66,16 @@ def _pares_generados() -> dict[tuple[str, str], str]:
     pares: dict[tuple[str, str], str] = {}
     for ruta, operaciones in openapi["paths"].items():
         for metodo, operacion in operaciones.items():
-            if metodo.lower() not in {"get", "post", "put", "patch", "delete"}:
+            if metodo.lower() not in {
+                "get",
+                "put",
+                "post",
+                "delete",
+                "options",
+                "head",
+                "patch",
+                "trace",
+            }:
                 continue
             pares[(ruta, metodo.lower())] = operacion["operationId"]
     return pares
@@ -92,10 +101,15 @@ def test_los_operation_id_existen_en_el_contrato_versionado() -> None:
         assert f"operationId: {operation_id}" in texto
 
 
-def test_la_ruta_de_responder_solicitud_ya_no_existe(entorno: None) -> None:
+def test_las_rutas_de_solicitudes_retiradas_ya_no_existen(entorno: None) -> None:
     app = crear_app()
     instalar_limitador_falso(app)
     with TestClient(app) as cliente:
-        respuesta = cliente.post("/api/v1/solicitudes/00000000-0000-4000-8000-000000000001")
+        respuesta_lote_antigua = cliente.post("/api/v1/solicitudes", json={})
+        respuesta_respuesta_antigua = cliente.post(
+            "/api/v1/solicitudes/00000000-0000-4000-8000-000000000001",
+            json={},
+        )
 
-    assert respuesta.status_code == 404
+    assert respuesta_lote_antigua.status_code == 404
+    assert respuesta_respuesta_antigua.status_code == 404

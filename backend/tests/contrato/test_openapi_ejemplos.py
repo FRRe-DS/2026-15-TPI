@@ -20,8 +20,7 @@ from tests.ids import uid
 RAIZ_REPO = Path(__file__).resolve().parents[3]
 RUTA_CONTRATO = RAIZ_REPO / "docs" / "contract" / "openapi.yaml"
 
-# Las 19 operaciones del contrato 3.0.0: 16 ya implementadas y 3 que solo están en el contrato
-# (`recibirOfertas`, `calificarConductor` y `calificarCliente`). `responderSolicitud` se retiró
+# Las 19 operaciones del contrato 3.0.1. `responderSolicitud` se retiró
 # (aceptar o rechazar es de M5).
 OPERACIONES_EN_ALCANCE = [
     ("post", "/conductores"),
@@ -57,7 +56,7 @@ ERRORES_OBLIGATORIOS = ("400", "401", "403", "404", "409", "410", "422", "429", 
 CODIGOS_POR_ESTADO = {
     "400": {"SOLICITUD_INVALIDA"},
     "401": {"NO_AUTENTICADO"},
-    "403": {"SIN_PERMISOS"},
+    "403": {"SIN_PERMISOS", "ACCESO_PROHIBIDO"},
     "404": {"NO_ENCONTRADO"},
     "409": {
         "DNI_DUPLICADO",
@@ -72,6 +71,7 @@ CODIGOS_POR_ESTADO = {
         "CONDUCTOR_NO_HABILITADO",
     },
     "429": {"LIMITE_DE_SOLICITUDES"},
+    "500": {"ERROR_INTERNO"},
     "503": {"SERVICIO_TEMPORALMENTE_NO_DISPONIBLE"},
 }
 
@@ -96,6 +96,59 @@ def test_el_alcance_contractual_contiene_las_19_operaciones_unicas(
         assert metodo in contrato["paths"].get(ruta, {}), (
             f"Falta {metodo.upper()} {ruta} en el contrato OpenAPI"
         )
+
+
+def test_el_contrato_declara_exactamente_las_19_operaciones_y_version(
+    contrato: dict[str, Any],
+) -> None:
+    metodos_http = {"get", "put", "post", "delete", "options", "head", "patch", "trace"}
+    operaciones = {
+        (metodo.lower(), ruta)
+        for ruta, definiciones in contrato["paths"].items()
+        for metodo in definiciones
+        if metodo.lower() in metodos_http
+    }
+
+    assert operaciones == set(OPERACIONES_EN_ALCANCE)
+    assert contrato["info"]["version"] == "3.0.1"
+    assert "post" not in contrato["paths"].get("/solicitudes", {})
+    assert "post" not in contrato["paths"].get("/solicitudes/{id_solicitud}", {})
+
+
+def test_catalogo_de_403_incluye_acceso_prohibido() -> None:
+    assert "ACCESO_PROHIBIDO" in CODIGOS_POR_ESTADO["403"]
+
+
+def test_ejemplos_de_error_usan_codigos_del_catalogo(
+    contrato: dict[str, Any],
+) -> None:
+    for ruta, definiciones in contrato["paths"].items():
+        for metodo, operacion in definiciones.items():
+            if metodo.lower() not in {"get", "post", "put", "patch", "delete"}:
+                continue
+            for estado, nodo_respuesta in operacion["responses"].items():
+                if not estado.startswith(("4", "5")):
+                    continue
+                respuesta = _resolver(contrato, nodo_respuesta)
+                for ejemplo in _ejemplos(contrato, respuesta.get("content")):
+                    if not isinstance(ejemplo, dict) or "codigo" not in ejemplo:
+                        continue
+                    assert estado in CODIGOS_POR_ESTADO, (
+                        f"El estado HTTP {estado} no está en CODIGOS_POR_ESTADO"
+                    )
+                    assert ejemplo["codigo"] in CODIGOS_POR_ESTADO[estado], (
+                        f"El código {ejemplo['codigo']!r} del example de {estado} "
+                        f"en {metodo.upper()} {ruta} no corresponde al catálogo"
+                    )
+
+
+def test_ejemplo_de_actualizar_estado_incluye_ocupado(
+    contrato: dict[str, Any],
+) -> None:
+    operacion = contrato["paths"]["/conductores/{id_conductor}/estado"]["patch"]
+    ejemplos = _ejemplos(contrato, operacion["requestBody"]["content"])
+
+    assert any(ejemplo.get("estado") == "OCUPADO" for ejemplo in ejemplos)
 
 
 def test_operaciones_autenticadas_documentan_respuestas_de_limitacion(
@@ -321,7 +374,7 @@ def _insertar_solicitud(engine: Engine, id_conductor: UUID, *, vence_en: datetim
 
 
 @pytest.mark.integration
-def test_respuestas_reales_de_los_7_endpoints_nuevos_cumplen_el_contrato(
+def test_respuestas_reales_de_estado_y_vehiculos_cumplen_el_contrato(
     cliente: TestClient,
     headers_conductor: dict[str, str],
     crear_conductor: Callable[..., dict[str, Any]],
@@ -407,3 +460,33 @@ def test_respuestas_reales_de_los_7_endpoints_nuevos_cumplen_el_contrato(
     assert listado.status_code == 200, listado.text
     validar_contrato(listado)
     assert [solicitud["oferta_id"] for solicitud in listado.json()] == [str(id_solicitud)]
+
+
+@pytest.mark.integration
+def test_respuesta_real_de_recibir_ofertas_cumple_el_contrato(
+    cliente: TestClient,
+    crear_conductor: Callable[..., dict[str, Any]],
+    crear_token: Callable[..., str],
+    validar_contrato: Callable[[httpx.Response], None],
+) -> None:
+    conductor = crear_conductor()
+    token_servicio = crear_token(roles=["servicio"])
+    cuerpo = {
+        "solicitud_id": str(uid(5522)),
+        "origen_latitud": -34.6037,
+        "origen_longitud": -58.3816,
+        "destino_latitud": -34.6038,
+        "destino_longitud": -58.3817,
+        "tipo_vehiculo": "AUTO",
+        "ofertas": [{"oferta_id": str(uid(5523)), "conductor_id": conductor["id"]}],
+        "vence_en": (datetime.now(UTC) + timedelta(hours=1)).isoformat(),
+    }
+
+    respuesta = cliente.post(
+        "/api/v1/solicitudes/ofertas/lotes",
+        json=cuerpo,
+        headers={"Authorization": f"Bearer {token_servicio}"},
+    )
+
+    assert respuesta.status_code == 200, respuesta.text
+    validar_contrato(respuesta)
