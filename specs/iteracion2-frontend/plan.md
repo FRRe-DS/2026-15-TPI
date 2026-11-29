@@ -1,10 +1,10 @@
 # Plan de implementación: Iteración 2 — Frontend de M3
 
-**Spec**: [spec.md](./spec.md) | **Tareas**: [tasks.md](./tasks.md) | **Contrato**: `docs/contract/openapi.yaml` (3.0.0)
+**Spec**: [spec.md](./spec.md) | **Tareas**: [tasks.md](./tasks.md) | **Contrato**: `docs/contract/openapi.yaml` (2.0.0, ids UUID)
 
 ## Resumen
 
-Esta tanda actualiza `frontend/` al contrato 3.0.0 sin crear pantallas nuevas: ajusta tipos, mocks y el listado de conductores existente. El diseño de las pantallas del conductor (login, estado, solicitudes, viaje en curso y ubicación) queda documentado en `spec.md` para una etapa posterior, primero con mocks y después contra la API real.
+Se agregan las pantallas del conductor (login, estado, solicitudes, viaje en curso y ubicación) al frontend existente en `frontend/`, y se actualiza el listado de conductores al contrato (1.2.0, luego 2.0.0). Cada pantalla se hace primero con mocks y después contra la API real.
 
 ## Contexto técnico
 
@@ -22,9 +22,9 @@ Esta tanda actualiza `frontend/` al contrato 3.0.0 sin crear pantallas nuevas: a
 | D3 | **`id_conductor` sale del claim `id_conductor` del token**, que se decodifica en el servidor (la firma la valida la API). No se agrega un endpoint. | Lo define el contrato (`bearerAuth`) y el realm ya lo mapea para `conductor.m3`. |
 | D4 | **Las llamadas a M3 se hacen desde el servidor de Next** (route handlers). El navegador solo llama a esos handlers. El simulador de ubicación también pasa por ellos. | El token nunca queda en código de navegador. |
 | D5 | `token.ts` (usuario de servicio) se mantiene solo para el listado de conductores de operador y servicio. Las pantallas del conductor no lo usan. | El rol `conductor` no puede listar conductores. |
-| D6 | **«Pasajero subió»** es un estado local de la pantalla (no hay endpoint). **«Finalizar viaje»** es `PATCH …/estado` con `DISPONIBLE`. | Lo que permite el contrato 3.0.0. |
-| D7 | La app no envía `respuesta` ni `hora_rta` a M3: la aceptación y el rechazo los hace M5. | El contrato 3.0.0 sacó `POST /solicitudes/{id_solicitud}`. |
-| D8 | Se muestra una cuenta regresiva con `vence_en`; al vencer, la oferta se expone como `VENCIDA`. | Evita mostrar como pendiente una oferta vencida. |
+| D6 | **«Pasajero subió»** es un estado local de la pantalla (no hay endpoint). **«Finalizar viaje»** es `PATCH …/estado` con `DISPONIBLE`. | Lo que permite el contrato. Falta acordar el cierre del viaje con M4 y M6. |
+| D7 | `hora_rta` la genera el servidor de Next con la hora actual al responder una solicitud. | El contrato la exige en `RespuestaSolicitudRequest`. |
+| D8 | Se muestra una cuenta regresiva con `vence_en` y se deshabilitan los botones al vencer. | Evita el 410 evitable. |
 
 ## Contrato que consume el frontend
 
@@ -33,12 +33,10 @@ Esta tanda actualiza `frontend/` al contrato 3.0.0 sin crear pantallas nuevas: a
 | Keycloak (realm `m3`) | Login | No es un endpoint de M3. |
 | `GET /conductores` | Listado de operador y servicio | El conductor recibe 403. |
 | `GET /conductores/{id}/estado` | Estado actual | `EstadoConductor`: `estado`, `id_vehiculo_activo`, `actualizado`. |
-| `PATCH /conductores/{id}/estado` | Ponerse en línea, pasar a `OCUPADO`, finalizar, enviar ubicación | Al menos un campo; `latitud` y `longitud` juntas; `estado` con los cuatro valores. `OCUPADO` solo desde `DISPONIBLE`; 422 `CONDUCTOR_NO_HABILITADO`. |
+| `PATCH /conductores/{id}/estado` | Ponerse en línea, finalizar, enviar ubicación | Al menos un campo; `latitud` y `longitud` juntas; `estado` solo `DESCONECTADO`, `CONECTADO` o `DISPONIBLE`. 422 `CONDUCTOR_NO_HABILITADO`. |
 | `GET /conductores/{id}/ubicacion` | Mostrar la última ubicación | Los tres campos en `null` = desconocida. |
-| `GET /conductores/{id}/solicitudes` | Ofertas de M5 | Filtro opcional `estado`: `PENDIENTE` o `VENCIDA`. |
-| `POST /solicitudes` | No lo consume la app del conductor | Lo invoca M5 con rol `servicio`. |
-| `POST /conductores/{id}/calificaciones` | No lo consume la app del conductor | Lo invoca M2 con rol `servicio`. |
-| `POST /conductores/{id}/calificaciones-cliente` | Diseño futuro de la app del conductor | Puntaje y comentario opcional; fuera de esta tanda. |
+| `GET /conductores/{id}/solicitudes` | Pedidos | Filtro opcional `estado`. |
+| `POST /solicitudes/{id}` | Aceptar o rechazar | Cuerpo `{respuesta, hora_rta}`. 409 y 410. Al aceptar, el conductor pasa a `OCUPADO`. |
 
 ## Estructura y dueños de archivos
 
@@ -65,9 +63,9 @@ Dos personas se reparten stacks completos, sin tocar los mismos archivos.
 
 1. **Stack A**: T704 a T706 (tipos y cliente), T711 y T712 (sesión), T713 a T718 (mocks y `USE_MOCK`).
 2. **Stack B**: T701 a T703 (diseño y estilos), T707 a T710 (estados y navegación), T719 y T720 (badges, después de T704).
-3. **Pantallas** US1 a US5 (T721 a T730): diseño futuro; **no se ejecuta en esta tanda** (sin pantallas nuevas).
+3. **Pantallas** US1 a US5 (T721 a T730): una PR por pantalla, una vez mergeados los cimientos.
 4. **Calidad** (T731 y T732).
-5. **Integración con la API real** (T733 en adelante): se limita a tipos, mocks y listado existente; el resto queda **bloqueado**, ver abajo.
+5. **Integración con la API real** (T733 en adelante): **bloqueada**, ver abajo.
 
 ## Diseño con Stitch o Figma
 
@@ -78,7 +76,7 @@ Dos personas se reparten stacks completos, sin tocar los mismos archivos.
 
 ## Bloqueos y dependencias externas
 
-**Bloqueado hasta que el backend lo publique en `dev`**: `GET` y `PATCH /conductores/{id}/estado`, `GET /conductores/{id}/ubicacion`, `GET /conductores/{id}/solicitudes`, `POST /solicitudes` y las calificaciones. Hoy `backend/` no tiene código de estas operaciones; están planificadas en `specs/iteracion2-backend/`. Esta tanda solo ajusta tipos, mocks y listado.
+**Bloqueado hasta que el backend lo publique en `dev`**: `GET` y `PATCH /conductores/{id}/estado`, `GET /conductores/{id}/ubicacion`, `GET /conductores/{id}/solicitudes` y `POST /solicitudes/{id}`. Hoy `backend/` no tiene código de estas operaciones; están planificadas en `specs/iteracion2-backend/`.
 
 Afecta a la fase de integración (T733 a T740). No frena el resto: las pantallas se desarrollan y prueban con mocks.
 

@@ -59,7 +59,7 @@ class SqlRepositorioHabilitaciones(RepositorioHabilitaciones):
         consulta = (
             select(EventoConductorOrm)
             .where(EventoConductorOrm.id_conductor == id_conductor)
-            .order_by(EventoConductorOrm.numero_registro)
+            .order_by(EventoConductorOrm.secuencia)
         )
         return [_a_dominio(fila) for fila in self._sesion.scalars(consulta)]
 
@@ -67,6 +67,6 @@ class SqlRepositorioHabilitaciones(RepositorioHabilitaciones):
         consulta = (
             select(EventoVehiculoOrm)
             .where(EventoVehiculoOrm.id_vehiculo == id_vehiculo)
-            .order_by(EventoVehiculoOrm.numero_registro)
+            .order_by(EventoVehiculoOrm.secuencia)
         )
         return [_a_dominio(fila) for fila in self._sesion.scalars(consulta)]

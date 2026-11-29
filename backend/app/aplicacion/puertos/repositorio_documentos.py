@@ -19,5 +19,5 @@ class RepositorioDocumentos(ABC):
         """Lista por lote los documentos de varios conductores, en una sola consulta.
 
         Devuelve una clave por cada id pedido (lista vacía si no tiene documentos), cada lista
-        en orden de alta; con una secuencia vacía devuelve {}.
+        sin orden garantizado (los ids son UUID); con una secuencia vacía devuelve {}.
         """

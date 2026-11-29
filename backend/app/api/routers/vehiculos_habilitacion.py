@@ -1,7 +1,7 @@
 from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Path
+from fastapi import APIRouter, Depends
 
 from app.api.dependencias import obtener_caso_accionar_habilitacion_vehiculo
 from app.api.esquemas.habilitacion import (
@@ -24,8 +24,8 @@ router = APIRouter(tags=["Habilitación"])
     operation_id="accionHabilitacionVehiculo",
 )
 def accionar_habilitacion(
-    id_conductor: Annotated[UUID, Path()],
-    id_vehiculo: Annotated[UUID, Path()],
+    id_conductor: UUID,
+    id_vehiculo: UUID,
     datos: HabilitacionAccionRequest,
     caso: Annotated[
         AccionarHabilitacionVehiculo,
@@ -38,6 +38,6 @@ def accionar_habilitacion(
         id_vehiculo=id_vehiculo,
         accion=AccionHabilitacion(datos.accion.value),
         motivo=datos.motivo,
-        id_operador=UUID(str(usuario["id_operador"])),
+        id_operador=UUID(usuario["id_operador"]),
     )
     return eventos_vehiculo_desde_dominio(resultado)

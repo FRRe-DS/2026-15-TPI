@@ -30,12 +30,13 @@ from app.dominio.vehiculo import TipoVehiculo
 from fastapi.testclient import TestClient
 
 from tests.api.conftest import (
-    ID_CONDUCTOR,
     CasoDeUsoFalso,
     devolver_caso,
     instalar_limitador_falso,
 )
+from tests.ids import uid
 
+ID_CONDUCTOR = uid(1)
 LISTADO = "/api/v1/conductores/{id_conductor}/solicitudes"
 OFERTAS = "/api/v1/solicitudes"
 VENCE_EN = datetime(2026, 10, 3, 18, 45, 30, tzinfo=UTC)

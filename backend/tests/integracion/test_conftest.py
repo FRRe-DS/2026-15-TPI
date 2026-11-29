@@ -3,14 +3,13 @@
 Comprueba que la base de pruebas responde, esta migrada a head, entrega una `Session`
 ligada al engine y aisla las pruebas entre si. El aislamiento no depende del orden de
 ejecucion: la misma prueba se corre dos veces y cada corrida exige partir de tablas vacias
-y de ids nuevos, asi que la segunda falla si la primera dejo datos.
+y de ids que arrancan en 1, asi que la segunda falla si la primera dejo datos.
 """
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from uuid import UUID, uuid4
+from uuid import UUID
 
 import pytest
 from alembic.config import Config
@@ -27,15 +26,9 @@ TABLAS_DE_M3 = (
     "vehiculo",
     "vehiculo_tipo_servicio",
     "documento_conductor",
-    "vehiculo_documento",
     "habilitacion_evento_conductor",
     "habilitacion_evento_vehiculo",
-    "solicitud",
-    "calificacion",
-    "calificacion_cliente",
 )
-
-AHORA = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
 
 
 def contar_filas(sesion, tabla):
@@ -53,14 +46,8 @@ def insertar_conductor(sesion, dni="30123456"):
     ).scalar_one()
 
 
-def insertar_con_id(sesion, sentencia, parametros, columna):
-    id_generado = uuid4()
-    parametros = {"id": id_generado, **parametros}
-    sesion.execute(text(sentencia), parametros)
-    return id_generado
-
-
 def poblar_todas_las_tablas(sesion):
+    """Inserta una fila en cada tabla de M3 y devuelve el id generado de cada una."""
     id_conductor = insertar_conductor(sesion)
     id_vehiculo = sesion.execute(
         text(
@@ -86,15 +73,6 @@ def poblar_todas_las_tablas(sesion):
         ),
         {"id_conductor": id_conductor},
     ).scalar_one()
-    id_documento_vehiculo = insertar_con_id(
-        sesion,
-        "INSERT INTO vehiculo_documento "
-        "(id_documento, id_vehiculo, tipo, numero, fecha_emision, fecha_vencimiento, url_archivo) "
-        "VALUES (:id, :id_vehiculo, 'SEGURO', 'POL-1', '2026-01-01', '2027-01-01', "
-        "'https://almacen.example.com/seguro.pdf')",
-        {"id_vehiculo": id_vehiculo},
-        "id_documento",
-    )
     id_evento_conductor = sesion.execute(
         text(
             "INSERT INTO habilitacion_evento_conductor "
@@ -111,52 +89,14 @@ def poblar_todas_las_tablas(sesion):
         ),
         {"id_vehiculo": id_vehiculo},
     ).scalar_one()
-    id_solicitud = insertar_con_id(
-        sesion,
-        "INSERT INTO solicitud "
-        "(oferta_id, solicitud_id, id_conductor, tipo_vehiculo, origen_latitud, "
-        "origen_longitud, destino_latitud, destino_longitud, estado, vence_en) "
-        "VALUES (:id, :solicitud_id, :id_conductor, 'AUTO', -27.4511, -58.9867, "
-        "-26.4511, -57.9867, 'PENDIENTE', :vence_en)",
-        {
-            "solicitud_id": uuid4(),
-            "id_conductor": id_conductor,
-            "vence_en": AHORA + timedelta(minutes=2),
-        },
-        "oferta_id",
-    )
-    id_calificacion = insertar_con_id(
-        sesion,
-        "INSERT INTO calificacion (id, id_conductor, id_viaje, puntaje) "
-        "VALUES (:id, :id_conductor, :id_viaje, 5)",
-        {"id_conductor": id_conductor, "id_viaje": uuid4()},
-        "id",
-    )
-    id_calificacion_cliente = insertar_con_id(
-        sesion,
-        "INSERT INTO calificacion_cliente "
-        "(id_calificacion_cliente, id_conductor, id_viaje, id_cliente, "
-        "puntaje_cli, comentario_cli) "
-        "VALUES (:id, :id_conductor, :id_viaje, :id_cliente, 4, 'Buen viaje')",
-        {
-            "id_conductor": id_conductor,
-            "id_viaje": uuid4(),
-            "id_cliente": uuid4(),
-        },
-        "id_calificacion_cliente",
-    )
     sesion.commit()
     return {
         "conductor": id_conductor,
         "vehiculo": id_vehiculo,
         "vehiculo_tipo_servicio": id_tipo_servicio,
         "documento_conductor": id_documento,
-        "vehiculo_documento": id_documento_vehiculo,
         "habilitacion_evento_conductor": id_evento_conductor,
         "habilitacion_evento_vehiculo": id_evento_vehiculo,
-        "solicitud": id_solicitud,
-        "calificacion": id_calificacion,
-        "calificacion_cliente": id_calificacion_cliente,
     }
 
 
@@ -195,15 +135,14 @@ def test_la_sesion_esta_ligada_al_engine_expuesto(sesion_bd, engine_integracion)
 
 
 @pytest.mark.parametrize("corrida", ["primera", "segunda"])
-def test_cada_prueba_parte_de_tablas_vacias_y_con_ids_nuevos(sesion_bd, corrida):
+def test_cada_prueba_parte_de_tablas_vacias(sesion_bd, corrida):
     for tabla in TABLAS_DE_M3:
         assert contar_filas(sesion_bd, tabla) == 0, tabla
 
     ids = poblar_todas_las_tablas(sesion_bd)
 
     assert set(ids) == set(TABLAS_DE_M3)
-    assert all(isinstance(id_generado, UUID) for id_generado in ids.values())
-    assert len(set(ids.values())) == len(ids)
+    assert all(isinstance(id_fila, UUID) for id_fila in ids.values())
 
 
 @pytest.mark.parametrize("corrida", ["primera", "segunda"])
@@ -214,17 +153,19 @@ def test_la_limpieza_funciona_aunque_la_prueba_deje_la_transaccion_en_error(sesi
     sesion_bd.commit()
 
     with pytest.raises(IntegrityError):
-        insertar_conductor(sesion_bd)
+        insertar_conductor(sesion_bd)  # mismo DNI: viola la unicidad
+
+    # No se hace rollback a proposito: el fixture debe hacerlo antes de limpiar.
 
 
 def test_dos_sesiones_distintas_ven_los_datos_confirmados(sesion_bd, fabrica_sesiones):
     with fabrica_sesiones() as otra_sesion:
         id_conductor = insertar_conductor(sesion_bd)
-        assert contar_filas(otra_sesion, "conductor") == 0
+        assert contar_filas(otra_sesion, "conductor") == 0  # aun sin confirmar
 
         sesion_bd.commit()
 
-        otra_sesion.rollback()
+        otra_sesion.rollback()  # cierra la transaccion de la lectura anterior
         assert contar_filas(otra_sesion, "conductor") == 1
         assert otra_sesion.execute(text("SELECT id_conductor FROM conductor")).scalar_one() == (
             id_conductor

@@ -64,23 +64,7 @@ def _exigir_conductor_propio(
     id_conductor: UUID | None,
     id_conductor_recurso: UUID,
 ) -> None:
-    if not es_uuid(id_conductor):
+    if not isinstance(id_conductor, UUID):
         raise AccesoProhibido("El token del conductor no trae un id_conductor UUID")
     if id_conductor != id_conductor_recurso:
         raise AccesoProhibido("El conductor solo puede operar sobre sus propios datos")
-
-
-def es_uuid(valor: object) -> bool:
-    return uuid_valido(valor) is not None
-
-
-def uuid_valido(valor: object) -> UUID | None:
-    """Acepta un UUID o una cadena parseable; cualquier otro valor no es un id."""
-    if isinstance(valor, UUID):
-        return valor
-    if isinstance(valor, str):
-        try:
-            return UUID(valor)
-        except ValueError:
-            return None
-    return None

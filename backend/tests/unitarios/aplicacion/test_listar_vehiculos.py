@@ -9,8 +9,6 @@ filtran y se combinan con AND. Sin coincidencias o sin vehiculos devuelve lista 
 Lanza NoEncontrado si el conductor no existe.
 """
 
-from uuid import uuid4
-
 import pytest
 from app.aplicacion.casos_de_uso.listar_vehiculos import ListarVehiculos
 from app.dominio.conductor import Conductor
@@ -18,6 +16,7 @@ from app.dominio.errores import NoEncontrado
 from app.dominio.habilitacion import EstadoHabilitacion
 from app.dominio.vehiculo import TipoServicio, TipoVehiculo, Vehiculo
 
+from tests.ids import uid
 from tests.unitarios.fakes.repositorios_en_memoria import UnidadDeTrabajoEnMemoria
 
 AUTO = TipoVehiculo.AUTO
@@ -151,4 +150,4 @@ def test_lanza_no_encontrado_si_el_conductor_no_existe(listar_vehiculos, uow):
     sembrar_conductor(uow)
 
     with pytest.raises(NoEncontrado):
-        listar_vehiculos.ejecutar(id_conductor=uuid4())
+        listar_vehiculos.ejecutar(id_conductor=uid(999))

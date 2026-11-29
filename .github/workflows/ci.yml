@@ -67,14 +67,15 @@ jobs:
       - name: Pruebas de contrato
         run: |
           set -o pipefail
-          uv run pytest tests/contrato -v -rs | tee /tmp/contrato.log
+          uv run pytest tests/contrato --strict-config --strict-markers -v -rs \
+            | tee /tmp/contrato.log
           if grep -Eq '[0-9]+ skipped' /tmp/contrato.log; then
             echo "::error::Las pruebas de contrato no pueden omitirse."
             exit 1
           fi
 
   test:
-    name: Suite completa con PostgreSQL y Keycloak
+    name: Suite API y PostgreSQL (T611-T615)
     runs-on: ubuntu-latest
     services:
       redis:
@@ -109,10 +110,11 @@ jobs:
         run: uv sync --frozen --all-groups
       - name: Comprobar Docker
         run: docker info
-      - name: Pruebas completas con cobertura (incluye concurrencia T603)
+      - name: Pruebas API, contrato e integración PostgreSQL con cobertura
         run: |
           set -o pipefail
-          uv run pytest --ignore=tests/e2e --cov=app --cov-report=term-missing \
+          uv run pytest --ignore=tests/e2e --strict-config --strict-markers \
+            --cov=app --cov-report=term-missing \
             --cov-fail-under=65 -rs | tee /tmp/test.log
           if grep -Eq '[0-9]+ skipped' /tmp/test.log; then
             echo "::error::La suite no puede omitir pruebas."
@@ -162,7 +164,8 @@ jobs:
         working-directory: backend
         run: |
           set -o pipefail
-          uv run pytest tests/e2e -v -rs | tee /tmp/e2e.log
+          uv run pytest tests/e2e --strict-config --strict-markers -v -rs \
+            | tee /tmp/e2e.log
           if grep -Eq '[0-9]+ skipped' /tmp/e2e.log; then
             echo "::error::Las pruebas E2E no pueden omitirse."
             exit 1
@@ -232,3 +235,39 @@ jobs:
           exit 1
       - name: CI en verde
         run: echo "Todos los jobs de CI pasaron."
+
+  publicar:
+    name: Publicar imagen en Docker Hub
+    needs: ci
+    if: needs.ci.result == 'success' && github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Comprobar configuración de Docker Hub
+        env:
+          DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
+          DOCKER_PASSWORD: ${{ secrets.DOCKER_PASSWORD }}
+          DOCKER_IMAGE: ${{ secrets.DOCKER_IMAGE }}
+        run: |
+          test -n "$DOCKER_USERNAME" || { echo "::error::Falta el secreto DOCKER_USERNAME"; exit 1; }
+          test -n "$DOCKER_PASSWORD" || { echo "::error::Falta el secreto DOCKER_PASSWORD"; exit 1; }
+          test -n "$DOCKER_IMAGE" || { echo "::error::Falta el secreto DOCKER_IMAGE"; exit 1; }
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Iniciar sesión en Docker Hub
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ secrets.DOCKER_USERNAME }}
+          password: ${{ secrets.DOCKER_PASSWORD }}
+          logout: true
+      - name: Construir y publicar Backend
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: backend/Dockerfile
+          push: true
+          tags: |
+            ${{ secrets.DOCKER_IMAGE }}:${{ github.sha }}
+            ${{ secrets.DOCKER_IMAGE }}:${{ github.ref_name }}

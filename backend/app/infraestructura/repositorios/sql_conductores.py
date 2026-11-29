@@ -95,7 +95,7 @@ class SqlRepositorioConductores(RepositorioConductores):
         tipo_vehiculo: TipoVehiculo | None = None,
         tipo_servicio: TipoServicio | None = None,
     ) -> list[Conductor]:
-        consulta = select(ConductorOrm).order_by(ConductorOrm.numero_registro)
+        consulta = select(ConductorOrm).order_by(ConductorOrm.id_conductor)
         if habilitado is True:
             consulta = consulta.where(ConductorOrm.estado_habilitacion == ESTADO_APROBADA)
         elif habilitado is False:

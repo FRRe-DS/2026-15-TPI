@@ -22,7 +22,6 @@ from app.api import dependencias
 from app.api.configuracion import Settings, obtener_configuracion
 from app.api.main import crear_app
 from app.api.seguridad import obtener_cliente_jwks
-from app.infraestructura.db.ids import id_uuid_legacy
 from app.infraestructura.repositorios.sql_unidad_de_trabajo import SqlUnidadDeTrabajo
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi import FastAPI
@@ -30,12 +29,12 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session, sessionmaker
 
 from tests.api.conftest import instalar_limitador_falso
+from tests.ids import como_claim, uid
 
 URL_DE_PRUEBA = "http://localhost:8080"
 REALM = "m3"
 EMISOR = f"{URL_DE_PRUEBA}/realms/{REALM}"
 KID_PRUEBA = "concurrencia-key-1"
-ID_OPERADOR = id_uuid_legacy("operador", 101)
 DATABASE_URL_DE_PRUEBA = "postgresql+psycopg://test:test@localhost:5432/test"
 CANTIDAD_DE_SOLICITUDES = 20
 ESPERA_MAXIMA_DE_LA_BARRERA = 10
@@ -65,7 +64,11 @@ def cliente_jwks(clave_rsa: rsa.RSAPrivateKey) -> SimpleNamespace:
 def crear_token(clave_rsa: rsa.RSAPrivateKey):
     """Crea un JWT firmado con la clave de prueba, con emisor y expiracion validos."""
 
-    def _crear_token(roles: list[str] | None = None, id_operador: Any = None) -> str:
+    def _crear_token(
+        roles: list[str] | None = None,
+        id_operador: Any = None,
+        id_conductor: Any = None,
+    ) -> str:
         ahora = datetime.now(UTC)
         payload: dict[str, Any] = {
             "iss": EMISOR,
@@ -77,7 +80,9 @@ def crear_token(clave_rsa: rsa.RSAPrivateKey):
             },
         }
         if id_operador is not None:
-            payload["id_operador"] = id_operador
+            payload["id_operador"] = como_claim(id_operador)
+        if id_conductor is not None:
+            payload["id_conductor"] = como_claim(id_conductor)
         return jwt.encode(payload, clave_rsa, algorithm="RS256", headers={"kid": KID_PRUEBA})
 
     return _crear_token
@@ -91,14 +96,12 @@ def headers_conductor(crear_token) -> dict[str, str]:
     propio `id_conductor`, y estas pruebas operan sobre conductores recién creados, cuyo id
     se conoce recién después del alta. El nombre se conserva para no tocar las pruebas.
     """
-    return {
-        "Authorization": f"Bearer {crear_token(roles=['operador'], id_operador=str(ID_OPERADOR))}"
-    }
+    return {"Authorization": f"Bearer {crear_token(roles=['operador'], id_operador=uid(7))}"}
 
 
 @pytest.fixture
 def headers_operador(crear_token) -> dict[str, str]:
-    token = crear_token(roles=["operador"], id_operador=str(ID_OPERADOR))
+    token = crear_token(roles=["operador"], id_operador=uid(7))
     return {"Authorization": f"Bearer {token}"}
 
 

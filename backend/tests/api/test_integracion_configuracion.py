@@ -1,12 +1,10 @@
-from uuid import uuid4
-
 from app.api import dependencias
 from app.api.configuracion import Settings
 from app.api.seguridad import obtener_cliente_jwks
 from app.infraestructura.repositorios.sql_unidad_de_trabajo import SqlUnidadDeTrabajo
 from sqlalchemy.orm import sessionmaker
 
-from tests.api.conftest import ID_CONDUCTOR, ID_OPERADOR
+from tests.ids import uid
 
 
 def test_dependencia_construye_la_unidad_sql_real(monkeypatch):
@@ -41,18 +39,17 @@ def test_respuesta_conserva_el_id_del_evento_persistido():
         EventoHabilitacion,
     )
 
-    id_evento = uuid4()
     evento = EventoHabilitacion(
-        id=id_evento,
+        id=uid(42),
         accion=AccionHabilitacion.ALTA,
         estado_anterior=None,
         estado_nuevo=EstadoHabilitacion.PENDIENTE,
         motivo="Alta",
-        id_operador=ID_OPERADOR,
+        id_operador=None,
         fecha=datetime.now(UTC),
     )
     resultado = HabilitacionEventos(
-        id_conductor=ID_CONDUCTOR, estado=EstadoHabilitacion.PENDIENTE, eventos=[evento]
+        id_conductor=uid(1), estado=EstadoHabilitacion.PENDIENTE, eventos=[evento]
     )
 
-    assert eventos_conductor_desde_dominio(resultado).eventos[0].id == id_evento
+    assert eventos_conductor_desde_dominio(resultado).eventos[0].id == uid(42)

@@ -53,12 +53,12 @@ US1 se integra antes de los repositorios SQL L9/L10 de Backend. US2 depende del 
 
 ## Fase 5: US3 — Identidad de servicio en Keycloak
 
-**Meta**: Importar un realm con la cuenta técnica M4 de solo lectura y un usuario conductor cuyo claim UUID coincida con un conductor del seed.
+**Meta**: Importar un realm con la cuenta técnica M4 de solo lectura y un usuario conductor cuyo claim entero coincida con un conductor del seed.
 
 **Prueba independiente**: Ejecutar `pytest backend/tests/infra/test_realm.py backend/tests/infra/test_keycloak_claim.py` e importar el realm con las variables configuradas; verificar firma, issuer, audiencia y expiración de los tokens.
 
-- [x] T512 [P] [US3] Extender `backend/tests/infra/test_realm.py` y `backend/tests/infra/test_keycloak_claim.py` para verificar rol `servicio`, parametrización de la cuenta técnica, usuario conductor del seed, claim JSON UUID `id_conductor` y ausencia de credenciales literales versionadas.
-- [x] T513 [US3] Actualizar `infra/keycloak/realm-m3.json` para declarar el rol de realm `servicio`, la cuenta técnica de M4 y el mapper de `id_conductor` como UUID en el token de acceso; leer identidad y credenciales desde placeholders de entorno y no asignar permisos de escritura al usuario técnico.
+- [x] T512 [P] [US3] Extender `backend/tests/infra/test_realm.py` y `backend/tests/infra/test_keycloak_claim.py` para verificar rol `servicio`, parametrización de la cuenta técnica, usuario conductor del seed, claim JSON entero `id_conductor` y ausencia de credenciales literales versionadas.
+- [x] T513 [US3] Actualizar `infra/keycloak/realm-m3.json` para declarar el rol de realm `servicio`, la cuenta técnica de M4 y el mapper entero `id_conductor` en el token de acceso; leer identidad y credenciales desde placeholders de entorno y no asignar permisos de escritura al usuario técnico.
 - [x] T514 [US3] Agregar en `.env.example` los placeholders `M3_SERVICIO_USERNAME` (valor de ejemplo `servicio.m4`) y `M3_SERVICIO_PASSWORD` (vacío) para la cuenta técnica de M4, con el mismo patrón que `M3_OPERADOR_*`; el usuario conductor del seed reutiliza `M3_CONDUCTOR_USERNAME` y `M3_CONDUCTOR_PASSWORD` ya existentes. Testing (T612) y los e2e leen esos nombres exactos; pasar las variables al servicio `keycloak` en `docker-compose.yml` y generarlas en «Preparar variables de entorno» de `.github/workflows/ci.yml`, sin versionar secretos.
 
 ## Fase 6: US4 — Rate limiting distribuido con Redis
@@ -75,9 +75,9 @@ US1 se integra antes de los repositorios SQL L9/L10 de Backend. US2 depende del 
 - [x] T520 [US4] Agregar Redis con versión fijada, contraseña obligatoria, red privada y healthcheck mediante `REDISCLI_AUTH` en `docker-compose.yml`; no publicar puerto ni agregar volumen; documentar `REDIS_URL`, `REDIS_PASSWORD` y límites en `.env.example`, con contraseña vacía y valores de límite por defecto.
 - [x] T521 [US4] Actualizar `.github/workflows/ci.yml` para generar aleatoriamente `REDIS_PASSWORD` para el smoke test y esperar Redis saludable; extender `.github/scripts/humo.sh` para comprobar healthcheck, respuesta 429 con `Retry-After`, respuesta 503 al detener Redis y disponibilidad de `/salud` durante esa falla. Esas comprobaciones son el **último paso** del job `entorno`, después de los e2e de Testing: la ráfaga anónima agota el cupo de la IP durante la ventana y detener Redis dejaría el stack en 503.
 - [x] T522 [US4] Crear `backend/tests/integracion/test_rate_limit_redis.py` para probar concurrencia, expiración y cuotas compartidas contra Redis real; configurar en `.github/workflows/ci.yml` un Redis aislado para el job `test` y un `REDIS_URL` de integración independiente del smoke test.
-- [ ] T523 [US4] Entregar a Testing el texto de las respuestas comunes 429/503 (códigos, cuerpo y `Retry-After`) tal como están en `specs/iteracion2-seguridad/contracts/rate-limiting.md`. **Testing edita** `docs/contract/openapi.yaml` y `backend/tests/contrato/test_openapi_ejemplos.py` en su tarea T617; el contrato **sigue en la versión 3.0.0** (son respuestas transversales, sin rutas ni permisos nuevos). Esta tarea se cierra cuando T617 está integrada.
+- [x] T523 [US4] Entregar a Testing el texto de las respuestas comunes 429/503 (códigos, cuerpo y `Retry-After`) tal como están en `specs/iteracion2-seguridad/contracts/rate-limiting.md`. **Testing edita** `docs/contract/openapi.yaml` y `backend/tests/contrato/test_openapi_ejemplos.py` en su tarea T617; el contrato **sigue en la versión 1.2.0** (son respuestas transversales, sin rutas ni permisos nuevos). Esta tarea se cierra cuando T617 está integrada.
 
-> Seguimiento de S3: el texto de respuestas quedó documentado en el contrato interno; T523 permanece abierto hasta integrar Testing T617.
+> Seguimiento de S3: T523 cerrada con Testing T617 integrada en #91 (commit `68be2cd`): respuestas comunes 429/503 en OpenAPI y validación en `test_openapi_ejemplos.py`.
 - [x] T529 [US4] Configurar los límites de CI para no interferir con otros grupos: en «Preparar variables de entorno» de `.github/workflows/ci.yml` (jobs `entorno` y `test`) fijar `RATE_LIMIT_AUTH_REQUESTS=1000` y dejar `RATE_LIMIT_ANON_REQUESTS=60`; los e2e y las pruebas de concurrencia de Testing usan JWT (cuota por `(iss, sub)`), y las pocas llamadas anónimas no alcanzan 60. Documentar en `quickstart.md` que bajar esos valores en CI rompe a Testing.
 
 ## Fase 7: US5 — Publicación de imagen de API en Docker Hub
@@ -86,14 +86,14 @@ US1 se integra antes de los repositorios SQL L9/L10 de Backend. US2 depende del 
 
 **Prueba independiente**: Revisar condiciones y permisos del workflow y verificar que una etiqueta publicada puede seleccionarse en Compose mediante `M3_API_IMAGE`.
 
-- [ ] T524 [US5] Parametrizar `image` de `api`, `migraciones` y `seed` en `docker-compose.yml` con `${M3_API_IMAGE:-m3-backend:local}`, conservar el build local desde `backend/Dockerfile` y permitir levantar una imagen descargada sin build.
-- [ ] T525 [US5] Agregar a `.github/workflows/ci.yml` un job de publicación dependiente de `ci`, limitado a eventos `push` en `dev`/`main`; autenticarse con secretos `DOCKERHUB_USERNAME`/`DOCKERHUB_TOKEN` y variable `DOCKERHUB_IMAGE`, publicar solo Backend con tag SHA completo y tag de rama, fijar acciones externas por SHA, usar permisos mínimos y no publicar en PR.
-- [ ] T526 [US5] Actualizar `DESPLIEGUE.md` (una sola vez, incluyendo `REDIS_*`, límites y las cuentas `M3_SERVICIO_*` que agregan T514 y T520) para documentar configuración de secretos/variable de Docker Hub, build local, `docker compose pull` y despliegue por tag SHA usando `M3_API_IMAGE`, sin incluir credenciales en texto plano.
+- [x] T524 [US5] Parametrizar `image` de `api`, `migraciones` y `seed` en `docker-compose.yml` con `${M3_API_IMAGE:-m3-backend:local}`, conservar el build local desde `backend/Dockerfile` y permitir levantar una imagen descargada sin build.
+- [x] T525 [US5] Agregar a `.github/workflows/ci.yml` un job de publicación dependiente de `ci`, limitado a eventos `push` en `dev`/`main`; autenticarse con `DOCKER_USERNAME`/`DOCKER_PASSWORD` (este último contiene un access token de Docker Hub), tomar el destino `usuario/repositorio` del secreto `DOCKER_IMAGE`, publicar solo Backend con tag SHA completo y tag de rama, fijar acciones externas por SHA, usar permisos mínimos y no publicar en PR.
+- [x] T526 [US5] Actualizar `DESPLIEGUE.md` (una sola vez, incluyendo `REDIS_*`, límites y las cuentas `M3_SERVICIO_*` que agregan T514 y T520) para documentar configuración de secretos Docker Hub, build local, `docker compose pull` y despliegue por tag SHA usando `M3_API_IMAGE`, sin incluir credenciales en texto plano.
 
 ## Fase 8: Pulido y coordinación transversal
 
 - [x] T527 Actualizar `specs/iteracion2-seguridad/quickstart.md` para que preparación de entorno, comandos Compose y resultados esperados coincidan con la configuración Redis, migración, seed, realm, rate limiting, smoke test y publicación de imagen.
-- [ ] T528 Ejecutar las validaciones de `specs/iteracion2-seguridad/quickstart.md`, migración/esquema/seed/realm, pruebas de rate limiting y contrato, `docker compose config` y smoke test; confirmar que `/salud` sigue disponible ante una falla Redis y que el workflow nunca publica en `pull_request`.
+- [x] T528 Ejecutar las validaciones de `specs/iteracion2-seguridad/quickstart.md`, migración/esquema/seed/realm, pruebas de rate limiting y contrato, `docker compose config` y smoke test; confirmar que `/salud` sigue disponible ante una falla Redis y que el workflow nunca publica en `pull_request`.
 
 ## Dependencias
 

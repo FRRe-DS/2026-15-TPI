@@ -2,9 +2,9 @@ from app.dominio.errores import NoEncontrado, PatenteDuplicada
 from app.dominio.vehiculo import TipoServicio as TipoServicioDominio
 from app.dominio.vehiculo import TipoVehiculo as TipoVehiculoDominio
 
-from tests.api.conftest import ID_CONDUCTOR, ID_VEHICULO
+from tests.ids import uid
 
-URL = f"/api/v1/conductores/{ID_CONDUCTOR}/vehiculos"
+URL = f"/api/v1/conductores/{uid(1)}/vehiculos"
 
 PAYLOAD = {
     "tipo": "AUTO",
@@ -20,17 +20,17 @@ def test_crea_vehiculo(client, casos, headers_conductor) -> None:
     respuesta = client.post(URL, json=PAYLOAD, headers=headers_conductor)
 
     assert respuesta.status_code == 201
-    assert respuesta.headers["location"] == f"{URL}/{ID_VEHICULO}"
+    assert respuesta.headers["location"] == f"/api/v1/conductores/{uid(1)}/vehiculos/{uid(5)}"
 
     cuerpo = respuesta.json()
-    assert cuerpo["id"] == str(ID_VEHICULO)
-    assert cuerpo["id_conductor"] == str(ID_CONDUCTOR)
+    assert cuerpo["id"] == str(uid(5))
+    assert cuerpo["id_conductor"] == str(uid(1))
     assert cuerpo["patente"] == "AB123CD"
     assert cuerpo["tipos_serv"] == [{"tipo": "PASAJEROS", "habilitado": False}]
 
     assert casos["registrar_vehiculo"].llamadas == [
         {
-            "id_conductor": ID_CONDUCTOR,
+            "id_conductor": uid(1),
             "tipo": TipoVehiculoDominio.AUTO,
             "patente": "AB123CD",
             "marca": "Toyota",
@@ -53,7 +53,7 @@ def test_sin_tipos_de_servicio_responde_400(client, headers_conductor) -> None:
 
 
 def test_conductor_inexistente_responde_404(client, casos, headers_conductor) -> None:
-    casos["registrar_vehiculo"].error = NoEncontrado(f"No existe el conductor {ID_CONDUCTOR}")
+    casos["registrar_vehiculo"].error = NoEncontrado("No existe el conductor 1")
 
     respuesta = client.post(URL, json=PAYLOAD, headers=headers_conductor)
 

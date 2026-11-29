@@ -3,7 +3,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from types import TracebackType
-from typing import Any, Self
+from typing import Self
 from uuid import UUID, uuid4
 
 from app.aplicacion.puertos.repositorio_calificaciones import RepositorioCalificaciones
@@ -26,7 +26,6 @@ from app.dominio.errores import CalificacionDuplicada, DniDuplicado, PatenteDupl
 from app.dominio.habilitacion import EstadoHabilitacion, EventoHabilitacion
 from app.dominio.solicitud import Solicitud
 from app.dominio.vehiculo import TipoServicio, TipoVehiculo, Vehiculo
-from app.infraestructura.db.ids import id_uuid_legacy
 
 
 @dataclass
@@ -42,14 +41,12 @@ class _Estado:
     documentos_vehiculo: dict[UUID, tuple[UUID, DocumentoVehiculo]] = field(default_factory=dict)
     eventos_conductor: dict[UUID, list[EventoHabilitacion]] = field(default_factory=dict)
     eventos_vehiculo: dict[UUID, list[EventoHabilitacion]] = field(default_factory=dict)
-    ultimo_id_evento_conductor: int = 0
-    ultimo_id_evento_vehiculo: int = 0
 
     def reemplazar_por(self, otro: "_Estado") -> None:
         self.__dict__.update(otro.__dict__)
 
 
-def _guardar(entidades: dict[UUID, Any], entidad: Any) -> Any:
+def _guardar(entidades: dict, entidad):
     """Alta si la entidad no tiene id (se lo asigna); actualizacion si ya lo tiene."""
     if entidad.id is None:
         entidad.id = uuid4()
@@ -184,21 +181,13 @@ class RepositorioHabilitacionesEnMemoria(RepositorioHabilitaciones):
         self._estado = estado
 
     def registrar_evento_conductor(self, id_conductor: UUID, evento: EventoHabilitacion) -> None:
-        self._estado.ultimo_id_evento_conductor += 1
         self._estado.eventos_conductor.setdefault(id_conductor, []).append(
-            replace(
-                evento,
-                id=id_uuid_legacy("evento_conductor", self._estado.ultimo_id_evento_conductor),
-            )
+            replace(evento, id=uuid4())
         )
 
     def registrar_evento_vehiculo(self, id_vehiculo: UUID, evento: EventoHabilitacion) -> None:
-        self._estado.ultimo_id_evento_vehiculo += 1
         self._estado.eventos_vehiculo.setdefault(id_vehiculo, []).append(
-            replace(
-                evento,
-                id=id_uuid_legacy("evento_vehiculo", self._estado.ultimo_id_evento_vehiculo),
-            )
+            replace(evento, id=uuid4())
         )
 
     def historial_conductor(self, id_conductor: UUID) -> list[EventoHabilitacion]:
@@ -213,13 +202,10 @@ class RepositorioSolicitudesEnMemoria(RepositorioSolicitudes):
         self._estado = estado
 
     def guardar(self, solicitud: Solicitud) -> Solicitud:
-        """Guarda la oferta con su `oferta_id`; no genera ids nuevos."""
-        assert solicitud.id is not None, "La oferta debe traer su oferta_id"
-        self._estado.solicitudes[solicitud.id] = solicitud
-        return solicitud
+        return _guardar(self._estado.solicitudes, solicitud)
 
-    def obtener(self, oferta_id: UUID) -> Solicitud | None:
-        return self._estado.solicitudes.get(oferta_id)
+    def obtener(self, id_solicitud: UUID) -> Solicitud | None:
+        return self._estado.solicitudes.get(id_solicitud)
 
     def listar_por_conductor(self, id_conductor: UUID) -> list[Solicitud]:
         return [s for s in self._estado.solicitudes.values() if s.id_conductor == id_conductor]
@@ -321,5 +307,5 @@ class UnidadDeTrabajoEnMemoria(UnidadDeTrabajo):
     def bloquear_vehiculo(self, id_conductor: UUID, id_vehiculo: UUID) -> Vehiculo | None:
         return self.vehiculos.obtener(id_conductor, id_vehiculo)
 
-    def bloquear_solicitud(self, oferta_id: UUID) -> Solicitud | None:
-        return self.solicitudes.obtener(oferta_id)
+    def bloquear_solicitud(self, id_solicitud: UUID) -> Solicitud | None:
+        return self.solicitudes.obtener(id_solicitud)

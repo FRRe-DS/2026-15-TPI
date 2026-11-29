@@ -2,9 +2,9 @@ from app.dominio.errores import NoEncontrado
 from app.dominio.habilitacion import EstadoHabilitacion as EstadoHabilitacionDominio
 from app.dominio.vehiculo import TipoVehiculo as TipoVehiculoDominio
 
-from tests.api.conftest import ID_CONDUCTOR, ID_VEHICULO
+from tests.ids import uid
 
-URL = f"/api/v1/conductores/{ID_CONDUCTOR}/vehiculos"
+URL = f"/api/v1/conductores/{uid(1)}/vehiculos"
 
 
 def test_lista_sin_filtros(client, casos, headers_conductor) -> None:
@@ -12,9 +12,9 @@ def test_lista_sin_filtros(client, casos, headers_conductor) -> None:
 
     assert respuesta.status_code == 200
     assert len(respuesta.json()) == 1
-    assert respuesta.json()[0]["id"] == str(ID_VEHICULO)
+    assert respuesta.json()[0]["id"] == str(uid(5))
     assert casos["listar_vehiculos"].llamadas == [
-        {"id_conductor": ID_CONDUCTOR, "tipo": None, "habilitacion": None}
+        {"id_conductor": uid(1), "tipo": None, "habilitacion": None}
     ]
 
 
@@ -28,7 +28,7 @@ def test_pasa_los_filtros_al_caso_de_uso(client, casos, headers_conductor) -> No
     assert respuesta.status_code == 200
     assert casos["listar_vehiculos"].llamadas == [
         {
-            "id_conductor": ID_CONDUCTOR,
+            "id_conductor": uid(1),
             "tipo": TipoVehiculoDominio.MOTO,
             "habilitacion": EstadoHabilitacionDominio.SUSPENDIDA,
         }
@@ -47,7 +47,7 @@ def test_tipo_invalido_responde_400(client, headers_conductor) -> None:
 
 
 def test_conductor_inexistente_responde_404(client, casos, headers_conductor) -> None:
-    casos["listar_vehiculos"].error = NoEncontrado(f"No existe el conductor {ID_CONDUCTOR}")
+    casos["listar_vehiculos"].error = NoEncontrado("No existe el conductor 1")
 
     respuesta = client.get(URL, headers=headers_conductor)
 

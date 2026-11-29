@@ -12,7 +12,7 @@ class RepositorioDocumentosVehiculo(ABC):
 
     @abstractmethod
     def listar_por_vehiculo(self, id_vehiculo: UUID) -> list[DocumentoVehiculo]:
-        """Lista los documentos del vehículo, en orden de alta."""
+        """Lista los documentos del vehículo, sin orden garantizado (los ids son UUID)."""
 
     @abstractmethod
     def listar_por_vehiculos(
@@ -21,5 +21,5 @@ class RepositorioDocumentosVehiculo(ABC):
         """Lista por lote los documentos de varios vehículos, en una sola consulta.
 
         Devuelve una clave por cada id pedido (lista vacía si no tiene documentos), cada lista
-        en orden de alta; con una secuencia vacía devuelve {}.
+        sin orden garantizado (los ids son UUID); con una secuencia vacía devuelve {}.
         """

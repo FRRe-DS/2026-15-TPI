@@ -16,7 +16,6 @@ nada. Lanza NoEncontrado si el vehiculo no existe o es de otro conductor.
 """
 
 from datetime import UTC, date, datetime
-from uuid import uuid4
 
 import pytest
 from app.aplicacion.casos_de_uso.registrar_documento_vehiculo import (
@@ -28,6 +27,7 @@ from app.dominio.documento_vehiculo import TipoDocumentoVehiculo
 from app.dominio.errores import DatosInvalidos, NoEncontrado
 from app.dominio.vehiculo import TipoServicio, TipoVehiculo, Vehiculo
 
+from tests.ids import uid
 from tests.unitarios.fakes.reloj_fijo import RelojFijo
 from tests.unitarios.fakes.repositorios_en_memoria import UnidadDeTrabajoEnMemoria
 
@@ -180,14 +180,12 @@ def test_lanza_no_encontrado_si_el_vehiculo_no_existe_y_no_guarda(registrar_docu
     conductor = sembrar_conductor(uow)
     sembrar_vehiculo(uow, conductor.id)
 
-    id_inexistente = uuid4()
-
     with pytest.raises(NoEncontrado):
         registrar_documento.ejecutar(
-            id_conductor=conductor.id, id_vehiculo=id_inexistente, **datos_del_documento()
+            id_conductor=conductor.id, id_vehiculo=uid(999), **datos_del_documento()
         )
 
-    assert uow.documentos_vehiculo.listar_por_vehiculo(id_inexistente) == []
+    assert uow.documentos_vehiculo.listar_por_vehiculo(uid(999)) == []
 
 
 def test_lanza_no_encontrado_si_el_vehiculo_es_de_otro_conductor_y_no_guarda(

@@ -1,7 +1,7 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Path, status
+from fastapi import APIRouter, Depends, status
 
 from app.api.dependencias import obtener_caso_registrar_licencia
 from app.api.esquemas.documento import (
@@ -25,7 +25,7 @@ router = APIRouter(tags=["Documentación"])
     dependencies=[Depends(requerir_conductor_propio_u_operador)],
 )
 def registrar_documentacion(
-    id_conductor: Annotated[UUID, Path()],
+    id_conductor: UUID,
     datos: DocumentoConductorCreate,
     caso: Annotated[RegistrarLicencia, Depends(obtener_caso_registrar_licencia)],
 ) -> DocumentoConductor:

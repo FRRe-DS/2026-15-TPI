@@ -18,10 +18,10 @@ Módulo **M3** de la plataforma distribuida de movilidad.
 - Registra conductores y vehículos (autos y motos) y guarda la licencia del conductor.
 - Un operador puede aprobar, observar, suspender o rechazar a un conductor o a un vehículo, siempre con un motivo y con historial.
 - Un conductor solo se aprueba si tiene la licencia vigente.
-- Expone una API REST de 19 endpoints ([ver contrato](#contrato-de-la-api)): 10 se construyeron en la Iteración 1 ([ver alcance](#alcance-de-la-iteración-1)) y los 9 restantes en la Iteración 2. Con la Iteración 2 el backend implementa los 19.
+- Expone una API REST de 17 endpoints ([ver contrato](#contrato-de-la-api)): 10 se construyeron en la Iteración 1 ([ver alcance](#alcance-de-la-iteración-1)) y los 7 restantes en la Iteración 2. Con la Iteración 2 el backend implementa los 17.
 - Cada pedido se autentica con un token JWT emitido por Keycloak, con roles de operador, de conductor y de servicio (cuenta técnica de lectura para M4) ([ver autenticación](#autenticación-y-roles)).
 - Tiene su propia base de datos PostgreSQL y no consulta datos de otros módulos ([ver base de datos](#base-de-datos)).
-- Una pantalla web muestra el listado de conductores ([ver frontend](#frontend)).
+- La web incluye listado de conductores y pantallas de login, estado, solicitudes y viaje ([ver frontend](#frontend)).
 - Todo se levanta con Docker Compose ([ver arranque rápido](#arranque-rápido)), y cada cambio pasa por un CI antes de integrarse.
 - Se integra con los módulos M1, M4, M5 y M6 ([ver integración](#integración-con-otros-módulos)).
 
@@ -50,7 +50,7 @@ Módulo **M3** de la plataforma distribuida de movilidad.
 
 ## Alcance de la Iteración 1
 
-La API de M3 tiene **19 endpoints propios**. La Iteración 1 cubrió **10** y la Iteración 2 sumó los otros **9** (tipos de servicio y documentación del vehículo, estado, ubicación, ofertas de M5 y calificaciones); la tabla de endpoints los marca con su iteración.
+La API de M3 tiene **17 endpoints propios**. La Iteración 1 cubrió **10** y la Iteración 2 sumó los otros **7** (tipos de servicio y documentación del vehículo, estado, ubicación y solicitudes); la tabla de endpoints los marca con su iteración.
 
 Los 10 endpoints de la Iteración 1:
 
@@ -155,12 +155,14 @@ El backend se divide en dos mitades que se comunican por interfaces (puertos) de
 | `GET` | `/conductores/{id_conductor}/estado` | Consultar el estado (`DESCONECTADO`, `CONECTADO`, `DISPONIBLE` u `OCUPADO`) y el vehículo activo (la ubicación va en `/ubicacion`). Lo consulta M4. | 2 |
 | `PATCH` | `/conductores/{id_conductor}/estado` | Actualizar estado, vehículo activo y ubicación. `OCUPADO` se pide desde `DISPONIBLE` después de aceptar una oferta en M5. | 2 |
 | `GET` | `/conductores/{id_conductor}/ubicacion` | Consultar la última ubicación registrada y su fecha (`null` si no hay). Lo consulta M4. | 2 |
-| `GET` | `/conductores/{id_conductor}/solicitudes` | Listar las ofertas que M5 envió al conductor. | 2 |
-| `POST` | `/solicitudes` | M5 envía un lote de ofertas; M3 las guarda como `PENDIENTE`. | 3 |
-| `POST` | `/conductores/{id_conductor}/calificaciones` | M2 registra la calificación del conductor por un viaje. | 3 |
-| `POST` | `/conductores/{id_conductor}/calificaciones-cliente` | El conductor califica al cliente al terminar un viaje. | 3 |
+| `GET` | `/conductores/{id_conductor}/solicitudes` | Listar solicitudes del conductor. | 2 |
+| `POST` | `/solicitudes` | Recibir el lote de ofertas de una solicitud (lo invoca M5). Contrato 3.0.0, pendiente de implementar. | 2 |
+| `POST` | `/conductores/{id_conductor}/calificaciones` | Registrar la calificación de un cliente al conductor (lo invoca M2). Contrato 3.0.0, pendiente de implementar. | 2 |
+| `POST` | `/conductores/{id_conductor}/calificaciones-cliente` | Guardar la calificación del conductor al cliente. Contrato 3.0.0, pendiente de implementar. | 2 |
 
-El contrato 3.0.0 reemplaza `conectado` y `disponible` por un único campo `estado`. La API devuelve `estado`, `puntaje_promedio`, `cantidad_calificaciones` y, en la lectura, `id_vehiculo_activo`. Todos los IDs son UUID: los claims `id_conductor` e `id_operador` del token también.
+Aceptar o rechazar una oferta lo hace el conductor en M5: `POST /solicitudes/{id_solicitud}` se retiró del contrato 3.0.0 y se retira del código en una PR siguiente.
+
+El contrato 1.2.0 reemplaza `conectado` y `disponible` por un único campo `estado`. La API ya devuelve solo `estado`, junto con `puntaje_promedio`, `cantidad_calificaciones` y, en la lectura, `id_vehiculo_activo`.
 
 ### Detalle de los endpoints
 
@@ -253,19 +255,17 @@ Todos los errores usan el mismo formato:
 | `400` | `SOLICITUD_INVALIDA` | La forma del pedido no cumple el contrato (DNI inválido, motivo vacío, sin tipos de servicio, etc.). |
 | `401` | `NO_AUTENTICADO` | Token ausente, malformado, con firma inválida, vencido o de otro emisor. |
 | `403` | `SIN_PERMISOS` | El rol no permite la operación. |
-| `403` | `ACCESO_PROHIBIDO` | El conductor intenta acceder a recursos de otro conductor o el token no trae un `id_conductor` con formato UUID. |
+| `403` | `ACCESO_PROHIBIDO` | El conductor intenta acceder a recursos de otro conductor o el token no trae un `id_conductor` UUID. |
 | `404` | `NO_ENCONTRADO` | El recurso no existe. |
 | `409` | `DNI_DUPLICADO` | Ya existe un conductor con ese DNI. |
 | `409` | `PATENTE_DUPLICADA` | Ya existe un vehículo con esa patente. |
 | `409` | `TRANSICION_INVALIDA` | La transición de habilitación no está permitida. |
-| `409` | `SOLICITUD_DUPLICADA` | Ya existe una oferta con el mismo `oferta_id` y datos distintos. |
-| `409` | `CALIFICACION_DUPLICADA` | El viaje ya fue calificado con otro puntaje o comentario. |
+| `409` | `SOLICITUD_YA_RESPONDIDA` | La solicitud ya fue aceptada o rechazada. |
+| `410` | `SOLICITUD_VENCIDA` | La oferta superó su vencimiento o ya figura como vencida. |
 | `422` | `LICENCIA_VIGENTE_REQUERIDA` | Se intenta aprobar un conductor sin licencia vigente. |
 | `422` | `DATOS_INVALIDOS` | Se incumple una regla de negocio (por ejemplo, vencimiento anterior a la emisión). |
-| `422` | `CONDUCTOR_NO_HABILITADO` | El conductor no cumple las condiciones para quedar disponible. |
-| `429` | `LIMITE_DE_SOLICITUDES` | Se alcanzó el límite de pedidos; reintente después de `Retry-After`. |
+| `422` | `CONDUCTOR_NO_HABILITADO` | El conductor no cumple las condiciones para quedar disponible o aceptar una solicitud. |
 | `500` | `ERROR_INTERNO` | Error inesperado. No expone detalles internos. |
-| `503` | `SERVICIO_TEMPORALMENTE_NO_DISPONIBLE` | El servicio no está disponible temporalmente. |
 
 El catálogo completo está en `specs/iteracion1/contracts/errores.md`.
 
@@ -278,9 +278,9 @@ El catálogo completo está en `specs/iteracion1/contracts/errores.md`.
 - Roles: **`operador`**, **`conductor`** y **`servicio`** (cuenta técnica de M4, solo lectura).
 - Las acciones de habilitación solo pueden hacerlas usuarios con rol `operador`.
 - El rol `servicio` solo puede leer conductores, vehículos, estado y ubicación; cualquier escritura responde `403 SIN_PERMISOS`.
-- Un conductor solo accede a lo suyo en todos los endpoints con `{id_conductor}`, incluidas sus ofertas y calificaciones. El `id_conductor` sale del claim UUID del token, no de lo que envíe el cliente; si pide datos de otro conductor, responde `403 ACCESO_PROHIBIDO`. El operador y el servicio no tienen esa restricción.
+- Un conductor solo accede a lo suyo en todos los endpoints con `{id_conductor}` y al responder solicitudes. El `id_conductor` sale del claim UUID del token, no de lo que envíe el cliente; si pide datos de otro conductor, responde `403 ACCESO_PROHIBIDO`. El operador y el servicio no tienen esa restricción.
 - `GET /conductores` es solo de operador y servicio. El alta de conductor la hacen el operador o el conductor.
-- El usuario operador tiene un atributo UUID `id_operador`, que Keycloak incluye en el token como un claim UUID. La API lo usa para registrar quién hizo cada acción.
+- El usuario operador tiene un atributo `id_operador` (UUID), que Keycloak incluye en el token como un claim de texto. La API lo usa para registrar quién hizo cada acción.
 
 **Realm de Keycloak** (`infra/keycloak/realm-m3.json`):
 
@@ -309,13 +309,11 @@ M3 tiene su **propia base de datos** y nunca consulta tablas de otro módulo (RN
 | `vehiculo_tipo_servicio` | Tipos de servicio de cada vehículo y si están habilitados. |
 | `documento_conductor` | Licencia del conductor. |
 | `vehiculo_documento` | Documentación del vehículo (`SEGURO`, `CEDULA_VERDE`, `VTV`). |
-| `solicitud` | Ofertas de viaje que M5 envió a cada conductor: `oferta_id` (PK), `solicitud_id`, tipo de vehículo, origen, destino, estado y vencimiento. |
-| `calificacion` | Puntaje (1 a 5) que un cliente dio al conductor en un viaje. |
-| `calificacion_cliente` | Puntaje y comentario opcional (hasta 500 caracteres) que el conductor dio al cliente. |
+| `solicitud` | Solicitudes de viaje de cada conductor, con su vencimiento y su respuesta. |
 | `habilitacion_evento_conductor` | Historial de habilitación del conductor. |
 | `habilitacion_evento_vehiculo` | Historial de habilitación del vehículo. |
 
-Todas las claves primarias y foráneas son UUID con `gen_random_uuid()` por defecto; los IDs históricos se convirtieron con `uuid5` y el seed usa el mismo helper. Hay restricciones `CHECK` en los estados de habilitación, el tipo de vehículo (`AUTO`/`MOTO`), los tipos de servicio (`PASAJEROS`/`ENVIOS`) y la acción. También hay claves foráneas.
+Hay restricciones `CHECK` en los estados de habilitación, el tipo de vehículo (`AUTO`/`MOTO`), los tipos de servicio (`PASAJEROS`/`ENVIOS`) y la acción. También hay claves foráneas.
 
 **Comandos**
 
@@ -324,7 +322,7 @@ alembic upgrade head     # crea el esquema
 alembic downgrade base   # lo elimina
 ```
 
-Las migraciones están en `infra/migraciones/` (`alembic.ini`, `env.py`, `versions/0001_esquema_inicial.py`, `versions/0002_iteracion2.py` y `versions/0003_uuid_contrato_3.py`).
+Las migraciones están en `infra/migraciones/` (`alembic.ini`, `env.py` y `versions/0001_esquema_inicial.py` y `versions/0002_iteracion2.py`).
 
 **Datos de prueba (seed)**
 
@@ -334,7 +332,6 @@ Las migraciones están en `infra/migraciones/` (`alembic.ini`, `env.py`, `versio
 - Al menos uno con licencia `VIGENTE` y otro con licencia `VENCIDO`.
 - Al menos uno en estado `DISPONIBLE`.
 - Al menos un vehículo.
-- Ofertas `PENDIENTE` vigentes y vencidas, y calificaciones de ambos sentidos.
 - Un evento `ALTA` por cada entidad.
 
 ---
@@ -375,9 +372,10 @@ Se trabaja con **TDD**: primero un test que falla, después el código mínimo p
 | API | `backend/tests/api/` | Endpoints, seguridad y errores, con casos de uso simulados y tokens de prueba. |
 | Integración | `backend/tests/integracion/` | Repositorios SQL contra PostgreSQL real (Testcontainers). |
 | Infraestructura | `backend/tests/infra/` | Bases, esquema, migraciones, seed y realm de Keycloak. |
-| Contrato | `backend/tests/contrato/` | Validez y ejemplos del OpenAPI. La suite automática contra respuestas reales queda para Iteración 2. |
-| Concurrencia (pendiente) | T104–T106 | Pruebas simultáneas de DNI, patente y habilitación para Iteración 2. |
-| Humo automático (pendiente) | T107 | El Compose se verificó manualmente; falta incorporar la prueba al CI. |
+| Contrato | `backend/tests/contrato/` | Validez, ejemplos y respuestas reales contra OpenAPI; las 17 operaciones están en alcance. |
+| Concurrencia | `backend/tests/integracion/concurrencia/` | Altas simultáneas de DNI y patente, habilitación y coordinación entre estado y aceptación de solicitudes. |
+| E2E | `backend/tests/e2e/` | Flujo de habilitación y permisos por rol contra API y Keycloak reales en Compose. |
+| Humo automático | `.github/scripts/humo.sh` | El job `entorno` levanta Compose y comprueba salud, autenticación y límites de solicitudes. |
 
 ### Comandos
 
@@ -385,25 +383,27 @@ Se trabaja con **TDD**: primero un test que falla, después el código mínimo p
 cd backend
 uv sync --frozen --all-groups                          # instalar todos los stacks
 uv run pytest tests/unitarios --cov=app         # tests unitarios con cobertura
-uv run pytest --cov --cov-fail-under=65                 # toda la suite con cobertura mínima
+uv run pytest --ignore=tests/e2e --cov=app --cov-fail-under=65 # suite con cobertura; E2E en Compose
 ```
 
-**Cobertura:** mínimo **65%** en la API (`fail_under = 65` en `backend/.coveragerc`). El objetivo es estar entre 65% y 70% o más sobre lo implementado.
+**Cobertura:** el umbral vigente es **65 %** (`backend/.coveragerc` y CI). En el CI de `dev` del 13/11/2026 (commit `68be2cd`) pasaron 1392 tests de backend con **98,13 %** de cobertura, 16 E2E y 181 tests de frontend. Estos resultados corresponden a ese commit.
     
 
 ---
 
 ## Frontend
 
-Una sola pantalla que muestra el **listado de conductores** consumiendo la API.
+La interfaz incluye el **listado de conductores** para operador o servicio y las pantallas del conductor: **login, estado operativo, solicitudes y viaje en curso**. El prototipo visual se puede consultar en `/diseno`.
 
 - Stack: Next.js 16.4, React y React DOM 19.3, TypeScript 5.9, Node 24 (`.nvmrc`). Tests con Vitest y Testing Library.
 - La pantalla (`frontend/src/app/page.tsx`) es un **componente de servidor**: el servidor de Next pide el token a Keycloak y llama a la API, así que las credenciales nunca llegan al navegador.
 - El token se pide a `/realms/m3/protocol/openid-connect/token` con concesión de contraseña y se reutiliza hasta su vencimiento.
 - Muestra nombre, apellido, DNI y habilitación de cada conductor. Tiene un estado vacío ("No hay conductores") y un estado de error con un mensaje claro.
-- Los IDs de conductores y vehículos se manejan como UUID (`string`), igual que en el contrato 3.0.0.
+- Las pantallas del conductor usan una sesión en cookie `httpOnly`. El login del conductor es independiente de la cuenta técnica que usa el listado.
+- `USE_MOCK=true` permite recorrer las pantallas con datos simulados. Los componentes y utilidades de ubicación simulada tienen pruebas aisladas; su conexión al recorrido de pantallas y la validación integral siguen pendientes.
+- Ver [frontend/README.md](./frontend/README.md) para los modos de ejecución y el recorrido. T733–T740 mantienen pendiente la validación con los servicios reales.
 
-**Variables de entorno** (`frontend/.env.example`): `API_URL`, `KEYCLOAK_URL`, `KEYCLOAK_REALM`, `KEYCLOAK_CLIENT_ID`, `KEYCLOAK_CLIENT_SECRET`, `TEST_USER`, `TEST_PASSWORD`.
+**Variables de entorno** (`frontend/.env.example`): `USE_MOCK`, `API_URL`, `KEYCLOAK_URL`, `KEYCLOAK_REALM`, `KEYCLOAK_CLIENT_ID`, `KEYCLOAK_CLIENT_SECRET`, `TEST_USER`, `TEST_PASSWORD`. `TEST_USER` debe ser una cuenta con rol operador o servicio para el listado.
 
 **Scripts**
 
@@ -424,11 +424,11 @@ Según la consigna, las integraciones clave de M3 son **M1, M4, M5 y M6**. Esta 
 |---|---|---|
 | **M1 - Identidad y Acceso** | Todos los endpoints usan seguridad `bearerAuth` (JWT). | ⚠️ *Por definir.* |
 | **M4 - Ubicación y Disponibilidad** | Consulta `GET /conductores/{id_conductor}/estado` y `GET /conductores/{id_conductor}/ubicacion`, con rol `servicio` de solo lectura. | M4 lee estado y ubicación de M3; no hay operaciones de escritura de M4 en el contrato. |
-| **M5 - Solicitud y Despacho** | `POST /solicitudes` y `GET /conductores/{id_conductor}/solicitudes`. | M5 envía ofertas con UUID; M3 las guarda y las lista. M5 gestiona la aceptación o el rechazo con `POST /ofertas/{oferta_id}/responder`, fuera de M3. |
-| **M2 - Calificaciones** | `POST /conductores/{id_conductor}/calificaciones` y `POST /conductores/{id_conductor}/calificaciones-cliente`. | M2 registra la calificación al conductor; el conductor registra la del cliente. |
-| **M6 - Viajes y Ciclo de Vida** | Sin operaciones propias en M3. | El viaje se gestiona en M6; M3 solo guarda calificaciones referidas al `id_viaje` (UUID) y calcula el puntaje promedio. |
+| **M5 - Solicitud y Despacho** | `POST /solicitudes` (M5 envía el lote de ofertas) y `GET /conductores/{id_conductor}/solicitudes`. | M5 origina las ofertas; M3 las guarda y las lista. El conductor las acepta o rechaza en M5 y la app informa `OCUPADO` por `PATCH`. |
+| **M6 - Viajes y Ciclo de Vida** | Sin operaciones de M3: la app del conductor llama directo a M6 (llegada, finalización y cancelación) y después informa el estado a M3. | M3 no consume ni expone operaciones de viaje. |
+| **M2 - Clientes** | `POST /conductores/{id_conductor}/calificaciones` (rol `servicio`). | M2 registra la calificación que un cliente le da al conductor. |
 
-Las 19 operaciones propias y sus permisos se definen en [`docs/contract/openapi.yaml`](./docs/contract/openapi.yaml). No se agregan rutas de escritura para M4 ni M6.
+Las operaciones propias y sus permisos se definen en [`docs/contract/openapi.yaml`](./docs/contract/openapi.yaml). M4 y M6 no escriben en M3; M5 y M2 escriben solo las ofertas y las calificaciones.
 
 ---
 
@@ -502,7 +502,7 @@ uv run python ../infra/seed/cargar_datos.py
 
 ### Integración verificada (22/10/2026)
 
-Se verificaron PostgreSQL, migraciones, seed idempotente, Keycloak con tokens reales y la API en Compose. Se recorrieron las 19 operaciones del contrato y se validaron sus respuestas reales contra OpenAPI, incluidos errores y eventos con ID UUID. El frontend se ejecutó con `npm run dev` y mostró conductores reales.
+Se verificaron PostgreSQL, migraciones, seed idempotente, Keycloak con tokens reales y la API en Compose. Se recorrieron las 10 operaciones del alcance y se validaron 17 respuestas reales contra OpenAPI, incluidos errores y eventos con ID entero. El frontend se ejecutó con `npm run dev` y mostró conductores reales.
 
 El frontend también puede levantarse por separado, fuera de Compose, para desarrollar con recarga en caliente (en ese caso conviene bajar el servicio con `docker compose stop frontend`):
 
@@ -514,8 +514,8 @@ cp .env.example .env.local
 npm run dev
 ```
 
-Usar `API_URL=http://localhost:8080/api/v1`, `KEYCLOAK_URL=http://localhost:8081`, `KEYCLOAK_REALM=m3`, `KEYCLOAK_CLIENT_ID=m3-api`, el mismo `KEYCLOAK_M3_CLIENT_SECRET`, `TEST_USER=conductor.m3` y la clave `M3_CONDUCTOR_PASSWORD` del `.env` de la raíz. Next protege estas variables en el servidor. Si el puerto 3000 está ocupado, npm informa el puerto alternativo.
+Usar `USE_MOCK=false`, `API_URL=http://localhost:8080/api/v1`, `KEYCLOAK_URL=http://localhost:8081`, `KEYCLOAK_REALM=m3`, `KEYCLOAK_CLIENT_ID=m3-api`, el mismo `KEYCLOAK_M3_CLIENT_SECRET`, `TEST_USER=operador.m3` y la clave `M3_OPERADOR_PASSWORD` del `.env` de la raíz. Para el login del conductor en `/login`, usar `conductor.m3` y `M3_CONDUCTOR_PASSWORD`. Next mantiene los secretos en el servidor. Si el puerto 3000 está ocupado, npm informa el puerto alternativo.
 
 El CI instala todos los grupos de dependencias y ejecuta la suite completa con Docker y cobertura mínima del 65 %, la validación del contrato, lint y formato, más lint, tests y build del frontend.
 
-Quedan para Iteración 2 los tests automáticos de contrato contra la API real (T098–T103), concurrencia (T104–T106), humo de Compose en CI (T107), protección de ramas (T108) y las tareas de cierre que siguen sin marcar. La validación manual no reemplaza esas tareas. No se abre una PR a main en esta integración.
+T098–T108 figuran completadas en el seguimiento de Iteración 1: contrato con respuestas reales, concurrencia, humo en CI y protección de ramas. En Testing de Iteración 2 siguen abiertas T605–T607 (RabbitMQ, bloqueadas por decisión de alcance) y T608–T610 (contratos bilaterales pendientes). En Frontend siguen abiertas T733–T740; las pruebas aisladas no reemplazan ese recorrido integral.

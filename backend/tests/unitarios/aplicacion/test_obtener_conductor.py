@@ -13,7 +13,6 @@ ya los dejaron soportados, asi que pasan de entrada, sin fase Red, y T346 no req
 
 from datetime import UTC, date, datetime
 from decimal import Decimal
-from uuid import UUID, uuid4
 
 import pytest
 from app.aplicacion.casos_de_uso.obtener_conductor import ObtenerConductor
@@ -23,6 +22,7 @@ from app.dominio.errores import NoEncontrado
 from app.dominio.habilitacion import EstadoHabilitacion
 from app.dominio.vehiculo import TipoServicio, TipoVehiculo, Vehiculo
 
+from tests.ids import uid
 from tests.unitarios.fakes.reloj_fijo import RelojFijo
 from tests.unitarios.fakes.repositorios_en_memoria import UnidadDeTrabajoEnMemoria
 
@@ -109,7 +109,7 @@ def test_devuelve_estado_vehiculo_activo_y_puntajes_con_los_valores_guardados(
         uow,
         "30123456",
         estado=EstadoConductor.OCUPADO,
-        id_vehiculo_activo=uuid4(),
+        id_vehiculo_activo=uid(7),
         suma_puntajes=14,
         cantidad_calificaciones=3,
     )
@@ -117,8 +117,7 @@ def test_devuelve_estado_vehiculo_activo_y_puntajes_con_los_valores_guardados(
     conductor = obtener_conductor.ejecutar(id_conductor=guardado.id).conductor
 
     assert conductor.estado is EstadoConductor.OCUPADO
-    assert isinstance(conductor.id_vehiculo_activo, UUID)
-    assert conductor.id_vehiculo_activo == guardado.id_vehiculo_activo
+    assert conductor.id_vehiculo_activo == uid(7)
     assert conductor.suma_puntajes == 14
     assert conductor.cantidad_calificaciones == 3
     assert conductor.puntaje_promedio == Decimal("4.67")
@@ -177,4 +176,4 @@ def test_lanza_no_encontrado_si_el_conductor_no_existe(obtener_conductor, uow):
     guardar_conductor(uow, "30000001")
 
     with pytest.raises(NoEncontrado):
-        obtener_conductor.ejecutar(id_conductor=uuid4())
+        obtener_conductor.ejecutar(id_conductor=uid(999))

@@ -3,6 +3,7 @@ import { render, screen } from "@testing-library/react";
 import Page from "./page";
 import * as apiModule from "../lib/api";
 import type { ConductorConUbicacion } from "../lib/tipos";
+import { uid } from "../mocks/ids.mock";
 
 describe("Page (Server Component)", () => {
   beforeEach(() => {
@@ -12,15 +13,14 @@ describe("Page (Server Component)", () => {
   it("obtiene los datos en el servidor y renderiza el listado", async () => {
     const mockConductores: ConductorConUbicacion[] = [
       {
-        id: "f63081d8-0a92-5d4b-b95c-24478eef301c",
+        id: uid(1),
         dni: "12345678",
         nombre: "María",
         apellido: "González",
         telefono: "1198765432",
         email: "maria@example.com",
         habilitacion: "APROBADA",
-        conectado: true,
-        disponible: false,
+        estado: "CONECTADO",
         documentos: [],
         vehiculos: [],
       },

@@ -19,12 +19,13 @@ from app.dominio.errores import CalificacionDuplicada, DatosInvalidos, NoEncontr
 from fastapi.testclient import TestClient
 
 from tests.api.conftest import (
-    ID_CONDUCTOR,
     CasoDeUsoFalso,
     devolver_caso,
     instalar_limitador_falso,
 )
+from tests.ids import uid
 
+ID_CONDUCTOR = uid(1)
 CALIFICACIONES = "/api/v1/conductores/{id_conductor}/calificaciones"
 CALIFICACIONES_CLIENTE = "/api/v1/conductores/{id_conductor}/calificaciones-cliente"
 FECHA = datetime(2026, 11, 20, 22, 10, tzinfo=UTC)

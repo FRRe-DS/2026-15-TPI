@@ -9,9 +9,11 @@ from uuid import UUID
 import httpx
 import pytest
 from fastapi.testclient import TestClient
-from tests.api.conftest import ID_OPERADOR
+from tests.ids import uid
 
 pytestmark = pytest.mark.integration
+
+ID_OPERADOR = uid(7)
 
 
 def _url_vehiculos(id_conductor: UUID | str) -> str:

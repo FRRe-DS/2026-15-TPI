@@ -1,5 +1,4 @@
-from datetime import UTC, date, datetime
-from uuid import uuid4
+from datetime import date
 
 import pytest
 from app.api.esquemas.conductor import ConductorCreate, EstadoOperativo, conductor_desde_detalle
@@ -18,28 +17,14 @@ from app.api.esquemas.habilitacion import (
 from app.api.esquemas.solicitud import (
     EstadoSolicitud as EstadoSolicitudEsquema,
 )
-from app.api.esquemas.solicitud import (
-    LoteOfertas,
-    OfertaDelLote,
-    ResultadoLoteOfertas,
-    ofertas_del_lote,
-    resultado_desde_dominio,
-    solicitud_desde_dominio,
-)
-from app.api.esquemas.solicitud import (
-    Solicitud as SolicitudRespuesta,
-)
-from app.api.esquemas.vehiculo import TipoServicioHabilitado, VehiculoCreate
+from app.api.esquemas.solicitud import Solicitud as SolicitudRespuesta
+from app.api.esquemas.vehiculo import TipoServicioHabilitado, TipoVehiculo, VehiculoCreate
 from app.api.esquemas.vehiculo import Vehiculo as VehiculoRespuesta
 from app.aplicacion.casos_de_uso.resultados import ConductorDetalle
-from app.aplicacion.casos_de_uso.resultados import ResultadoLoteOfertas as ResultadoDominio
 from app.dominio.conductor import Conductor, EstadoConductor
-from app.dominio.solicitud import Solicitud as SolicitudDominio
-from app.dominio.vehiculo import TipoVehiculo
 from pydantic import ValidationError
 
-ID_CONDUCTOR = uuid4()
-ID_VEHICULO = uuid4()
+from tests.ids import uid
 
 
 @pytest.mark.parametrize("dni", ["1234567", "12345678"])
@@ -99,7 +84,7 @@ def test_estado_operativo_del_conductor_se_deriva_de_su_estado_actual(
         telefono="3415550000",
         email="ana@example.com",
     )
-    conductor.id = ID_CONDUCTOR
+    conductor.id = uid(1)
     conductor.estado = estado_dominio
 
     respuesta = conductor_desde_detalle(
@@ -119,7 +104,7 @@ def _detalle_de(**cambios):
         telefono="3415550000",
         email="ana@example.com",
     )
-    conductor.id = ID_CONDUCTOR
+    conductor.id = uid(1)
     for campo, valor in cambios.items():
         setattr(conductor, campo, valor)
     return ConductorDetalle(conductor=conductor, documentos=[], vehiculos=[])
@@ -141,9 +126,9 @@ def test_el_puntaje_promedio_y_la_cantidad_salen_del_dominio() -> None:
 
 
 def test_el_vehiculo_activo_sale_del_dominio() -> None:
-    respuesta = conductor_desde_detalle(_detalle_de(id_vehiculo_activo=ID_VEHICULO))
+    respuesta = conductor_desde_detalle(_detalle_de(id_vehiculo_activo=uid(7)))
 
-    assert respuesta.id_vehiculo_activo == ID_VEHICULO
+    assert respuesta.id_vehiculo_activo == uid(7)
 
 
 def test_el_alta_devuelve_conductor_sin_ubicacion_ni_vehiculo_activo() -> None:
@@ -164,7 +149,7 @@ def test_el_puntaje_promedio_se_acota_de_1_a_5(puntaje: float) -> None:
 
     with pytest.raises(ValidationError):
         ConductorRespuesta(
-            id=ID_CONDUCTOR,
+            id=uid(1),
             dni="12345678",
             nombre="Ana",
             apellido="Pérez",
@@ -329,7 +314,7 @@ def test_estado_operativo_tiene_los_cuatro_estados() -> None:
 
 def test_estado_conductor_no_incluye_la_ubicacion() -> None:
     respuesta = EstadoConductorRespuesta(
-        id_conductor=ID_CONDUCTOR,
+        id_conductor=uid(1),
         estado="DISPONIBLE",
         actualizado="2026-11-02T01:30:00Z",
     )
@@ -345,7 +330,7 @@ def test_estado_conductor_no_incluye_la_ubicacion() -> None:
 
 def test_ubicacion_conductor_admite_los_tres_campos_nulos() -> None:
     ubicacion = UbicacionConductor(
-        id_conductor=ID_CONDUCTOR, latitud=None, longitud=None, fecha_act_ubic=None
+        id_conductor=uid(1), latitud=None, longitud=None, fecha_act_ubic=None
     )
 
     assert ubicacion.latitud is None
@@ -358,9 +343,14 @@ def test_estado_request_exige_al_menos_un_campo() -> None:
         EstadoConductorRequest()
 
 
-@pytest.mark.parametrize("estado", ["DESCONECTADO", "CONECTADO", "DISPONIBLE", "OCUPADO"])
+@pytest.mark.parametrize("estado", ["DESCONECTADO", "CONECTADO", "DISPONIBLE"])
 def test_estado_request_admite_los_estados_pedibles(estado: str) -> None:
     assert EstadoConductorRequest(estado=estado).estado.value == estado
+
+
+def test_estado_request_rechaza_ocupado() -> None:
+    with pytest.raises(ValidationError):
+        EstadoConductorRequest(estado="OCUPADO")
 
 
 def test_estado_request_admite_solo_el_vehiculo_activo_incluso_nulo() -> None:
@@ -404,44 +394,21 @@ def test_estado_request_no_admite_nulos_en_estado_ni_en_coordenadas(datos: dict)
         EstadoConductorRequest(**datos)
 
 
-SOLICITUD_ID = uuid4()
-OFERTA_ID = uuid4()
-ID_CONDUCTOR_OFERTADO = uuid4()
-VENCE = datetime(2026, 10, 3, 18, 45, 30, tzinfo=UTC)
-
-
-def solicitud_de_dominio(**cambios) -> SolicitudDominio:
-    datos = {
-        "id": OFERTA_ID,
-        "solicitud_id": SOLICITUD_ID,
-        "id_conductor": ID_CONDUCTOR_OFERTADO,
-        "tipo_vehiculo": TipoVehiculo.AUTO,
-        "origen_latitud": -34.6037,
-        "origen_longitud": -58.3816,
-        "destino_latitud": -34.6038,
-        "destino_longitud": -58.3817,
-        "vence_en": VENCE,
-    }
-    datos.update(cambios)
-    return SolicitudDominio(**datos)
-
-
-def lote_valido(**cambios) -> dict:
-    datos = {
-        "solicitud_id": SOLICITUD_ID,
-        "origen_latitud": -34.6037,
-        "origen_longitud": -58.3816,
-        "destino_latitud": -34.6038,
-        "destino_longitud": -58.3817,
-        "tipo_vehiculo": "AUTO",
-        "ofertas": [{"oferta_id": OFERTA_ID, "conductor_id": ID_CONDUCTOR_OFERTADO}],
-        "vence_en": "2026-10-03T18:45:30Z",
-    }
-    datos.update(cambios)
-    return datos
-
-
 def test_solicitud_tiene_los_campos_del_contrato() -> None:
+    solicitud = SolicitudRespuesta(
+        oferta_id=uid(340),
+        solicitud_id=uid(341),
+        id_conductor=uid(15),
+        tipo_vehiculo="AUTO",
+        origen_latitud=-34.6037,
+        origen_longitud=-58.3816,
+        destino_latitud=-34.6038,
+        destino_longitud=-58.3817,
+        estado="PENDIENTE",
+        vence_en="2026-10-03T18:45:30Z",
+    )
+
+    assert solicitud.tipo_vehiculo is TipoVehiculo.AUTO
     assert set(SolicitudRespuesta.model_fields) == {
         "oferta_id",
         "solicitud_id",
@@ -456,74 +423,8 @@ def test_solicitud_tiene_los_campos_del_contrato() -> None:
     }
 
 
-def test_estado_solicitud_tiene_solo_pendiente_y_vencida() -> None:
+def test_estado_solicitud_tiene_los_dos_estados_del_contrato() -> None:
     assert {estado.value for estado in EstadoSolicitudEsquema} == {"PENDIENTE", "VENCIDA"}
-
-
-def test_solicitud_desde_dominio_expone_los_uuids_y_la_oferta() -> None:
-    respuesta = solicitud_desde_dominio(solicitud_de_dominio())
-
-    assert respuesta.oferta_id == OFERTA_ID
-    assert respuesta.solicitud_id == SOLICITUD_ID
-    assert respuesta.id_conductor == ID_CONDUCTOR_OFERTADO
-    assert respuesta.tipo_vehiculo.value == "AUTO"
-    assert respuesta.estado is EstadoSolicitudEsquema.PENDIENTE
-    assert respuesta.vence_en == VENCE
-
-
-def test_lote_valido_y_conversion_de_ofertas() -> None:
-    lote = LoteOfertas(**lote_valido())
-
-    assert lote.solicitud_id == SOLICITUD_ID
-    assert lote.vence_en == VENCE
-    assert ofertas_del_lote(lote)[0].oferta_id == OFERTA_ID
-    assert ofertas_del_lote(lote)[0].conductor_id == ID_CONDUCTOR_OFERTADO
-
-
-@pytest.mark.parametrize(
-    "cambio",
-    [
-        {"solicitud_id": "no-uuid"},
-        {"ofertas": [{"oferta_id": "no-uuid", "conductor_id": str(ID_CONDUCTOR_OFERTADO)}]},
-        {"ofertas": []},
-        {"ofertas": [{"oferta_id": str(uuid4()), "conductor_id": str(uuid4())}] * 51},
-        {"origen_latitud": 91},
-        {"origen_longitud": -181},
-        {"destino_latitud": 91},
-        {"destino_longitud": 181},
-        {"vence_en": "2026-10-03T18:45:30"},
-    ],
-    ids=[
-        "solicitud-id",
-        "oferta-id",
-        "sin-ofertas",
-        "demasiadas-ofertas",
-        "latitud",
-        "longitud",
-        "destino-latitud",
-        "destino-longitud",
-        "vence-sin-zona",
-    ],
-)
-def test_lote_rechaza_datos_fuera_del_contrato(cambio: dict) -> None:
-    with pytest.raises(ValidationError):
-        LoteOfertas(**lote_valido(**cambio))
-
-
-def test_oferta_del_lote_exige_los_dos_uuids() -> None:
-    with pytest.raises(ValidationError):
-        OfertaDelLote(oferta_id=str(OFERTA_ID), conductor_id="no-uuid")
-
-
-def test_resultado_del_lote_us_uuids_y_cuenta_ofertas() -> None:
-    resultado = resultado_desde_dominio(
-        ResultadoDominio(solicitud_id=SOLICITUD_ID, ofertas_recibidas=2)
-    )
-
-    assert resultado.solicitud_id == SOLICITUD_ID
-    assert resultado.ofertas_recibidas == 2
-    with pytest.raises(ValidationError):
-        ResultadoLoteOfertas(solicitud_id=SOLICITUD_ID, ofertas_recibidas=0)
 
 
 def test_tipo_servicio_habilitado_tiene_tipo_y_habilitado() -> None:
@@ -575,29 +476,29 @@ def test_documento_vehiculo_exige_los_campos_obligatorios() -> None:
 
 def test_documento_vehiculo_de_respuesta_suma_id_vehiculo_y_estado() -> None:
     documento = DocumentoVehiculoRespuesta(
-        **DOCUMENTO_VEHICULO, id_vehiculo=ID_VEHICULO, estado="VENCIDO"
+        **DOCUMENTO_VEHICULO, id_vehiculo=uid(5), estado="VENCIDO"
     )
 
-    assert documento.id_vehiculo == ID_VEHICULO
+    assert documento.id_vehiculo == uid(5)
     assert documento.estado.value == "VENCIDO"
 
 
 def test_vehiculo_incluye_los_documentos_con_su_estado() -> None:
     vehiculo = VehiculoRespuesta(
-        id=ID_VEHICULO,
-        id_conductor=ID_CONDUCTOR,
+        id=uid(5),
+        id_conductor=uid(1),
         tipo="AUTO",
         patente="AB123CD",
         marca="Toyota",
         modelo="Corolla",
         anio=2020,
         tipos_serv=[{"tipo": "PASAJEROS", "habilitado": True}],
-        documentos=[{**DOCUMENTO_VEHICULO, "id_vehiculo": ID_VEHICULO, "estado": "VIGENTE"}],
+        documentos=[{**DOCUMENTO_VEHICULO, "id_vehiculo": str(uid(5)), "estado": "VIGENTE"}],
         habilitacion="APROBADA",
     )
 
     assert vehiculo.documentos[0].estado.value == "VIGENTE"
-    assert vehiculo.documentos[0].id_vehiculo == ID_VEHICULO
+    assert vehiculo.documentos[0].id_vehiculo == uid(5)
 
 
 def test_la_respuesta_no_revalida_el_esquema_de_la_url_ya_guardada() -> None:
@@ -614,10 +515,10 @@ def test_la_respuesta_no_revalida_el_esquema_de_la_url_ya_guardada() -> None:
         fecha_emision=date(2020, 1, 1),
         fecha_vencimiento=date(2030, 1, 1),
         url_archivo="ftp://archivos.example/licencia.pdf",
-        id=uuid4(),
+        id=uid(10),
     )
 
-    respuesta = documento_desde_dominio(ID_CONDUCTOR, documento, EstadoDocumento.VIGENTE)
+    respuesta = documento_desde_dominio(uid(1), documento, EstadoDocumento.VIGENTE)
 
     assert str(respuesta.url_archivo) == "ftp://archivos.example/licencia.pdf"
 

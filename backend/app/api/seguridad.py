@@ -28,7 +28,6 @@ from app.aplicacion.politicas.acceso import (
     ROLES_LISTAR_CONDUCTORES,
     ROLES_SOLO_SERVICIO,
     Identidad,
-    uuid_valido,
     verificar_acceso,
     verificar_rol,
 )
@@ -171,14 +170,20 @@ def requerir_operador(
         raise sin_permisos("Se requiere el rol operador para esta acción")
 
     id_operador = usuario.get("id_operador")
-    if uuid_valido(id_operador) is None:
+    if _uuid_o_none(id_operador) is None:
         raise sin_permisos("El operador debe tener un id_operador UUID")
 
     return usuario
 
 
 def _uuid_o_none(valor: Any) -> UUID | None:
-    return uuid_valido(valor)
+    """Interpreta un claim como UUID; cualquier otro valor se descarta."""
+    if not isinstance(valor, str):
+        return None
+    try:
+        return UUID(valor)
+    except ValueError:
+        return None
 
 
 def identidad_del_payload(payload: dict[str, Any]) -> Identidad:
@@ -211,8 +216,8 @@ def requerir_operador_o_conductor(
 ) -> Identidad:
     """Operaciones de operador o conductor sin id de conductor en la ruta.
 
-    Es el alta de conductores: usa `ROLES_ALTA_CONDUCTOR`, así que cambiar ese conjunto
-    cambia la fila correspondiente de la matriz. El servicio no escribe.
+    Son el alta (1) y responder una solicitud (17): ambas usan `ROLES_ALTA_CONDUCTOR`, así que
+    cambiar ese conjunto cambia las dos filas de la matriz. El servicio no escribe.
     """
     verificar_rol(identidad, ROLES_ALTA_CONDUCTOR)
     return identidad

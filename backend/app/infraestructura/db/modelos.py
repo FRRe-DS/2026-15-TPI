@@ -104,7 +104,6 @@ class Conductor(Base):
     id_conductor: Mapped[UUID] = mapped_column(
         Uuid, primary_key=True, server_default=text("gen_random_uuid()")
     )
-    numero_registro: Mapped[int] = mapped_column(BigInteger, Identity(), nullable=False)
     dni: Mapped[str] = mapped_column(String(8), nullable=False)
     nombre: Mapped[str] = mapped_column(String(100), nullable=False)
     apellido: Mapped[str] = mapped_column(String(100), nullable=False)
@@ -403,7 +402,7 @@ class HabilitacionEventoConductor(Base):
     id_evento: Mapped[UUID] = mapped_column(
         Uuid, primary_key=True, server_default=text("gen_random_uuid()")
     )
-    numero_registro: Mapped[int] = mapped_column(BigInteger, Identity(), nullable=False)
+    secuencia: Mapped[int] = mapped_column(BigInteger, Identity(always=True), nullable=False)
     id_conductor: Mapped[UUID] = mapped_column(
         Uuid,
         ForeignKey(
@@ -441,7 +440,7 @@ class HabilitacionEventoVehiculo(Base):
     id_evento: Mapped[UUID] = mapped_column(
         Uuid, primary_key=True, server_default=text("gen_random_uuid()")
     )
-    numero_registro: Mapped[int] = mapped_column(BigInteger, Identity(), nullable=False)
+    secuencia: Mapped[int] = mapped_column(BigInteger, Identity(always=True), nullable=False)
     id_vehiculo: Mapped[UUID] = mapped_column(
         Uuid,
         ForeignKey(

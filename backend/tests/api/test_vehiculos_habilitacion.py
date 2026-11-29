@@ -8,23 +8,23 @@ from app.dominio.habilitacion import (
     EventoHabilitacion,
 )
 
-from tests.api.conftest import ID_CONDUCTOR, ID_OPERADOR, ID_VEHICULO
+from tests.ids import uid
 
-URL = f"/api/v1/conductores/{ID_CONDUCTOR}/vehiculos/{ID_VEHICULO}/habilitacion"
+URL = f"/api/v1/conductores/{uid(1)}/vehiculos/{uid(5)}/habilitacion"
 
 EVENTO = EventoHabilitacion(
     accion=AccionHabilitacion.APROBAR,
     estado_anterior=EstadoHabilitacion.PENDIENTE,
     estado_nuevo=EstadoHabilitacion.APROBADA,
     motivo="Vehículo en regla",
-    id_operador=ID_OPERADOR,
+    id_operador=uid(7),
     fecha=datetime(2026, 10, 22, 12, 0, tzinfo=UTC),
 )
 
 
 def test_operador_habilita_vehiculo(client, casos, headers_operador) -> None:
     casos["accionar_habilitacion_vehiculo"].resultado = HabilitacionVehiculoEventos(
-        id_vehiculo=ID_VEHICULO,
+        id_vehiculo=uid(5),
         estado=EstadoHabilitacion.APROBADA,
         eventos=[EVENTO],
     )
@@ -37,18 +37,18 @@ def test_operador_habilita_vehiculo(client, casos, headers_operador) -> None:
 
     assert respuesta.status_code == 200
     cuerpo = respuesta.json()
-    assert cuerpo["id_vehiculo"] == str(ID_VEHICULO)
+    assert cuerpo["id_vehiculo"] == str(uid(5))
     assert cuerpo["estado"] == "APROBADA"
     assert cuerpo["eventos"][0]["accion"] == "APROBAR"
-    assert cuerpo["eventos"][0]["id_operador"] == str(ID_OPERADOR)
+    assert cuerpo["eventos"][0]["id_operador"] == str(uid(7))
 
     assert casos["accionar_habilitacion_vehiculo"].llamadas == [
         {
-            "id_conductor": ID_CONDUCTOR,
-            "id_vehiculo": ID_VEHICULO,
+            "id_conductor": uid(1),
+            "id_vehiculo": uid(5),
             "accion": AccionHabilitacion.APROBAR,
             "motivo": "Vehículo en regla",
-            "id_operador": ID_OPERADOR,
+            "id_operador": uid(7),
         }
     ]
 
@@ -77,7 +77,7 @@ def test_motivo_vacio_responde_400(client, headers_operador) -> None:
 
 def test_vehiculo_inexistente_responde_404(client, casos, headers_operador) -> None:
     casos["accionar_habilitacion_vehiculo"].error = NoEncontrado(
-        f"No existe el vehiculo {ID_VEHICULO} del conductor {ID_CONDUCTOR}"
+        "No existe el vehiculo 5 del conductor 1"
     )
 
     respuesta = client.post(

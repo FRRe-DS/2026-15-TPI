@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 from typing import Annotated, Any
-from uuid import UUID, uuid4
+from uuid import UUID
 
 import pytest
 from app.api.main import crear_app
@@ -20,9 +20,8 @@ from app.aplicacion.politicas.acceso import Identidad
 from fastapi import APIRouter, Depends
 from fastapi.testclient import TestClient
 
-from tests.api.conftest import ID_CONDUCTOR, ID_OPERADOR, instalar_limitador_falso
-
-OTRO_ID = uuid4()
+from tests.api.conftest import instalar_limitador_falso
+from tests.ids import uid
 
 
 @pytest.fixture
@@ -88,14 +87,14 @@ def _headers(crear_token, **claims: Any) -> dict[str, str]:
 
 
 def test_listado_admite_operador_y_servicio(client_acceso, crear_token, headers_servicio) -> None:
-    operador = _headers(crear_token, roles=["operador"], id_operador=str(ID_OPERADOR))
+    operador = _headers(crear_token, roles=["operador"], id_operador=uid(7))
 
     assert client_acceso.get("/api/v1/listado", headers=operador).status_code == 200
     assert client_acceso.get("/api/v1/listado", headers=headers_servicio).status_code == 200
 
 
 def test_listado_rechaza_al_conductor(client_acceso, headers_conductor_de) -> None:
-    respuesta = client_acceso.get("/api/v1/listado", headers=headers_conductor_de(ID_CONDUCTOR))
+    respuesta = client_acceso.get("/api/v1/listado", headers=headers_conductor_de(uid(1)))
 
     assert respuesta.status_code == 403
     assert respuesta.json()["codigo"] == "SIN_PERMISOS"
@@ -107,19 +106,17 @@ def test_listado_rechaza_al_conductor(client_acceso, headers_conductor_de) -> No
 def test_escritura_admite_al_conductor_propio_y_al_operador(
     client_acceso, crear_token, headers_conductor_de
 ) -> None:
-    operador = _headers(crear_token, roles=["operador"], id_operador=str(ID_OPERADOR))
+    operador = _headers(crear_token, roles=["operador"], id_operador=uid(7))
 
-    propio = client_acceso.get(
-        f"/api/v1/escritura/{ID_CONDUCTOR}", headers=headers_conductor_de(ID_CONDUCTOR)
-    )
-    ajeno = client_acceso.get(f"/api/v1/escritura/{ID_CONDUCTOR}", headers=operador)
+    propio = client_acceso.get(f"/api/v1/escritura/{uid(3)}", headers=headers_conductor_de(uid(3)))
+    ajeno = client_acceso.get(f"/api/v1/escritura/{uid(3)}", headers=operador)
 
     assert propio.status_code == 200
     assert ajeno.status_code == 200
 
 
 def test_escritura_rechaza_al_servicio_con_sin_permisos(client_acceso, headers_servicio) -> None:
-    respuesta = client_acceso.get(f"/api/v1/escritura/{ID_CONDUCTOR}", headers=headers_servicio)
+    respuesta = client_acceso.get(f"/api/v1/escritura/{uid(3)}", headers=headers_servicio)
 
     assert respuesta.status_code == 403
     assert respuesta.json()["codigo"] == "SIN_PERMISOS"
@@ -130,7 +127,7 @@ def test_escritura_rechaza_al_conductor_ajeno_antes_de_buscar_el_recurso(
     client_acceso, headers_conductor_de
 ) -> None:
     respuesta = client_acceso.get(
-        f"/api/v1/escritura/{OTRO_ID}", headers=headers_conductor_de(ID_CONDUCTOR)
+        f"/api/v1/escritura/{uid(99)}", headers=headers_conductor_de(uid(3))
     )
 
     assert respuesta.status_code == 403
@@ -138,25 +135,22 @@ def test_escritura_rechaza_al_conductor_ajeno_antes_de_buscar_el_recurso(
     assert client_acceso.visitas == []
 
 
-def test_escritura_rechaza_al_conductor_sin_id_numerico(client_acceso, crear_token) -> None:
+def test_escritura_rechaza_al_conductor_sin_id_uuid(client_acceso, crear_token) -> None:
     sin_id = _headers(crear_token, roles=["conductor"])
     booleano = _headers(crear_token, roles=["conductor"], id_conductor=True)
 
     for headers in (sin_id, booleano):
-        respuesta = client_acceso.get(f"/api/v1/escritura/{ID_CONDUCTOR}", headers=headers)
+        respuesta = client_acceso.get(f"/api/v1/escritura/{uid(1)}", headers=headers)
         assert respuesta.status_code == 403
         assert respuesta.json()["codigo"] == "ACCESO_PROHIBIDO"
 
 
 def test_con_varios_roles_vale_lo_que_permita_cualquiera(client_acceso, crear_token) -> None:
     headers = _headers(
-        crear_token,
-        roles=["conductor", "operador"],
-        id_conductor=str(ID_CONDUCTOR),
-        id_operador=str(ID_OPERADOR),
+        crear_token, roles=["conductor", "operador"], id_conductor=uid(3), id_operador=uid(7)
     )
 
-    respuesta = client_acceso.get(f"/api/v1/escritura/{OTRO_ID}", headers=headers)
+    respuesta = client_acceso.get(f"/api/v1/escritura/{uid(99)}", headers=headers)
 
     assert respuesta.status_code == 200
 
@@ -167,19 +161,17 @@ def test_con_varios_roles_vale_lo_que_permita_cualquiera(client_acceso, crear_to
 def test_lectura_admite_propio_operador_y_servicio(
     client_acceso, crear_token, headers_conductor_de, headers_servicio
 ) -> None:
-    operador = _headers(crear_token, roles=["operador"], id_operador=str(ID_OPERADOR))
+    operador = _headers(crear_token, roles=["operador"], id_operador=uid(7))
 
-    for headers in (headers_conductor_de(ID_CONDUCTOR), operador, headers_servicio):
-        assert (
-            client_acceso.get(f"/api/v1/lectura/{ID_CONDUCTOR}", headers=headers).status_code == 200
-        )
+    for headers in (headers_conductor_de(uid(3)), operador, headers_servicio):
+        assert client_acceso.get(f"/api/v1/lectura/{uid(3)}", headers=headers).status_code == 200
 
 
 def test_lectura_rechaza_al_conductor_ajeno_antes_de_buscar_el_recurso(
     client_acceso, headers_conductor_de
 ) -> None:
     respuesta = client_acceso.get(
-        f"/api/v1/lectura/{OTRO_ID}", headers=headers_conductor_de(ID_CONDUCTOR)
+        f"/api/v1/lectura/{uid(99)}", headers=headers_conductor_de(uid(3))
     )
 
     assert respuesta.status_code == 403
@@ -193,7 +185,7 @@ def test_lectura_rechaza_al_conductor_ajeno_antes_de_buscar_el_recurso(
 def test_requerir_operador_sigue_exigiendo_operador_con_id(
     client_acceso, crear_token, headers_servicio
 ) -> None:
-    operador = _headers(crear_token, roles=["operador"], id_operador=str(ID_OPERADOR))
+    operador = _headers(crear_token, roles=["operador"], id_operador=uid(7))
 
     assert client_acceso.get("/api/v1/solo-operador", headers=operador).status_code == 200
     rechazado = client_acceso.get("/api/v1/solo-operador", headers=headers_servicio)
@@ -207,12 +199,11 @@ def test_requerir_operador_sigue_exigiendo_operador_con_id(
 def test_alta_admite_operador_y_conductor_y_rechaza_al_servicio(
     client_acceso, crear_token, headers_conductor_de, headers_servicio
 ) -> None:
-    operador = _headers(crear_token, roles=["operador"], id_operador=str(ID_OPERADOR))
+    operador = _headers(crear_token, roles=["operador"], id_operador=uid(7))
 
     assert client_acceso.get("/api/v1/alta", headers=operador).status_code == 200
     assert (
-        client_acceso.get("/api/v1/alta", headers=headers_conductor_de(ID_CONDUCTOR)).status_code
-        == 200
+        client_acceso.get("/api/v1/alta", headers=headers_conductor_de(uid(1))).status_code == 200
     )
     rechazado = client_acceso.get("/api/v1/alta", headers=headers_servicio)
     assert rechazado.status_code == 403
@@ -226,8 +217,7 @@ def test_el_id_no_se_toma_de_la_consulta_si_la_ruta_no_lo_tiene(
     client_acceso, headers_conductor_de
 ) -> None:
     respuesta = client_acceso.get(
-        f"/api/v1/sin-id-en-la-ruta?id_conductor={ID_CONDUCTOR}",
-        headers=headers_conductor_de(ID_CONDUCTOR),
+        f"/api/v1/sin-id-en-la-ruta?id_conductor={uid(3)}", headers=headers_conductor_de(uid(3))
     )
 
     assert respuesta.status_code != 200
@@ -236,8 +226,7 @@ def test_el_id_no_se_toma_de_la_consulta_si_la_ruta_no_lo_tiene(
 
 def test_la_consulta_no_pisa_el_id_de_la_ruta(client_acceso, headers_conductor_de) -> None:
     respuesta = client_acceso.get(
-        f"/api/v1/escritura/{OTRO_ID}?id_conductor={ID_CONDUCTOR}",
-        headers=headers_conductor_de(ID_CONDUCTOR),
+        f"/api/v1/escritura/{uid(9)}?id_conductor={uid(3)}", headers=headers_conductor_de(uid(3))
     )
 
     assert respuesta.status_code == 403
@@ -247,19 +236,19 @@ def test_la_consulta_no_pisa_el_id_de_la_ruta(client_acceso, headers_conductor_d
 # --- lectura: bordes -----------------------------------------------------------
 
 
-def test_lectura_rechaza_al_conductor_sin_id_numerico(client_acceso, crear_token) -> None:
+def test_lectura_rechaza_al_conductor_sin_id_uuid(client_acceso, crear_token) -> None:
     for claims in ({}, {"id_conductor": True}):
         headers = _headers(crear_token, roles=["conductor"], **claims)
 
-        respuesta = client_acceso.get(f"/api/v1/lectura/{ID_CONDUCTOR}", headers=headers)
+        respuesta = client_acceso.get(f"/api/v1/lectura/{uid(1)}", headers=headers)
 
         assert respuesta.status_code == 403
         assert respuesta.json()["codigo"] == "ACCESO_PROHIBIDO"
 
 
 def test_lectura_de_conductor_y_servicio_pasa_sobre_un_id_ajeno(client_acceso, crear_token) -> None:
-    headers = _headers(crear_token, roles=["conductor", "servicio"], id_conductor=str(ID_CONDUCTOR))
+    headers = _headers(crear_token, roles=["conductor", "servicio"], id_conductor=uid(3))
 
-    respuesta = client_acceso.get(f"/api/v1/lectura/{OTRO_ID}", headers=headers)
+    respuesta = client_acceso.get(f"/api/v1/lectura/{uid(99)}", headers=headers)
 
     assert respuesta.status_code == 200

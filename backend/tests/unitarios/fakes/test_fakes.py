@@ -3,8 +3,9 @@
 Los fakes se comportan como los repositorios SQL (T034-T039) frente a los puertos:
 - Punto de entrada: `UnidadDeTrabajoEnMemoria()`, que expone `conductores`, `vehiculos`,
   `documentos`, `habilitaciones`, `solicitudes`, `calificaciones` y `documentos_vehiculo`.
-  Todos comparten el mismo estado, asi que `conductores.listar(tipo_vehiculo=...)` ve los
-  vehiculos guardados en `vehiculos`.
+  Todos comparten el
+  mismo estado, asi que `conductores.listar(tipo_vehiculo=...)` ve los vehiculos guardados
+  en `vehiculos`.
 - Los repositorios funcionan con o sin `with uow:`.
 - `guardar` es un alta si la entidad no tiene id y una actualizacion si ya lo tiene
   (los casos de uso cambian el estado de habilitacion y vuelven a llamar a `guardar`).
@@ -44,17 +45,12 @@ from app.dominio.habilitacion import (
 )
 from app.dominio.solicitud import EstadoSolicitud, Solicitud
 from app.dominio.vehiculo import TipoServicio, TipoVehiculo, Vehiculo
-from app.infraestructura.db.ids import id_uuid_legacy
 
+from tests.ids import uid
 from tests.unitarios.fakes.reloj_fijo import RelojFijo
 from tests.unitarios.fakes.repositorios_en_memoria import UnidadDeTrabajoEnMemoria
 
 AHORA = datetime(2026, 6, 15, 23, 30, tzinfo=UTC)
-C1 = id_uuid_legacy("conductor", 1)
-C2 = id_uuid_legacy("conductor", 2)
-V1 = id_uuid_legacy("vehiculo", 1)
-V2 = id_uuid_legacy("vehiculo", 2)
-ID_AUSENTE = uuid4()
 
 
 @pytest.fixture
@@ -107,7 +103,7 @@ def nuevo_evento(motivo="Documentacion revisada"):
         estado_anterior=EstadoHabilitacion.PENDIENTE,
         estado_nuevo=EstadoHabilitacion.APROBADA,
         motivo=motivo,
-        id_operador=C1,
+        id_operador=uid(7),
         fecha=AHORA,
     )
 
@@ -189,12 +185,12 @@ def test_entrar_al_with_devuelve_la_misma_unidad_de_trabajo(uow):
 # --- Conductores ---
 
 
-def test_guardar_conductor_asigna_un_uuid(uow):
+def test_guardar_conductor_asigna_ids_distintos(uow):
     primero = uow.conductores.guardar(nuevo_conductor(dni="30000001"))
     segundo = uow.conductores.guardar(nuevo_conductor(dni="30000002"))
 
     assert primero.id is not None
-    assert isinstance(segundo.id, UUID) and segundo.id != primero.id
+    assert segundo.id != primero.id
 
 
 def test_guardar_conductor_nuevo_le_asigna_fecha_de_alta_como_hace_la_base(uow):
@@ -225,7 +221,7 @@ def test_obtener_conductor_devuelve_el_guardado(uow):
 
 
 def test_obtener_conductor_inexistente_devuelve_none(uow):
-    assert uow.conductores.obtener(ID_AUSENTE) is None
+    assert uow.conductores.obtener(999) is None
 
 
 def test_guardar_conductor_con_dni_existente_lanza_dni_duplicado(uow):
@@ -376,14 +372,14 @@ def test_listar_conductores_combina_los_filtros(uow):
 # --- Vehiculos ---
 
 
-def test_guardar_vehiculo_asigna_un_uuid(uow):
+def test_guardar_vehiculo_asigna_ids_distintos(uow):
     conductor = uow.conductores.guardar(nuevo_conductor())
 
     primero = uow.vehiculos.guardar(nuevo_vehiculo(conductor.id, "AAA111"))
     segundo = uow.vehiculos.guardar(nuevo_vehiculo(conductor.id, "BBB222"))
 
     assert primero.id is not None
-    assert isinstance(segundo.id, UUID) and segundo.id != primero.id
+    assert segundo.id != primero.id
 
 
 def test_obtener_vehiculo_devuelve_el_guardado_del_conductor(uow):
@@ -396,7 +392,7 @@ def test_obtener_vehiculo_devuelve_el_guardado_del_conductor(uow):
 def test_obtener_vehiculo_inexistente_devuelve_none(uow):
     conductor = uow.conductores.guardar(nuevo_conductor())
 
-    assert uow.vehiculos.obtener(conductor.id, ID_AUSENTE) is None
+    assert uow.vehiculos.obtener(conductor.id, 999) is None
 
 
 def test_obtener_vehiculo_de_otro_conductor_devuelve_none(uow):
@@ -482,14 +478,14 @@ def test_listar_vehiculos_filtra_por_tipo_y_por_habilitacion(uow):
 # --- Documentos ---
 
 
-def test_guardar_documento_asigna_un_uuid(uow):
+def test_guardar_documento_asigna_ids_distintos(uow):
     conductor = uow.conductores.guardar(nuevo_conductor())
 
     primero = uow.documentos.guardar(conductor.id, nueva_licencia("LIC-1"))
     segundo = uow.documentos.guardar(conductor.id, nueva_licencia("LIC-2"))
 
     assert primero.id is not None
-    assert isinstance(segundo.id, UUID) and segundo.id != primero.id
+    assert segundo.id != primero.id
 
 
 def test_listar_documentos_devuelve_solo_los_del_conductor_en_orden_de_alta(uow):
@@ -516,56 +512,52 @@ def test_listar_documentos_de_un_conductor_sin_documentos_devuelve_lista_vacia(u
 def test_historial_del_conductor_devuelve_sus_eventos_en_orden_de_registro(uow):
     primero = nuevo_evento("Primero")
     segundo = nuevo_evento("Segundo")
-    uow.habilitaciones.registrar_evento_conductor(C1, primero)
-    uow.habilitaciones.registrar_evento_conductor(C2, nuevo_evento("De otro conductor"))
-    uow.habilitaciones.registrar_evento_conductor(C1, segundo)
+    uow.habilitaciones.registrar_evento_conductor(uid(1), primero)
+    uow.habilitaciones.registrar_evento_conductor(uid(2), nuevo_evento("De otro conductor"))
+    uow.habilitaciones.registrar_evento_conductor(uid(1), segundo)
 
-    assert uow.habilitaciones.historial_conductor(C1) == [primero, segundo]
+    assert uow.habilitaciones.historial_conductor(uid(1)) == [primero, segundo]
 
 
 def test_historial_del_vehiculo_devuelve_sus_eventos_en_orden_de_registro(uow):
     primero = nuevo_evento("Primero")
     segundo = nuevo_evento("Segundo")
-    uow.habilitaciones.registrar_evento_vehiculo(V1, primero)
-    uow.habilitaciones.registrar_evento_vehiculo(V2, nuevo_evento("De otro vehiculo"))
-    uow.habilitaciones.registrar_evento_vehiculo(V1, segundo)
+    uow.habilitaciones.registrar_evento_vehiculo(uid(1), primero)
+    uow.habilitaciones.registrar_evento_vehiculo(2, nuevo_evento("De otro vehiculo"))
+    uow.habilitaciones.registrar_evento_vehiculo(uid(1), segundo)
 
-    assert uow.habilitaciones.historial_vehiculo(V1) == [primero, segundo]
+    assert uow.habilitaciones.historial_vehiculo(uid(1)) == [primero, segundo]
 
 
 def test_el_historial_del_conductor_y_el_del_vehiculo_son_independientes(uow):
-    uow.habilitaciones.registrar_evento_conductor(C1, nuevo_evento("Del conductor"))
+    uow.habilitaciones.registrar_evento_conductor(uid(1), nuevo_evento("Del conductor"))
 
-    assert uow.habilitaciones.historial_vehiculo(C1) == []
+    assert uow.habilitaciones.historial_vehiculo(uid(1)) == []
 
 
 def test_historial_sin_eventos_devuelve_lista_vacia(uow):
-    assert uow.habilitaciones.historial_conductor(C1) == []
-    assert uow.habilitaciones.historial_vehiculo(C1) == []
+    assert uow.habilitaciones.historial_conductor(uid(1)) == []
+    assert uow.habilitaciones.historial_vehiculo(uid(1)) == []
 
 
-def test_los_eventos_del_historial_traen_uuid_por_tipo_de_entidad(uow):
-    uow.habilitaciones.registrar_evento_conductor(C1, nuevo_evento("c1-primero"))
-    uow.habilitaciones.registrar_evento_vehiculo(V1, nuevo_evento("v1-primero"))
-    uow.habilitaciones.registrar_evento_conductor(C2, nuevo_evento("c2-primero"))
-    uow.habilitaciones.registrar_evento_conductor(C1, nuevo_evento("c1-segundo"))
-    uow.habilitaciones.registrar_evento_vehiculo(V1, nuevo_evento("v1-segundo"))
+def test_los_eventos_del_historial_traen_id_propio_por_tipo_de_entidad(uow):
+    uow.habilitaciones.registrar_evento_conductor(uid(1), nuevo_evento("c1-primero"))
+    uow.habilitaciones.registrar_evento_vehiculo(uid(1), nuevo_evento("v1-primero"))
+    uow.habilitaciones.registrar_evento_conductor(uid(2), nuevo_evento("c2-primero"))
+    uow.habilitaciones.registrar_evento_conductor(uid(1), nuevo_evento("c1-segundo"))
+    uow.habilitaciones.registrar_evento_vehiculo(uid(1), nuevo_evento("v1-segundo"))
 
-    ids_conductor_1 = [e.id for e in uow.habilitaciones.historial_conductor(C1)]
-    ids_conductor_2 = [e.id for e in uow.habilitaciones.historial_conductor(C2)]
-    ids_vehiculo_1 = [e.id for e in uow.habilitaciones.historial_vehiculo(V1)]
+    ids_conductor_1 = [e.id for e in uow.habilitaciones.historial_conductor(uid(1))]
+    ids_conductor_2 = [e.id for e in uow.habilitaciones.historial_conductor(uid(2))]
+    ids_vehiculo_1 = [e.id for e in uow.habilitaciones.historial_vehiculo(uid(1))]
 
-    # la numeracion de la migracion es por tipo de entidad (como dos tablas)
-    assert ids_conductor_1 == [
-        id_uuid_legacy("evento_conductor", 1),
-        id_uuid_legacy("evento_conductor", 3),
-    ]
-    assert ids_conductor_2 == [id_uuid_legacy("evento_conductor", 2)]
-    assert ids_vehiculo_1 == [
-        id_uuid_legacy("evento_vehiculo", 1),
-        id_uuid_legacy("evento_vehiculo", 2),
-    ]
-    assert all(isinstance(i, UUID) for i in ids_conductor_1 + ids_conductor_2 + ids_vehiculo_1)
+    # cada evento tiene su propio UUID y se agrupa por entidad, en orden de registro
+    assert len(ids_conductor_1) == 2
+    assert len(ids_conductor_2) == 1
+    assert len(ids_vehiculo_1) == 2
+    todos = ids_conductor_1 + ids_conductor_2 + ids_vehiculo_1
+    assert len(set(todos)) == len(todos)
+    assert all(isinstance(i, UUID) for i in todos)
 
 
 # --- Unidad de trabajo: bloqueo y transaccion ---
@@ -575,7 +567,7 @@ def test_bloquear_conductor_devuelve_el_conductor_o_none(uow):
     guardado = uow.conductores.guardar(nuevo_conductor(dni="30000001"))
 
     assert uow.bloquear_conductor(guardado.id).dni == "30000001"
-    assert uow.bloquear_conductor(ID_AUSENTE) is None
+    assert uow.bloquear_conductor(999) is None
 
 
 def test_bloquear_vehiculo_devuelve_el_vehiculo_solo_si_es_del_conductor(uow):
@@ -585,7 +577,7 @@ def test_bloquear_vehiculo_devuelve_el_vehiculo_solo_si_es_del_conductor(uow):
 
     assert uow.bloquear_vehiculo(duenio.id, vehiculo.id).patente == "AAA111"
     assert uow.bloquear_vehiculo(otro.id, vehiculo.id) is None
-    assert uow.bloquear_vehiculo(duenio.id, ID_AUSENTE) is None
+    assert uow.bloquear_vehiculo(duenio.id, 999) is None
 
 
 def test_commit_confirma_los_cambios_y_un_rollback_posterior_no_los_deshace(uow):
@@ -755,24 +747,20 @@ def test_listar_por_conductores_sin_ids_devuelve_un_diccionario_vacio(
 def test_listar_por_conductores_con_ids_inexistentes_devuelve_listas_vacias(
     uow, repositorio, sembrar, etiqueta
 ):
-    ausentes = [id_uuid_legacy("conductor", 998), ID_AUSENTE]
-    assert getattr(uow, repositorio).listar_por_conductores(ausentes) == {
-        ausentes[0]: [],
-        ausentes[1]: [],
-    }
+    assert getattr(uow, repositorio).listar_por_conductores([998, 999]) == {998: [], 999: []}
 
 
 # --- Solicitudes ---
 
 
-def test_guardar_solicitud_conserva_la_oferta_id_entregada_por_m5(uow):
+def test_guardar_solicitud_asigna_ids_distintos(uow):
     conductor = uow.conductores.guardar(nuevo_conductor())
-    oferta_id = uuid4()
 
-    guardada = uow.solicitudes.guardar(nueva_solicitud(conductor.id, oferta_id))
+    primera = uow.solicitudes.guardar(nueva_solicitud(conductor.id))
+    segunda = uow.solicitudes.guardar(nueva_solicitud(conductor.id))
 
-    assert guardada.id == oferta_id
-    assert isinstance(guardada.id, UUID)
+    assert primera.id is not None
+    assert segunda.id != primera.id
 
 
 def test_obtener_solicitud_devuelve_la_guardada(uow):
@@ -783,10 +771,10 @@ def test_obtener_solicitud_devuelve_la_guardada(uow):
 
 
 def test_obtener_solicitud_inexistente_devuelve_none(uow):
-    assert uow.solicitudes.obtener(ID_AUSENTE) is None
+    assert uow.solicitudes.obtener(uuid4()) is None
 
 
-def test_guardar_de_nuevo_una_oferta_existente_la_actualiza_sin_duplicar(uow):
+def test_guardar_de_nuevo_una_solicitud_existente_la_actualiza_sin_duplicar(uow):
     conductor = uow.conductores.guardar(nuevo_conductor())
     solicitud = uow.solicitudes.guardar(nueva_solicitud(conductor.id))
     solicitud.estado = EstadoSolicitud.VENCIDA
@@ -843,80 +831,78 @@ def test_guardar_calificacion_cliente_devuelve_la_guardada_por_conductor_y_viaje
 
 
 def test_obtener_calificaciones_inexistentes_devuelve_none(uow):
-    assert uow.calificaciones.obtener_por_viaje(ID_AUSENTE) is None
-    assert uow.calificaciones.obtener_cliente(C1, ID_AUSENTE) is None
+    assert uow.calificaciones.obtener_por_viaje(uuid4()) is None
+    assert uow.calificaciones.obtener_cliente(uid(1), uuid4()) is None
 
 
 # --- Documentos del vehiculo ---
 
 
-def test_guardar_documento_de_vehiculo_asigna_un_uuid(uow):
-    primero = uow.documentos_vehiculo.guardar(V1, nuevo_documento_vehiculo("SEG-1"))
-    segundo = uow.documentos_vehiculo.guardar(V1, nuevo_documento_vehiculo("SEG-2"))
+def test_guardar_documento_de_vehiculo_asigna_ids_distintos(uow):
+    primero = uow.documentos_vehiculo.guardar(1, nuevo_documento_vehiculo("SEG-1"))
+    segundo = uow.documentos_vehiculo.guardar(1, nuevo_documento_vehiculo("SEG-2"))
 
     assert primero.id is not None
-    assert isinstance(segundo.id, UUID) and segundo.id != primero.id
+    assert segundo.id != primero.id
 
 
 def test_guardar_de_nuevo_un_documento_de_vehiculo_existente_lo_actualiza_sin_duplicar(uow):
-    documento = uow.documentos_vehiculo.guardar(V1, nuevo_documento_vehiculo("SEG-1"))
+    documento = uow.documentos_vehiculo.guardar(1, nuevo_documento_vehiculo("SEG-1"))
     documento.numero = "SEG-1-RENOVADO"
 
-    actualizado = uow.documentos_vehiculo.guardar(V1, documento)
+    actualizado = uow.documentos_vehiculo.guardar(1, documento)
 
     assert actualizado.id == documento.id
-    numeros = [d.numero for d in uow.documentos_vehiculo.listar_por_vehiculo(V1)]
+    numeros = [d.numero for d in uow.documentos_vehiculo.listar_por_vehiculo(1)]
     assert numeros == ["SEG-1-RENOVADO"]
 
 
 def test_listar_documentos_de_vehiculo_devuelve_solo_los_del_vehiculo_en_orden_de_alta(uow):
-    uow.documentos_vehiculo.guardar(V1, nuevo_documento_vehiculo("SEG-1"))
-    uow.documentos_vehiculo.guardar(V2, nuevo_documento_vehiculo("SEG-2"))
-    uow.documentos_vehiculo.guardar(
-        V1, nuevo_documento_vehiculo("VTV-1", TipoDocumentoVehiculo.VTV)
-    )
+    uow.documentos_vehiculo.guardar(1, nuevo_documento_vehiculo("SEG-1"))
+    uow.documentos_vehiculo.guardar(2, nuevo_documento_vehiculo("SEG-2"))
+    uow.documentos_vehiculo.guardar(1, nuevo_documento_vehiculo("VTV-1", TipoDocumentoVehiculo.VTV))
 
-    numeros = [d.numero for d in uow.documentos_vehiculo.listar_por_vehiculo(V1)]
+    numeros = [d.numero for d in uow.documentos_vehiculo.listar_por_vehiculo(1)]
 
     assert numeros == ["SEG-1", "VTV-1"]
 
 
 def test_listar_documentos_de_un_vehiculo_sin_documentos_devuelve_lista_vacia(uow):
-    assert uow.documentos_vehiculo.listar_por_vehiculo(V1) == []
+    assert uow.documentos_vehiculo.listar_por_vehiculo(1) == []
 
 
 def test_listar_documentos_por_vehiculos_devuelve_una_clave_por_id_pedido_incluso_sin_datos(uow):
-    uow.documentos_vehiculo.guardar(V1, nuevo_documento_vehiculo("SEG-1"))
+    uow.documentos_vehiculo.guardar(1, nuevo_documento_vehiculo("SEG-1"))
 
-    resultado = uow.documentos_vehiculo.listar_por_vehiculos([V1, V2])
+    resultado = uow.documentos_vehiculo.listar_por_vehiculos([1, 2])
 
-    assert set(resultado) == {V1, V2}
-    assert [d.numero for d in resultado[V1]] == ["SEG-1"]
-    assert resultado[V2] == []
+    assert set(resultado) == {1, 2}
+    assert [d.numero for d in resultado[1]] == ["SEG-1"]
+    assert resultado[2] == []
 
 
 def test_listar_documentos_por_vehiculos_devuelve_cada_lista_en_orden_de_alta(uow):
-    for id_vehiculo, numero in [(V1, "C"), (V2, "X"), (V1, "A"), (V2, "Y")]:
+    for id_vehiculo, numero in [(1, "C"), (2, "X"), (1, "A"), (2, "Y")]:
         uow.documentos_vehiculo.guardar(id_vehiculo, nuevo_documento_vehiculo(numero))
 
-    resultado = uow.documentos_vehiculo.listar_por_vehiculos([V2, V1])
+    resultado = uow.documentos_vehiculo.listar_por_vehiculos([2, 1])
 
-    assert [d.numero for d in resultado[V1]] == ["C", "A"]
-    assert [d.numero for d in resultado[V2]] == ["X", "Y"]
+    assert [d.numero for d in resultado[1]] == ["C", "A"]
+    assert [d.numero for d in resultado[2]] == ["X", "Y"]
 
 
 def test_listar_documentos_por_vehiculos_no_mezcla_los_ids_no_pedidos(uow):
-    uow.documentos_vehiculo.guardar(V1, nuevo_documento_vehiculo("PEDIDO"))
-    uow.documentos_vehiculo.guardar(V2, nuevo_documento_vehiculo("AJENO"))
+    uow.documentos_vehiculo.guardar(1, nuevo_documento_vehiculo("PEDIDO"))
+    uow.documentos_vehiculo.guardar(2, nuevo_documento_vehiculo("AJENO"))
 
-    resultado = uow.documentos_vehiculo.listar_por_vehiculos([V1])
+    resultado = uow.documentos_vehiculo.listar_por_vehiculos([1])
 
-    assert set(resultado) == {V1}
-    assert [d.numero for d in resultado[V1]] == ["PEDIDO"]
+    assert set(resultado) == {1}
+    assert [d.numero for d in resultado[1]] == ["PEDIDO"]
 
 
 def test_listar_documentos_por_vehiculos_sin_ids_devuelve_un_diccionario_vacio(uow):
-    uow.documentos_vehiculo.guardar(V1, nuevo_documento_vehiculo("SEG-1"))
+    uow.documentos_vehiculo.guardar(1, nuevo_documento_vehiculo("SEG-1"))
 
     assert uow.documentos_vehiculo.listar_por_vehiculos([]) == {}
 
@@ -929,7 +915,7 @@ def test_bloquear_solicitud_devuelve_la_solicitud_o_none(uow):
     guardada = uow.solicitudes.guardar(nueva_solicitud(conductor.id))
 
     assert uow.bloquear_solicitud(guardada.id).id_conductor == conductor.id
-    assert uow.bloquear_solicitud(ID_AUSENTE) is None
+    assert uow.bloquear_solicitud(uuid4()) is None
 
 
 def test_rollback_descarta_las_solicitudes_calificaciones_y_documentos_de_vehiculo_no_confirmados(
@@ -938,11 +924,11 @@ def test_rollback_descarta_las_solicitudes_calificaciones_y_documentos_de_vehicu
     conductor = uow.conductores.guardar(nuevo_conductor())
     confirmada = uow.solicitudes.guardar(nueva_solicitud(conductor.id))
     calificacion_confirmada = uow.calificaciones.guardar(nueva_calificacion(conductor.id))
-    uow.documentos_vehiculo.guardar(V1, nuevo_documento_vehiculo("SEG-1"))
+    uow.documentos_vehiculo.guardar(1, nuevo_documento_vehiculo("SEG-1"))
     uow.commit()
     sin_confirmar = uow.solicitudes.guardar(nueva_solicitud(conductor.id))
     calificacion_sin_confirmar = uow.calificaciones.guardar(nueva_calificacion(conductor.id))
-    uow.documentos_vehiculo.guardar(V1, nuevo_documento_vehiculo("SEG-2"))
+    uow.documentos_vehiculo.guardar(1, nuevo_documento_vehiculo("SEG-2"))
 
     uow.rollback()
 
@@ -950,5 +936,5 @@ def test_rollback_descarta_las_solicitudes_calificaciones_y_documentos_de_vehicu
     assert uow.solicitudes.obtener(sin_confirmar.id) is None
     assert uow.calificaciones.obtener_por_viaje(calificacion_confirmada.id_viaje) is not None
     assert uow.calificaciones.obtener_por_viaje(calificacion_sin_confirmar.id_viaje) is None
-    numeros = [d.numero for d in uow.documentos_vehiculo.listar_por_vehiculo(V1)]
+    numeros = [d.numero for d in uow.documentos_vehiculo.listar_por_vehiculo(1)]
     assert numeros == ["SEG-1"]

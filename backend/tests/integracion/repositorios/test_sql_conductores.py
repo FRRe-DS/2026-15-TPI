@@ -1,14 +1,14 @@
 """`SqlRepositorioConductores(session)`: el puerto `RepositorioConductores` sobre PostgreSQL.
 
 Se comporta como el fake `RepositorioConductoresEnMemoria` (ver `tests/unitarios/fakes`):
-- `guardar` sin id inserta y devuelve el conductor de dominio con un UUID asignado;
+- `guardar` sin id inserta y devuelve el conductor de dominio con id asignado (1, 2, ...);
   con id actualiza la fila y conserva el id. Hace `flush`, no `commit`: confirmar es
   trabajo de la unidad de trabajo, asi que los tests llaman a `sesion_bd.commit()`.
 - `DniDuplicado` sale del `IntegrityError` de `uq_conductor_dni` (no se consulta antes de
   insertar, para no tener una carrera entre la consulta y el INSERT); el INSERT se aisla
   para que la sesion siga siendo usable despues del error. Cualquier otro
   `IntegrityError` se propaga sin traducir.
-- `listar` ordena por fecha de alta y filtra por `habilitado` (True solo APROBADA), `estado` y
+- `listar` ordena por id y filtra por `habilitado` (True solo APROBADA), `estado` y
   `tipo_vehiculo` (al menos un vehiculo de ese tipo, sin duplicar al conductor) y
   `tipo_servicio` (al menos un vehiculo con ese servicio habilitado en
   `vehiculo_tipo_servicio`, no solo declarado), con AND.
@@ -16,8 +16,6 @@ Se comporta como el fake `RepositorioConductoresEnMemoria` (ver `tests/unitarios
   CARACTERIZACION: fija una decision tomada en la implementacion (los ids los genera la
   base, un id que no existe no es un alta) y pasa de entrada, sin fase Red.
 """
-
-from uuid import UUID, uuid4
 
 import pytest
 from app.dominio.conductor import Conductor, EstadoConductor
@@ -30,6 +28,8 @@ from app.infraestructura.db.modelos import VehiculoTipoServicio as VehiculoTipoS
 from app.infraestructura.repositorios.sql_conductores import SqlRepositorioConductores
 from sqlalchemy import event
 from sqlalchemy.exc import IntegrityError
+
+from tests.ids import uid
 
 PENDIENTE = EstadoHabilitacion.PENDIENTE
 APROBADA = EstadoHabilitacion.APROBADA
@@ -77,21 +77,21 @@ def sembrar_vehiculo(sesion, id_conductor, patente, tipo, servicios=()):
 
 
 def dnis(conductores):
-    return [conductor.dni for conductor in conductores]
+    # Los ids son UUID: el orden de los listados es estable pero arbitrario.
+    return sorted(conductor.dni for conductor in conductores)
 
 
 # --- guardar y obtener ---
 
 
-def test_guardar_conductor_nuevo_devuelve_el_conductor_de_dominio_con_uuid(
+def test_guardar_conductor_nuevo_devuelve_el_conductor_de_dominio_con_ids_distintos(
     repositorio,
 ):
     primero = repositorio.guardar(nuevo_conductor("30000001"))
     segundo = repositorio.guardar(nuevo_conductor("30000002"))
 
     assert isinstance(primero, Conductor)
-    assert isinstance(primero.id, UUID)
-    assert isinstance(segundo.id, UUID)
+    assert primero.id is not None and segundo.id is not None
     assert primero.id != segundo.id
     assert primero.dni == "30000001"
 
@@ -136,7 +136,7 @@ def test_el_conductor_leido_trae_la_fecha_de_alta_que_asigna_la_base(
 def test_obtener_conductor_inexistente_devuelve_none(repositorio):
     repositorio.guardar(nuevo_conductor())
 
-    assert repositorio.obtener(uuid4()) is None
+    assert repositorio.obtener(uid(999)) is None
 
 
 def test_guardar_un_conductor_con_id_lo_actualiza_conservando_el_id(
@@ -162,7 +162,7 @@ def test_guardar_un_conductor_con_id_lo_actualiza_conservando_el_id(
 def test_guardar_un_conductor_con_id_inexistente_lanza_no_encontrado(repositorio):
     """Caracterizacion: el comportamiento ya existia cuando se escribio este test."""
     conductor = nuevo_conductor()
-    conductor.id = uuid4()
+    conductor.id = uid(999)
 
     with pytest.raises(NoEncontrado):
         repositorio.guardar(conductor)
@@ -235,15 +235,15 @@ def test_listar_sin_conductores_devuelve_lista_vacia(repositorio):
     assert repositorio.listar() == []
 
 
-def test_listar_sin_filtros_devuelve_todos_en_orden_de_alta(repositorio):
-    guardados = [
-        repositorio.guardar(nuevo_conductor(dni)) for dni in ("30000003", "30000001", "30000002")
-    ]
+def test_listar_sin_filtros_devuelve_todos_ordenados_por_id(repositorio):
+    for dni in ("30000003", "30000001", "30000002"):
+        repositorio.guardar(nuevo_conductor(dni))
 
     resultado = repositorio.listar()
 
-    assert dnis(resultado) == ["30000003", "30000001", "30000002"]
-    assert [c.id for c in resultado] == [c.id for c in guardados]
+    assert dnis(resultado) == ["30000001", "30000002", "30000003"]
+    ids = [c.id for c in resultado]
+    assert ids == sorted(ids)
     assert all(isinstance(c, Conductor) for c in resultado)
 
 

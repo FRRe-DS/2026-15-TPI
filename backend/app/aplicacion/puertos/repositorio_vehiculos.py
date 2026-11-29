@@ -30,5 +30,5 @@ class RepositorioVehiculos(ABC):
         """Lista por lote los vehículos de varios conductores, en una sola consulta.
 
         Devuelve una clave por cada id pedido (lista vacía si no tiene vehículos), cada lista
-        en orden de alta; con una secuencia vacía devuelve {}.
+        sin orden garantizado (los ids son UUID); con una secuencia vacía devuelve {}.
         """

@@ -8,7 +8,7 @@ from datetime import datetime
 from uuid import UUID
 
 from app.dominio.conductor import Conductor, EstadoConductor
-from app.dominio.errores import ConductorNoHabilitado, DatosInvalidos, TransicionInvalida
+from app.dominio.errores import ConductorNoHabilitado, DatosInvalidos
 from app.dominio.habilitacion import EstadoHabilitacion
 from app.dominio.vehiculo import Vehiculo
 
@@ -62,19 +62,15 @@ def aplicar_cambio_estado(
     modifican. `id_vehiculo_activo=None` quita el vehiculo activo.
     """
     estado = _normalizar_estado(estado)
-    if estado is EstadoConductor.OCUPADO and conductor.estado is EstadoConductor.OCUPADO:
-        return False
+    if estado is EstadoConductor.OCUPADO:
+        raise DatosInvalidos("OCUPADO lo asigna el sistema al aceptar una solicitud")
 
     id_anterior = conductor.id_vehiculo_activo
     id_nuevo = id_anterior if id_vehiculo_activo is NO_INFORMADO else id_vehiculo_activo
     _verificar_vehiculo(conductor, vehiculo_activo, id_nuevo)
     cambio_vehiculo = id_nuevo != id_anterior
 
-    if estado is EstadoConductor.OCUPADO:
-        if conductor.estado is not EstadoConductor.DISPONIBLE:
-            raise TransicionInvalida("OCUPADO solo se acepta desde DISPONIBLE")
-        estado_nuevo = EstadoConductor.OCUPADO
-    elif estado is EstadoConductor.DISPONIBLE:
+    if estado is EstadoConductor.DISPONIBLE:
         if id_nuevo is None or not puede_quedar_disponible(conductor, vehiculo_activo):
             raise ConductorNoHabilitado(
                 "El conductor necesita habilitacion aprobada y un vehiculo activo aprobado"

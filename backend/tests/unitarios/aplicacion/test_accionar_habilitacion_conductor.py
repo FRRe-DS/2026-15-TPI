@@ -20,7 +20,6 @@ gana; cada test deja en falta una sola regla.
 """
 
 from datetime import UTC, date, datetime, timedelta
-from uuid import UUID, uuid4
 
 import pytest
 from app.aplicacion.casos_de_uso.accionar_habilitacion_conductor import (
@@ -40,12 +39,13 @@ from app.dominio.habilitacion import (
     EventoHabilitacion,
 )
 
+from tests.ids import uid
 from tests.unitarios.fakes.reloj_fijo import RelojFijo
 from tests.unitarios.fakes.repositorios_en_memoria import UnidadDeTrabajoEnMemoria
 
 AHORA = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
 HOY = AHORA.date()
-ID_OPERADOR = uuid4()
+ID_OPERADOR = 7
 MOTIVO = "Documentacion revisada"
 
 PENDIENTE = EstadoHabilitacion.PENDIENTE
@@ -318,17 +318,16 @@ def test_motivo_vacio_lanza_datos_invalidos_y_no_persiste_nada(accionar, uow, mo
 
 def test_lanza_no_encontrado_si_el_conductor_no_existe(accionar, uow):
     sembrar_conductor(uow)
-    id_inexistente = uuid4()
 
     with pytest.raises(NoEncontrado):
         accionar.ejecutar(
-            id_conductor=id_inexistente,
+            id_conductor=uid(999),
             accion=OBSERVAR,
             motivo=MOTIVO,
             id_operador=ID_OPERADOR,
         )
 
-    assert uow.habilitaciones.historial_conductor(id_inexistente) == []
+    assert uow.habilitaciones.historial_conductor(uid(999)) == []
 
 
 def test_toma_el_conductor_con_bloqueo_de_fila(accionar, uow):
@@ -344,7 +343,7 @@ def test_toma_el_conductor_con_bloqueo_de_fila(accionar, uow):
     assert uow.conductores_bloqueados == [conductor.id]
 
 
-def test_los_eventos_devueltos_traen_id_distinto_y_en_orden_de_alta(accionar, uow):
+def test_los_eventos_devueltos_traen_id_distinto(accionar, uow):
     conductor = sembrar_conductor(uow, PENDIENTE, [MANANA])
     sembrar_evento_de_alta(uow, conductor.id)
 
@@ -358,5 +357,4 @@ def test_los_eventos_devueltos_traen_id_distinto_y_en_orden_de_alta(accionar, uo
     ids = [evento.id for evento in resultado.eventos]
     assert len(ids) == 3
     assert all(id_evento is not None for id_evento in ids)
-    assert all(isinstance(id_evento, UUID) for id_evento in ids)
-    assert len(set(ids)) == 3  # distintos: el alta primero, el nuevo ultimo
+    assert len(set(ids)) == len(ids)  # cada evento tiene su propio UUID

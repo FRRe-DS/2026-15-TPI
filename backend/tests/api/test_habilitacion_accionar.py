@@ -12,23 +12,23 @@ from app.dominio.habilitacion import (
     EventoHabilitacion,
 )
 
-from tests.api.conftest import ID_CONDUCTOR, ID_OPERADOR
+from tests.ids import uid
 
-URL = f"/api/v1/conductores/{ID_CONDUCTOR}/habilitacion"
+URL = f"/api/v1/conductores/{uid(1)}/habilitacion"
 
 EVENTO = EventoHabilitacion(
     accion=AccionHabilitacion.APROBAR,
     estado_anterior=EstadoHabilitacion.PENDIENTE,
     estado_nuevo=EstadoHabilitacion.APROBADA,
     motivo="Documentación correcta",
-    id_operador=ID_OPERADOR,
+    id_operador=uid(7),
     fecha=datetime(2026, 10, 22, 12, 0, tzinfo=UTC),
 )
 
 
 def test_operador_aplica_la_accion(client, casos, headers_operador) -> None:
     casos["accionar_habilitacion_conductor"].resultado = HabilitacionEventos(
-        id_conductor=ID_CONDUCTOR,
+        id_conductor=uid(1),
         estado=EstadoHabilitacion.APROBADA,
         eventos=[EVENTO],
     )
@@ -41,17 +41,17 @@ def test_operador_aplica_la_accion(client, casos, headers_operador) -> None:
 
     assert respuesta.status_code == 200
     cuerpo = respuesta.json()
-    assert cuerpo["id_conductor"] == str(ID_CONDUCTOR)
+    assert cuerpo["id_conductor"] == str(uid(1))
     assert cuerpo["estado"] == "APROBADA"
     assert cuerpo["eventos"][0]["accion"] == "APROBAR"
-    assert cuerpo["eventos"][0]["id_operador"] == str(ID_OPERADOR)
+    assert cuerpo["eventos"][0]["id_operador"] == str(uid(7))
 
     assert casos["accionar_habilitacion_conductor"].llamadas == [
         {
-            "id_conductor": ID_CONDUCTOR,
+            "id_conductor": uid(1),
             "accion": AccionHabilitacion.APROBAR,
             "motivo": "Documentación correcta",
-            "id_operador": ID_OPERADOR,
+            "id_operador": uid(7),
         }
     ]
 
@@ -79,9 +79,7 @@ def test_motivo_vacio_responde_400(client, headers_operador) -> None:
 
 
 def test_conductor_inexistente_responde_404(client, casos, headers_operador) -> None:
-    casos["accionar_habilitacion_conductor"].error = NoEncontrado(
-        f"No existe el conductor {ID_CONDUCTOR}"
-    )
+    casos["accionar_habilitacion_conductor"].error = NoEncontrado("No existe el conductor 1")
 
     respuesta = client.post(
         URL,
