@@ -64,7 +64,12 @@ def aplicar_cambio_estado(
     estado = _normalizar_estado(estado)
     if estado is EstadoConductor.OCUPADO:
         # Lo pide la app del conductor cuando M5 confirmó la aceptación; M3 no lo verifica.
-        # No se consulta habilitación ni se tocan vehículo activo o ubicación.
+        # No se consulta habilitación ni se tocan vehículo activo o ubicación: por eso se
+        # rechaza pedir otro vehículo activo junto con OCUPADO en vez de ignorarlo.
+        if id_vehiculo_activo is not NO_INFORMADO and id_vehiculo_activo != (
+            conductor.id_vehiculo_activo
+        ):
+            raise DatosInvalidos("No se puede cambiar el vehiculo activo al pedir OCUPADO")
         if conductor.estado is EstadoConductor.OCUPADO:
             return False
         if conductor.estado is not EstadoConductor.DISPONIBLE:

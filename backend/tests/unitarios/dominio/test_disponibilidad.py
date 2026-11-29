@@ -309,6 +309,40 @@ def test_cambiar_solo_la_ubicacion_no_toca_la_fecha_del_estado():
 # --- pedir OCUPADO y coherencia del vehiculo activo ---
 
 
+@pytest.mark.parametrize("id_pedido", [None, uid(7)], ids=["quitar-vehiculo", "otro-vehiculo"])
+def test_pedir_ocupado_con_otro_vehiculo_activo_lanza_y_no_cambia_nada(id_pedido):
+    conductor = crear_conductor(estado=EstadoConductor.DISPONIBLE, id_vehiculo_activo=uid(5))
+
+    with pytest.raises(DatosInvalidos):
+        aplicar_cambio_estado(
+            conductor,
+            crear_vehiculo(),
+            estado=EstadoConductor.OCUPADO,
+            id_vehiculo_activo=id_pedido,
+            ahora=AHORA,
+        )
+
+    assert conductor.estado is EstadoConductor.DISPONIBLE
+    assert conductor.id_vehiculo_activo == uid(5)
+    assert conductor.fecha_ultimo_cambio_estado == ANTES
+
+
+def test_pedir_ocupado_informando_el_mismo_vehiculo_activo_es_valido():
+    conductor = crear_conductor(estado=EstadoConductor.DISPONIBLE, id_vehiculo_activo=uid(5))
+
+    cambio = aplicar_cambio_estado(
+        conductor,
+        crear_vehiculo(),
+        estado=EstadoConductor.OCUPADO,
+        id_vehiculo_activo=uid(5),
+        ahora=AHORA,
+    )
+
+    assert cambio is True
+    assert conductor.estado is EstadoConductor.OCUPADO
+    assert conductor.id_vehiculo_activo == uid(5)
+
+
 def test_pedir_ocupado_desde_disponible_cambia_el_estado_y_la_fecha():
     conductor = crear_conductor(estado=EstadoConductor.DISPONIBLE, id_vehiculo_activo=uid(5))
 
