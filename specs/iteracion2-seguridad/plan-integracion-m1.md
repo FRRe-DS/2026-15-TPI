@@ -100,23 +100,29 @@ Mantener `servicio` durante la transición para no romper el entorno local.
 
 ### 5.3 Compose
 
-Agregar un perfil `integracion` con el Keycloak de M1:
+Agregar `docker-compose.integracion.yml` con el Keycloak de M1:
 
 ```yaml
-m1-keycloak:
-  image: ghcr.io/lucasbarbagallo/2026-tpi-m1/keycloak:latest
-  profiles: ["integracion"]
-  environment:
-    KEYCLOAK_ADMIN: ${M1_KEYCLOAK_ADMIN:-admin}
-    KEYCLOAK_ADMIN_PASSWORD: ${M1_KEYCLOAK_ADMIN_PASSWORD:?}
-    KC_HOSTNAME: http://localhost:8082
-    KC_HTTP_ENABLED: "true"
-    KC_HOSTNAME_STRICT_HTTPS: "false"
-  ports:
-    - "8082:8080"
+services:
+  m1-keycloak:
+    image: ${M1_KEYCLOAK_IMAGE:-ghcr.io/lucasbarbagallo/2026-tpi-m1/keycloak:latest}
+    environment:
+      KEYCLOAK_ADMIN: ${M1_KEYCLOAK_ADMIN:-admin}
+      KEYCLOAK_ADMIN_PASSWORD: ${M1_KEYCLOAK_ADMIN_PASSWORD:?M1_KEYCLOAK_ADMIN_PASSWORD debe estar configurada}
+      KC_HOSTNAME: ${M1_KEYCLOAK_PUBLIC_URL:-http://localhost:8082}
+      KC_HOSTNAME_STRICT: "false"
+      KC_HTTP_ENABLED: "true"
+    ports:
+      - "${M1_KEYCLOAK_PORT:-8082}:8080"
+    networks:
+      - m3
 ```
 
-Y en la API, bajo el mismo perfil, apuntar `KEYCLOAK_*` a `m1-keycloak`. Evitar el choque con el Keycloak local (`8081`) y con la API (`8080`).
+Se usa un archivo separado (no un perfil) para que el compose base y el CI no exijan `M1_KEYCLOAK_ADMIN_PASSWORD`. Y en la API, con las variables de `.env`, apuntar `KEYCLOAK_*` a `m1-keycloak`. Evitar el choque con el Keycloak local (`8081`) y con la API (`8080`).
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.integracion.yml up -d
+```
 
 ### 5.4 Pruebas
 
@@ -192,7 +198,7 @@ PY
 | Fase | Qué | Depende de |
 |---|---|---|
 | 1 | Actualizar `contratos/m3_conductores/openapi.yml` a 3.0.1 (PR a M1) | — |
-| 2 | Agregar perfil `integracion` con Keycloak M1 + env `ds-2026-realm` | — |
+| 2 | Agregar `docker-compose.integracion.yml` con Keycloak M1 + env `ds-2026-realm` | — |
 | 3 | Mapear roles `clientes-be`/`solicitud-be`/`ubicacion-be` en M3 + tests | 2 |
 | 4 | Pedir a M1 roles/claims/usuarios de app (`conductor`, `operador`, `id_conductor`, `id_operador`) | M1 |
 | 5 | Migrar la app del conductor a M1 y retirar el realm local del entorno de integración | 4 |

@@ -39,10 +39,10 @@ M1_KEYCLOAK_ADMIN=admin
 M1_KEYCLOAK_ADMIN_PASSWORD=<clave>
 ```
 
-Levantar el perfil de integración:
+Levantar la integración:
 
 ```bash
-docker compose --profile integracion up -d
+docker compose -f docker-compose.yml -f docker-compose.integracion.yml up -d
 ```
 
 El Keycloak local (`keycloak`, puerto `8081`) también arranca porque el compose base lo necesita para el entorno local; en modo integración la API usa `m1-keycloak` y el local queda ocioso.

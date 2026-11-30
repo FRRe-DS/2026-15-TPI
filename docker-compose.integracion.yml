@@ -1,0 +1,22 @@
+# Keycloak compartido de M1 para la integración entre módulos.
+#
+# Uso:
+#   docker compose -f docker-compose.yml -f docker-compose.integracion.yml up -d
+#
+# Requiere M1_KEYCLOAK_ADMIN_PASSWORD en el .env. El issuer público es
+# M1_KEYCLOAK_PUBLIC_URL y la API lo consume con KEYCLOAK_PUBLIC_URL.
+services:
+  m1-keycloak:
+    image: ${M1_KEYCLOAK_IMAGE:-ghcr.io/lucasbarbagallo/2026-tpi-m1/keycloak:latest}
+    environment:
+      KEYCLOAK_ADMIN: ${M1_KEYCLOAK_ADMIN:-admin}
+      KEYCLOAK_ADMIN_PASSWORD: ${M1_KEYCLOAK_ADMIN_PASSWORD:?M1_KEYCLOAK_ADMIN_PASSWORD debe estar configurada}
+      KC_HOSTNAME: ${M1_KEYCLOAK_PUBLIC_URL:-http://localhost:8082}
+      KC_HOSTNAME_STRICT: "false"
+      KC_HTTP_ENABLED: "true"
+      KC_HEALTH_ENABLED: "true"
+    ports:
+      - "${M1_KEYCLOAK_PORT:-8082}:8080"
+    restart: unless-stopped
+    networks:
+      - m3
