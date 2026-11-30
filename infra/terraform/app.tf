@@ -30,6 +30,14 @@ resource "azurerm_container_app" "api" {
     value = var.rate_limit_hmac_secret
   }
 
+  dynamic "secret" {
+    for_each = var.otel_exporter_otlp_headers != "" ? [1] : []
+    content {
+      name  = "otel-exporter-otlp-headers"
+      value = var.otel_exporter_otlp_headers
+    }
+  }
+
   ingress {
     external_enabled = true
     target_port      = 8080
@@ -134,6 +142,42 @@ resource "azurerm_container_app" "api" {
       env {
         name  = "FORWARDED_ALLOW_IPS"
         value = "*"
+      }
+
+      env {
+        name  = "M3_OTEL_ENABLED"
+        value = tostring(var.m3_otel_enabled)
+      }
+
+      env {
+        name  = "OTEL_SERVICE_NAME"
+        value = var.otel_service_name
+      }
+
+      dynamic "env" {
+        for_each = var.otel_exporter_otlp_endpoint != "" ? [1] : []
+        content {
+          name  = "OTEL_EXPORTER_OTLP_ENDPOINT"
+          value = var.otel_exporter_otlp_endpoint
+        }
+      }
+
+      env {
+        name  = "OTEL_EXPORTER_OTLP_PROTOCOL"
+        value = var.otel_exporter_otlp_protocol
+      }
+
+      dynamic "env" {
+        for_each = var.otel_exporter_otlp_headers != "" ? [1] : []
+        content {
+          name        = "OTEL_EXPORTER_OTLP_HEADERS"
+          secret_name = "otel-exporter-otlp-headers"
+        }
+      }
+
+      env {
+        name  = "OTEL_SEMCONV_STABILITY_OPT_IN"
+        value = var.otel_semconv_stability_opt_in
       }
 
       startup_probe {
