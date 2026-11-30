@@ -3,6 +3,10 @@ import { NOMBRE_COOKIE_SESION } from "./lib/sesion";
 import { redireccionDeSesion } from "./lib/sesion-servidor";
 
 export function proxy(request: NextRequest) {
+  if (process.env.USE_MOCK === "true") {
+    return NextResponse.next();
+  }
+
   const destino = redireccionDeSesion(
     request.nextUrl.pathname,
     request.cookies.get(NOMBRE_COOKIE_SESION)?.value

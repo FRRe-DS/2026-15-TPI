@@ -184,6 +184,7 @@ services:
       KEYCLOAK_CLIENT_SECRET: ${KEYCLOAK_M3_CLIENT_SECRET}
       TEST_USER: ${M3_OPERADOR_USERNAME}
       TEST_PASSWORD: ${M3_OPERADOR_PASSWORD}
+      USE_MOCK: ${USE_MOCK:-false}
     ports:
       - "${FRONTEND_PORT:-3000}:3000"
     depends_on:

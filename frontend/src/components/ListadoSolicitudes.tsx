@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { ErrorApi } from "../lib/api";
 import type {
   EstadoSolicitud,
@@ -70,6 +71,7 @@ export function ListadoSolicitudes({
   error = null,
   responder,
 }: ListadoSolicitudesProps) {
+  const router = useRouter();
   const [ahora, setAhora] = useState(() => Date.now());
   const [respondiendo, setRespondiendo] = useState<string | null>(null);
   const [errores, setErrores] = useState<Record<string, string>>({});
@@ -119,6 +121,9 @@ export function ListadoSolicitudes({
         ...anteriores,
         [idSolicitud]: actualizada,
       }));
+      if (actualizada.estado === "ACEPTADO" && actualizada.id) {
+        router.push(`/viaje?oferta=${encodeURIComponent(actualizada.id)}`);
+      }
     } catch (err: unknown) {
       setErrores((anteriores) => ({
         ...anteriores,

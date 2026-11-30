@@ -11,6 +11,8 @@ import type {
 import { EstadoCarga, EstadoError, EstadoVacio } from "./estados/estados";
 import styles from "./ViajeEnCurso.module.css";
 import { idCorto } from "../lib/ids";
+import { UbicacionActual } from "./UbicacionActual";
+import type { UbicacionConductor } from "../lib/tipos";
 
 export interface ViajeInfo {
   id?: string | null;
@@ -34,6 +36,7 @@ export interface ViajeEnCursoProps {
   viaje?: ViajeDetalle | null;
   cargando?: boolean;
   error?: string | null;
+  ubicacion?: UbicacionConductor | null;
   finalizarViaje?: FinalizarViajeFn;
   onFinalizado?: () => void;
 }
@@ -42,6 +45,7 @@ export function ViajeEnCurso({
   viaje,
   cargando = false,
   error = null,
+  ubicacion,
   finalizarViaje,
   onFinalizado,
 }: ViajeEnCursoProps) {
@@ -114,6 +118,8 @@ export function ViajeEnCurso({
           Origen: {origen} → Destino: {destino}
         </p>
       </section>
+
+      {ubicacion !== undefined && <UbicacionActual ubicacion={ubicacion} />}
 
       <div className={styles.indicadorPaso} role="status">
         Paso actual:{" "}

@@ -1,14 +1,22 @@
 import React from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { actualizarEstado, listarSolicitudes } from "../../lib/api";
+import {
+  actualizarEstado,
+  listarSolicitudes,
+  obtenerUbicacion,
+} from "../../lib/api";
 import { NOMBRE_COOKIE_SESION, leerSesion } from "../../lib/sesion";
 import {
   MOCK_ESTADOS_CONDUCTOR,
   MOCK_SOLICITUDES,
+  MOCK_UBICACION,
 } from "../../mocks/conductor.mock";
 import { ViajeEnCurso, type ViajeDetalle } from "../../components/ViajeEnCurso";
-import type { EstadoConductorRequest } from "../../lib/tipos";
+import type {
+  EstadoConductorRequest,
+  UbicacionConductor,
+} from "../../lib/tipos";
 
 export const dynamic = "force-dynamic";
 
@@ -48,22 +56,34 @@ async function finalizarViajeAction(
   );
 }
 
-export default async function Page() {
+export default async function Page({
+  searchParams,
+}: {
+  searchParams?: Promise<{ oferta?: string | string[] }>;
+} = {}) {
+  const parametros = await searchParams;
+  const oferta = Array.isArray(parametros?.oferta)
+    ? parametros.oferta[0]
+    : parametros?.oferta;
   let viaje: ViajeDetalle | null = null;
+  let ubicacion: UbicacionConductor | null | undefined;
   let error: string | null = null;
 
   if (usaMocks()) {
-    const solicitudAceptada = MOCK_SOLICITUDES.find(
-      (s) => s.estado === "ACEPTADO",
-    );
+    const solicitudAceptada = oferta
+      ? MOCK_SOLICITUDES.find((s) => s.id === oferta)
+      : MOCK_SOLICITUDES.find((s) => s.estado === "ACEPTADO");
     if (solicitudAceptada) {
       viaje = {
         ...solicitudAceptada,
+        estado: "ACEPTADO",
+        respuesta: "ACEPTADO",
         pasajero: "Laura Gómez",
         origen: "Av. San Martín 1540",
         destino: "Maipú 850",
         tarifa: "4.250",
       };
+      ubicacion = MOCK_UBICACION;
     }
   } else {
     const token = (await cookies()).get(NOMBRE_COOKIE_SESION)?.value;
@@ -81,6 +101,7 @@ export default async function Page() {
       const activa = solicitudes.find((s) => s.estado === "ACEPTADO");
       if (activa) {
         viaje = activa;
+        ubicacion = await obtenerUbicacion(sesion.idConductor, { token });
       }
     } catch (err: unknown) {
       error = err instanceof Error ? err.message : String(err);
@@ -100,6 +121,7 @@ export default async function Page() {
       <ViajeEnCurso
         viaje={viaje}
         error={error}
+        ubicacion={ubicacion}
         finalizarViaje={finalizarViajeAction}
       />
     </main>

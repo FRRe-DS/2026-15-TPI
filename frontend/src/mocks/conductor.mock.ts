@@ -55,7 +55,7 @@ import type {
       id_conductor: uid(1),
       id_viaje: uid(5522),
       estado: "PENDIENTE",
-      vence_en: "2026-11-12T20:30:00Z",
+      vence_en: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
       respuesta: null,
       hora_rta: null,
     },

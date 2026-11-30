@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { ErrorApi } from "../lib/api";
 import type {
   EstadoConductor,
@@ -68,6 +69,7 @@ export function ControlEstado({
   error = null,
   cambiarEstado,
 }: ControlEstadoProps) {
+  const router = useRouter();
   const estadoDeProp = extraerEstado(estado ?? estadoInicial);
   const [estadoLocal, setEstadoLocal] = useState<EstadoOperativo | null>(null);
   const [prevEstadoProp, setPrevEstadoProp] = useState(estadoDeProp);
@@ -115,6 +117,9 @@ export function ControlEstado({
         const respuesta = await cambiarEstado(nuevoEstado);
         const proximo = extraerEstado(respuesta) ?? nuevoEstado;
         setEstadoLocal(proximo);
+        if (proximo === "DISPONIBLE") {
+          router.push("/solicitudes");
+        }
       } else {
         setEstadoLocal(nuevoEstado);
       }

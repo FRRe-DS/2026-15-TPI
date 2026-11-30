@@ -3,6 +3,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ViajeEnCurso, type ViajeDetalle } from "./ViajeEnCurso";
 import { uid } from "../mocks/ids.mock";
+import { MOCK_UBICACION } from "../mocks/conductor.mock";
 
 const { pushMock } = vi.hoisted(() => ({
   pushMock: vi.fn(),
@@ -53,6 +54,20 @@ describe("ViajeEnCurso (T727)", () => {
     // Botones iniciales
     expect(screen.getByRole("button", { name: /pasajero subió/i })).toBeEnabled();
     expect(screen.getByRole("button", { name: /finalizar viaje/i })).toBeDisabled();
+  });
+
+  it("muestra la ubicación actual dentro del viaje", () => {
+    render(
+      <ViajeEnCurso viaje={viajeEjemplo} ubicacion={MOCK_UBICACION} />,
+    );
+
+    expect(screen.getByText("Ubicación actual")).toBeInTheDocument();
+    expect(
+      screen.getByText(String(MOCK_UBICACION.latitud)),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(String(MOCK_UBICACION.longitud)),
+    ).toBeInTheDocument();
   });
 
   it("«Pasajero subió» cambia el paso mostrado y habilita «Finalizar viaje»", async () => {

@@ -1,4 +1,5 @@
 import React from "react";
+import Link from "next/link";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import {
@@ -66,7 +67,9 @@ export default async function Page() {
   let error: string | null = null;
 
   if (usaMocks()) {
-    solicitudes = MOCK_SOLICITUDES;
+    solicitudes = MOCK_SOLICITUDES.filter(
+      (solicitud) => solicitud.estado === "PENDIENTE",
+    );
   } else {
     const token = (await cookies()).get(NOMBRE_COOKIE_SESION)?.value;
     const sesion = leerSesion(token);
@@ -90,6 +93,19 @@ export default async function Page() {
         </h1>
         <p style={{ color: "#666" }}>
           Revisá tus solicitudes y aceptá o rechazá las que están pendientes
+        </p>
+        <p style={{ marginTop: "1rem" }}>
+          Para dejar de recibir solicitudes,{" "}
+          <Link
+            href="/estado"
+            style={{
+              color: "var(--color-primary, #1e3a8a)",
+              fontWeight: 600,
+            }}
+          >
+            cambiá tu estado
+          </Link>
+          .
         </p>
       </header>
       <ListadoSolicitudes

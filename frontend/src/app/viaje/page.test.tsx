@@ -4,6 +4,7 @@ import Page from "./page";
 import * as apiModule from "../../lib/api";
 import { NOMBRE_COOKIE_SESION } from "../../lib/sesion";
 import type { Solicitud } from "../../lib/tipos";
+import { MOCK_UBICACION } from "../../mocks/conductor.mock";
 import { uid } from "../../mocks/ids.mock";
 
 const { cookiesMock, getCookieMock, redirectMock, pushMock } = vi.hoisted(
@@ -65,6 +66,33 @@ describe("Página de Viaje (Server Component)", () => {
     expect(screen.getByText(/Viaje #00005521/i)).toBeInTheDocument();
     expect(screen.getByText("OCUPADO")).toBeInTheDocument();
     expect(screen.getByText(/Laura Gómez/i)).toBeInTheDocument();
+    expect(screen.getByText("Ubicación actual")).toBeInTheDocument();
+    expect(screen.getByText(String(MOCK_UBICACION.latitud))).toBeInTheDocument();
+    expect(screen.getByText(String(MOCK_UBICACION.longitud))).toBeInTheDocument();
+  });
+
+  it("abre el viaje asociado a la oferta aceptada desde las solicitudes", async () => {
+    process.env.USE_MOCK = "true";
+
+    const pagina = await Page({
+      searchParams: Promise.resolve({ oferta: uid(341) }),
+    });
+    render(pagina);
+
+    expect(screen.getByText(/Viaje #00005522/i)).toBeInTheDocument();
+    expect(screen.getByText("Ubicación actual")).toBeInTheDocument();
+  });
+
+  it("no muestra otro viaje si la oferta solicitada no existe", async () => {
+    process.env.USE_MOCK = "true";
+
+    const pagina = await Page({
+      searchParams: Promise.resolve({ oferta: uid(999) }),
+    });
+    render(pagina);
+
+    expect(screen.getByText("Sin viaje en curso")).toBeInTheDocument();
+    expect(screen.queryByText(/Viaje #00005521/i)).not.toBeInTheDocument();
   });
 
   it("sin sesión en modo real redirige a /login", async () => {
@@ -95,6 +123,7 @@ describe("Página de Viaje (Server Component)", () => {
     ];
 
     vi.spyOn(apiModule, "listarSolicitudes").mockResolvedValue(solicitudesMock);
+    vi.spyOn(apiModule, "obtenerUbicacion").mockResolvedValue(MOCK_UBICACION);
 
     const pagina = await Page();
     render(pagina);
@@ -105,6 +134,10 @@ describe("Página de Viaje (Server Component)", () => {
     });
     expect(screen.getByText(/Viaje #00007777/i)).toBeInTheDocument();
     expect(screen.getByText("OCUPADO")).toBeInTheDocument();
+    expect(screen.getByText("Ubicación actual")).toBeInTheDocument();
+    expect(apiModule.obtenerUbicacion).toHaveBeenCalledWith(uid(1), {
+      token: expect.any(String),
+    });
   });
 
   it("si la API falla muestra el estado de error", async () => {

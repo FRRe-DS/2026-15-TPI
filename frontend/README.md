@@ -31,9 +31,9 @@ Las variables se leen en el servidor de Next. No llegan al navegador y no deben 
 | `KEYCLOAK_CLIENT_SECRET` | Secreto del cliente `m3-api`. |
 | `TEST_USER` / `TEST_PASSWORD` | Usuario de servicio u operador que usa el listado de conductores (`GET /conductores`). No es el login del conductor. |
 
-## Modo mock (`USE_MOCK=true`)
+## Modo demo (`USE_MOCK=true`)
 
-Permite recorrer las pantallas sin backend ni Keycloak. En `.env.local`:
+Permite iniciar sesión con Keycloak y probar el flujo del conductor con datos simulados, sin depender de las operaciones del backend. En `.env.local`:
 
 ```env
 USE_MOCK=true
@@ -45,12 +45,12 @@ Luego iniciá el servidor de desarrollo:
 npm run dev
 ```
 
-Abrí `http://localhost:3000` y navegá con la barra superior. En este modo:
+Abrí `http://localhost:3000/login` e iniciá sesión con las credenciales de demo. En este modo:
 
 - El listado de `/` usa `src/mocks/conductores.mock.ts`.
-- `/estado`, `/solicitudes` y `/viaje` usan `src/mocks/conductor.mock.ts` y no exigen sesión.
+- `/estado`, `/solicitudes` y `/viaje` usan `src/mocks/conductor.mock.ts`.
 - Los cambios son simulados y no se guardan en ninguna API.
-- La pantalla `/login` sigue apuntando a Keycloak, así que para el recorrido mock entrá directamente a las pantallas del conductor.
+- Las pantallas del conductor no muestran el menú de secciones: al quedar `DISPONIBLE` se abren las solicitudes, y al aceptar una oferta se abre el viaje correspondiente con la ubicación actual.
 
 > `USE_MOCK=true` es solo para desarrollo y pruebas. No lo uses en producción.
 
@@ -93,19 +93,20 @@ El modo real necesita que la API exponga las operaciones del contrato 3.0.0 que 
 |---|---|---|
 | `/` | Listado de conductores | Vista de operador y servicio. Muestra los conductores con su habilitación y los estados de carga, error y lista vacía. El conductor no puede usar esta pantalla (la API le responde 403). |
 | `/login` | Iniciar sesión | Pide usuario y contraseña, muestra el error ante credenciales inválidas y redirige a `/estado` al autenticarse. Sin sesión, las pantallas del conductor redirigen acá. |
-| `/estado` | Ponerse en línea | Muestra el estado operativo actual y permite pedir `DESCONECTADO`, `CONECTADO` o `DISPONIBLE`. `OCUPADO` no se ofrece. Si falta habilitación o vehículo activo, muestra el error `CONDUCTOR_NO_HABILITADO` (422). |
-| `/solicitudes` | Pedidos entrantes | Lista las solicitudes con su estado. Solo las `PENDIENTE` muestran cuenta regresiva y botones de aceptar o rechazar; al vencer se deshabilitan. Muestra «No hay solicitudes», «oferta vencida» (410) y conflictos (409). |
-| `/viaje` | Viaje en curso | Muestra la solicitud aceptada. «Pasajero subió» avanza el paso y habilita «Finalizar viaje», que pide el estado `DISPONIBLE` y vuelve a `/solicitudes`. Sin viaje muestra «Sin viaje en curso». |
+| `/estado` | Ponerse en línea | Muestra el estado operativo actual y permite pedir `DESCONECTADO`, `CONECTADO` o `DISPONIBLE`. `OCUPADO` no se ofrece. Al quedar `DISPONIBLE`, continúa automáticamente a `/solicitudes`. Si falta habilitación o vehículo activo, muestra el error `CONDUCTOR_NO_HABILITADO` (422). |
+| `/solicitudes` | Pedidos entrantes | En modo demo muestra las ofertas pendientes. Solo las `PENDIENTE` muestran cuenta regresiva y botones de aceptar o rechazar; al vencer se deshabilitan. Aceptar abre el viaje de esa oferta; el enlace «cambiá tu estado» vuelve al control para poder pasar a `DESCONECTADO`. Los errores 410 y 409 permanecen visibles. |
+| `/viaje` | Viaje en curso | Muestra la solicitud aceptada y su ubicación actual. «Pasajero subió» avanza el paso y habilita «Finalizar viaje», que pide el estado `DISPONIBLE` y vuelve a `/solicitudes`. Sin viaje muestra «Sin viaje en curso». |
+| `/ubicacion` | Ubicación actual | Muestra la última latitud, longitud y fecha informadas por el conductor, o «Ubicación desconocida» si la API devuelve campos nulos. |
 
 La lógica de ubicación simulada está en `src/lib/simuladorUbicacion.ts`: genera puntos de un recorrido y, mientras el conductor está `OCUPADO`, envía `latitud` y `longitud` juntas cada 5 segundos a través de `/api/ubicacion`, y se detiene al terminar. El componente `UbicacionActual` muestra la última coordenada y su fecha; si los tres campos vienen en `null`, se muestra «Ubicación desconocida». No hay mapa.
 
-Recorrido sugerido en modo real:
+Recorrido sugerido en modo demo:
 
 1. Iniciar sesión en `/login`.
-2. Pasar a `DISPONIBLE` en `/estado`.
-3. Revisar y aceptar una solicitud pendiente en `/solicitudes`.
-4. Abrir `/viaje`, tocar «Pasajero subió» y luego «Finalizar viaje».
-5. Verificar que el conductor vuelve a `/solicitudes` y queda `DISPONIBLE`.
+2. Pasar a `DISPONIBLE`; la app abre las solicitudes pendientes.
+3. Aceptar una oferta; la app abre el viaje correspondiente y su ubicación.
+4. Tocar «Pasajero subió» y luego «Finalizar viaje».
+5. Verificar que el conductor vuelve a las solicitudes y queda `DISPONIBLE`.
 
 ## Scripts disponibles
 

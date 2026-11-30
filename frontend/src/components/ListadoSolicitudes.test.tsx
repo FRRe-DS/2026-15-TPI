@@ -12,6 +12,14 @@ import { ErrorApi } from "../lib/api";
 import type { EstadoSolicitud, Solicitud } from "../lib/tipos";
 import { uid } from "../mocks/ids.mock";
 
+const { pushMock } = vi.hoisted(() => ({
+  pushMock: vi.fn(),
+}));
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: pushMock }),
+}));
+
 function enSegundos(segundos: number): string {
   return new Date(Date.now() + segundos * 1000).toISOString();
 }
@@ -42,6 +50,7 @@ function crearResponder(): ReturnType<typeof vi.fn<ResponderSolicitud>> {
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.clearAllMocks();
   vi.restoreAllMocks();
 });
 
@@ -140,6 +149,11 @@ describe("ListadoSolicitudes", () => {
       expect(cuerpo.respuesta).toBe(respuesta);
       expect(typeof cuerpo.hora_rta).toBe("string");
       expect(new Date(cuerpo.hora_rta).toISOString()).toBe(cuerpo.hora_rta);
+      if (respuesta === "ACEPTADO") {
+        expect(pushMock).toHaveBeenCalledWith(`/viaje?oferta=${uid(341)}`);
+      } else {
+        expect(pushMock).not.toHaveBeenCalled();
+      }
     },
   );
 

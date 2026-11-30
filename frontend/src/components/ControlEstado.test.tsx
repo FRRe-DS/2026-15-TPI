@@ -4,7 +4,16 @@ import { ControlEstado, type CambiarEstado } from "./ControlEstado";
 import { ErrorApi } from "../lib/api";
 import { MOCK_ESTADOS_CONDUCTOR } from "../mocks/conductor.mock";
 
+const { pushMock } = vi.hoisted(() => ({
+  pushMock: vi.fn(),
+}));
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: pushMock }),
+}));
+
 afterEach(() => {
+  vi.clearAllMocks();
   vi.restoreAllMocks();
 });
 
@@ -92,6 +101,22 @@ describe("ControlEstado (T723)", () => {
         );
       });
     });
+
+    it("al ponerse disponible continúa a las solicitudes", async () => {
+      const cambiarEstado = vi
+        .fn<CambiarEstado>()
+        .mockResolvedValue(MOCK_ESTADOS_CONDUCTOR.DISPONIBLE);
+
+      render(
+        <ControlEstado estado="CONECTADO" cambiarEstado={cambiarEstado} />
+      );
+
+      fireEvent.click(screen.getByRole("button", { name: "DISPONIBLE" }));
+
+      await waitFor(() => {
+        expect(pushMock).toHaveBeenCalledWith("/solicitudes");
+      });
+    });
   });
 
   describe("Error CONDUCTOR_NO_HABILITADO (422)", () => {
@@ -127,6 +152,7 @@ describe("ControlEstado (T723)", () => {
       expect(screen.getByTestId("estado-actual")).toHaveTextContent(
         "CONECTADO"
       );
+      expect(pushMock).not.toHaveBeenCalled();
     });
   });
 

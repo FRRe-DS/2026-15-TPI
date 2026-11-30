@@ -59,8 +59,10 @@ describe("MOCK_SOLICITUDES", () => {
   });
 
   it("las PENDIENTE todavía no tienen respuesta", () => {
-    MOCK_SOLICITUDES.filter((s) => s.estado === "PENDIENTE").forEach((s) => {
+    const pendientes = MOCK_SOLICITUDES.filter((s) => s.estado === "PENDIENTE");
+    pendientes.forEach((s) => {
       expect(s.respuesta ?? null).toBeNull();
+      expect(Date.parse(s.vence_en)).toBeGreaterThan(Date.now());
     });
   });
 });
