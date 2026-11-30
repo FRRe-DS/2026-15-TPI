@@ -96,9 +96,10 @@ export function ejecutarFlujoM3(cfg, token, dniOffset, poolConductores) {
   if (r < 0.7) {
     m3OpsGet.add(1);
     if (r < 0.35) {
-      // 35 %: Consulta operativa de estado (equivalente a M4)
+      // 35 %: Consulta operativa de estado (equivalente a M4) sobre el pool sintetico
+      const idObjetivo = poolConductores[exec.vu.idInTest % poolConductores.length];
       const res = http.get(
-        `${cfg.apiBaseUrl}/conductores/${cfg.seedConductorId}/estado`,
+        `${cfg.apiBaseUrl}/conductores/${idObjetivo}/estado`,
         {
           headers: headersAuth,
           tags: { name: "GET /api/v1/conductores/{id}/estado" },
