@@ -62,3 +62,6 @@ htmlcov/
 **/*.tfvars
 !**/*.tfvars.example
 infra/terraform/.generated/
+
+# Credenciales y evidencias locales de observabilidad
+.local/
