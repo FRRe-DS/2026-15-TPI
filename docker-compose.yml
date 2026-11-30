@@ -78,6 +78,22 @@ services:
     networks:
       - m3
 
+  m1-keycloak:
+    image: ${M1_KEYCLOAK_IMAGE:-ghcr.io/lucasbarbagallo/2026-tpi-m1/keycloak:latest}
+    profiles: ["integracion"]
+    environment:
+      KEYCLOAK_ADMIN: ${M1_KEYCLOAK_ADMIN:-admin}
+      KEYCLOAK_ADMIN_PASSWORD: ${M1_KEYCLOAK_ADMIN_PASSWORD:?M1_KEYCLOAK_ADMIN_PASSWORD debe estar configurada}
+      KC_HOSTNAME: ${M1_KEYCLOAK_PUBLIC_URL:-http://localhost:8082}
+      KC_HOSTNAME_STRICT: "false"
+      KC_HTTP_ENABLED: "true"
+      KC_HEALTH_ENABLED: "true"
+    ports:
+      - "${M1_KEYCLOAK_PORT:-8082}:8080"
+    restart: unless-stopped
+    networks:
+      - m3
+
   migraciones:
     build: *backend-build
     image: ${M3_API_IMAGE:-m3-backend:local}
@@ -133,8 +149,8 @@ services:
     image: ${M3_API_IMAGE:-m3-backend:local}
     environment:
       DATABASE_URL: *database-url
-      KEYCLOAK_URL: http://keycloak:8080
-      KEYCLOAK_PUBLIC_URL: http://localhost:${KEYCLOAK_PORT:-8081}
+      KEYCLOAK_URL: ${KEYCLOAK_URL:-http://keycloak:8080}
+      KEYCLOAK_PUBLIC_URL: ${KEYCLOAK_PUBLIC_URL:-http://localhost:${KEYCLOAK_PORT:-8081}}
       KEYCLOAK_REALM: ${KEYCLOAK_REALM:-m3}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
       REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD debe estar configurada}

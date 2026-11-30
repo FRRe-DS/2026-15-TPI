@@ -23,9 +23,12 @@ from app.aplicacion.politicas.acceso import (
     ROL_OPERADOR,
     ROL_SERVICIO,
     ROLES_ALTA_CONDUCTOR,
+    ROLES_CALIFICAR_CONDUCTOR,
     ROLES_ESCRITURA_CONDUCTOR,
     ROLES_LECTURA_CONDUCTOR,
     ROLES_LISTAR_CONDUCTORES,
+    ROLES_M1,
+    ROLES_RECIBIR_OFERTAS,
     ROLES_SOLO_SERVICIO,
     Identidad,
     verificar_acceso,
@@ -34,7 +37,7 @@ from app.aplicacion.politicas.acceso import (
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
-ROLES_VALIDOS = {ROL_CONDUCTOR, ROL_OPERADOR, ROL_SERVICIO}
+ROLES_VALIDOS = {ROL_CONDUCTOR, ROL_OPERADOR, ROL_SERVICIO} | ROLES_M1
 
 
 @lru_cache(maxsize=8)
@@ -244,6 +247,27 @@ def requerir_conductor_propio_operador_o_servicio(
 def requerir_servicio(
     identidad: Annotated[Identidad, Depends(requerir_identidad)],
 ) -> Identidad:
-    """Operaciones internas invocadas por los otros módulos con el rol servicio."""
+    """Operaciones internas invocadas por los otros módulos con el rol servicio.
+
+    Se conserva para el entorno local. En la integración con M1 se usan
+    `requerir_recibir_ofertas` y `requerir_calificar_conductor`, que aceptan el rol
+    del módulo que llama.
+    """
     verificar_rol(identidad, ROLES_SOLO_SERVICIO)
+    return identidad
+
+
+def requerir_recibir_ofertas(
+    identidad: Annotated[Identidad, Depends(requerir_identidad)],
+) -> Identidad:
+    """POST /solicitudes/ofertas/lotes: servicio local o backend de M5."""
+    verificar_rol(identidad, ROLES_RECIBIR_OFERTAS)
+    return identidad
+
+
+def requerir_calificar_conductor(
+    identidad: Annotated[Identidad, Depends(requerir_identidad)],
+) -> Identidad:
+    """POST /conductores/{id}/calificaciones: servicio local o backend de M2."""
+    verificar_rol(identidad, ROLES_CALIFICAR_CONDUCTOR)
     return identidad

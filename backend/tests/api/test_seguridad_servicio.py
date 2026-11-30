@@ -53,7 +53,15 @@ def client_identidad(cliente_jwks: SimpleNamespace, entorno: None) -> TestClient
 
 
 def test_servicio_es_un_rol_valido() -> None:
-    assert ROLES_VALIDOS == {"conductor", "operador", "servicio"}
+    assert ROLES_VALIDOS == {
+        "conductor",
+        "operador",
+        "servicio",
+        "clientes-be",
+        "conductores-be",
+        "ubicacion-be",
+        "solicitud-be",
+    }
 
 
 def test_token_con_solo_rol_servicio_es_aceptado(

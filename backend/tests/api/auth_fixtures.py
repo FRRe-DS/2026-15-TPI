@@ -111,6 +111,16 @@ def headers_servicio(crear_token) -> dict[str, str]:
 
 
 @pytest.fixture
+def headers_m1(crear_token):
+    """Fabrica headers con un rol del realm compartido de M1."""
+
+    def _headers(rol: str) -> dict[str, str]:
+        return {"Authorization": f"Bearer {crear_token(roles=[rol])}"}
+
+    return _headers
+
+
+@pytest.fixture
 def headers_conductor_de(crear_token):
     """Fabrica los headers de un conductor con el ``id_conductor`` indicado."""
 
