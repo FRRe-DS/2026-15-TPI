@@ -3,6 +3,7 @@
 from datetime import datetime
 from enum import StrEnum
 from typing import Self
+from uuid import UUID
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -23,17 +24,18 @@ _CAMPOS_SIN_NULO = ("estado", "latitud", "longitud")
 
 
 class EstadoPedido(StrEnum):
-    """Estados que el conductor puede pedir: `OCUPADO` lo asigna M3 al aceptar una solicitud."""
+    """Estados que el conductor puede pedir, incluido `OCUPADO` (contrato 3.0.0)."""
 
     DESCONECTADO = "DESCONECTADO"
     CONECTADO = "CONECTADO"
     DISPONIBLE = "DISPONIBLE"
+    OCUPADO = "OCUPADO"
 
 
 class EstadoConductorRequest(BaseModel):
     estado: EstadoPedido | None = None
     # Se distingue "no informado" de `null` con `model_fields_set`: `null` quita el vehículo.
-    id_vehiculo_activo: int | None = None
+    id_vehiculo_activo: UUID | None = None
     latitud: float | None = Field(default=None, ge=-90, le=90)
     longitud: float | None = Field(default=None, ge=-180, le=180)
 
@@ -50,14 +52,14 @@ class EstadoConductorRequest(BaseModel):
 
 
 class EstadoConductor(BaseModel):
-    id_conductor: int
+    id_conductor: UUID
     estado: EstadoOperativo
-    id_vehiculo_activo: int | None = None
+    id_vehiculo_activo: UUID | None = None
     actualizado: datetime
 
 
 class UbicacionConductor(BaseModel):
-    id_conductor: int
+    id_conductor: UUID
     latitud: float | None
     longitud: float | None
     fecha_act_ubic: datetime | None

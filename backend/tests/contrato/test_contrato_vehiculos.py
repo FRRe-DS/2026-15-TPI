@@ -4,15 +4,19 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from typing import Any
+from uuid import UUID
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from tests.ids import uid
 
 pytestmark = pytest.mark.integration
 
+ID_OPERADOR = uid(7)
 
-def _url_vehiculos(id_conductor: int) -> str:
+
+def _url_vehiculos(id_conductor: UUID | str) -> str:
     return f"/api/v1/conductores/{id_conductor}/vehiculos"
 
 
@@ -28,7 +32,7 @@ def test_crear_vehiculo_cumple_el_contrato(
     validar_contrato(respuesta)
 
     creado = respuesta.json()
-    assert isinstance(creado["id"], int)
+    assert UUID(creado["id"])
     assert creado["id_conductor"] == conductor["id"]
     assert creado["tipo"] == "AUTO"
     assert creado["patente"] == "AB123CD"
@@ -168,7 +172,7 @@ def test_habilitar_vehiculo_cumple_el_contrato(
     assert aprobacion["estado_anterior"] == "PENDIENTE"
     assert aprobacion["estado_nuevo"] == "APROBADA"
     assert aprobacion["motivo"] == "Documentación del vehículo validada"
-    assert aprobacion["id_operador"] == 7
+    assert aprobacion["id_operador"] == str(ID_OPERADOR)
     assert aprobacion["fecha"]
 
     detalle = cliente.get(

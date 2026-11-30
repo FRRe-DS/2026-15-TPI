@@ -7,7 +7,7 @@ Base de datos `m3` (PostgreSQL). Nombres en español, sin tildes. Todas las fech
 ### conductor
 | Campo | Tipo | Reglas |
 |---|---|---|
-| id_conductor | bigint, PK | Autogenerado |
+| id_conductor | UUID, PK | Autogenerado |
 | dni | texto | Único; 7 u 8 dígitos |
 | nombre, apellido, telefono | texto | Obligatorios |
 | email | texto | Obligatorio, formato de correo |
@@ -21,8 +21,8 @@ Base de datos `m3` (PostgreSQL). Nombres en español, sin tildes. Todas las fech
 ### vehiculo
 | Campo | Tipo | Reglas |
 |---|---|---|
-| id_vehiculo | bigint, PK | Autogenerado |
-| id_conductor | bigint, FK → conductor | Obligatorio |
+| id_vehiculo | UUID, PK | Autogenerado |
+| id_conductor | UUID, FK → conductor | Obligatorio |
 | tipo | texto | `AUTO` o `MOTO` |
 | patente | texto | Única |
 | marca, modelo | texto | Obligatorios |
@@ -33,8 +33,8 @@ Base de datos `m3` (PostgreSQL). Nombres en español, sin tildes. Todas las fech
 ### vehiculo_tipo_servicio
 | Campo | Tipo | Reglas |
 |---|---|---|
-| id_vehiculo_tipo_servicio | bigint, PK | Autogenerado |
-| id_vehiculo | bigint, FK → vehiculo | Obligatorio |
+| id_vehiculo_tipo_servicio | UUID, PK | Autogenerado |
+| id_vehiculo | UUID, FK → vehiculo | Obligatorio |
 | tipo_servicio | texto | `PASAJEROS` o `ENVIOS`; único por vehículo |
 | habilitado | booleano | Por defecto falso |
 
@@ -43,8 +43,8 @@ Al menos una fila por vehículo y sin tipos de servicio repetidos.
 ### documento_conductor
 | Campo | Tipo | Reglas |
 |---|---|---|
-| id_documento | bigint, PK | Autogenerado |
-| id_conductor | bigint, FK → conductor | Obligatorio |
+| id_documento | UUID, PK | Autogenerado |
+| id_conductor | UUID, FK → conductor | Obligatorio |
 | tipo | texto | Solo `LICENCIA` |
 | numero | texto | Obligatorio |
 | categoria | texto | Opcional |
@@ -59,13 +59,13 @@ Dos tablas con la misma forma, una por entidad, para mantener las claves foráne
 
 | Campo | Tipo | Reglas |
 |---|---|---|
-| id_evento | bigint, PK | Autogenerado |
-| id_conductor / id_vehiculo | bigint, FK | Obligatorio; `ON DELETE RESTRICT` |
+| id_evento | UUID, PK | Autogenerado |
+| id_conductor / id_vehiculo | UUID, FK | Obligatorio; `ON DELETE RESTRICT` |
 | accion | texto | `ALTA`, `APROBAR`, `OBSERVAR`, `SUSPENDER`, `RECHAZAR` |
 | estado_anterior | texto | Nulo en `ALTA` |
 | estado_nuevo | texto | Obligatorio |
 | motivo | texto | Obligatorio y no vacío, también en `ALTA` |
-| id_operador | bigint | Nulo si lo genera el sistema (`ALTA`) |
+| id_operador | UUID | Nulo si lo genera el sistema (`ALTA`) |
 | fecha | timestamptz | Autogenerada por la base |
 
 Los eventos son de solo escritura: nunca se actualizan ni se borran.

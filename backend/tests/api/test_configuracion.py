@@ -184,3 +184,16 @@ def test_configuracion_rechaza_secreto_hmac_corto(
 
     assert "RATE_LIMIT_HMAC_SECRET" in str(error.value)
     assert "corto" not in str(error.value)
+
+
+def test_configuracion_rechaza_secreto_hmac_trivial(
+    entorno_configuracion: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("RATE_LIMIT_HMAC_SECRET", "a" * 40)
+
+    with pytest.raises(ValidationError) as error:
+        Settings(_env_file=None)
+
+    assert "RATE_LIMIT_HMAC_SECRET" in str(error.value)
+    assert "aaaa" not in str(error.value)

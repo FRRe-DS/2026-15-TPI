@@ -54,5 +54,14 @@ htmlcov/
 .pytest_cache/
 .ruff_cache/
 
+# Terraform
+**/.terraform/
+**/.terraform.lock.hcl
+**/*.tfstate
+**/*.tfstate.*
+**/*.tfvars
+!**/*.tfvars.example
+infra/terraform/.generated/
+
 # Credenciales y evidencias locales de observabilidad
 .local/

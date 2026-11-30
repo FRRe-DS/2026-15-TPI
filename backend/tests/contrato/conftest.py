@@ -34,6 +34,7 @@ from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session, sessionmaker
 from testcontainers.community.postgres import PostgresContainer
 from tests.api.conftest import instalar_limitador_falso
+from tests.ids import como_claim, uid
 
 RAIZ_DEL_REPOSITORIO = Path(__file__).resolve().parents[3]
 CONTRATO = RAIZ_DEL_REPOSITORIO / "docs" / "contract" / "openapi.yaml"
@@ -158,9 +159,9 @@ def crear_token(clave_rsa: rsa.RSAPrivateKey):
             },
         }
         if id_operador is not None:
-            payload["id_operador"] = id_operador
+            payload["id_operador"] = como_claim(id_operador)
         if id_conductor is not None:
-            payload["id_conductor"] = id_conductor
+            payload["id_conductor"] = como_claim(id_conductor)
         return jwt.encode(
             payload,
             clave_rsa,
@@ -179,14 +180,14 @@ def headers_conductor(crear_token) -> dict[str, str]:
     propio `id_conductor`, y estas pruebas operan sobre conductores recién creados, cuyo id
     se conoce recién después del alta. El nombre se conserva para no tocar las pruebas.
     """
-    return {"Authorization": f"Bearer {crear_token(roles=['operador'], id_operador=7)}"}
+    return {"Authorization": f"Bearer {crear_token(roles=['operador'], id_operador=uid(7))}"}
 
 
 @pytest.fixture
 def headers_conductor_de(crear_token):
     """Fabrica los headers de un conductor con el `id_conductor` indicado."""
 
-    def _headers(id_conductor: int) -> dict[str, str]:
+    def _headers(id_conductor: str) -> dict[str, str]:
         token = crear_token(roles=["conductor"], id_conductor=id_conductor)
         return {"Authorization": f"Bearer {token}"}
 
@@ -195,7 +196,7 @@ def headers_conductor_de(crear_token):
 
 @pytest.fixture
 def headers_operador(crear_token) -> dict[str, str]:
-    token = crear_token(roles=["operador"], id_operador=7)
+    token = crear_token(roles=["operador"], id_operador=uid(7))
     return {"Authorization": f"Bearer {token}"}
 
 
@@ -295,7 +296,7 @@ def crear_conductor(cliente: TestClient, headers_conductor: dict[str, str]):
 def registrar_licencia(cliente: TestClient, headers_conductor: dict[str, str]):
     """Registra una licencia por la API y devuelve la respuesta HTTP."""
 
-    def _registrar_licencia(id_conductor: int, **cambios: Any) -> httpx.Response:
+    def _registrar_licencia(id_conductor: str, **cambios: Any) -> httpx.Response:
         datos = {**LICENCIA_DE_PRUEBA, **cambios}
         return cliente.post(
             f"/api/v1/conductores/{id_conductor}/documentacion",
@@ -310,7 +311,7 @@ def registrar_licencia(cliente: TestClient, headers_conductor: dict[str, str]):
 def crear_vehiculo(cliente: TestClient, headers_conductor: dict[str, str]):
     """Registra un vehículo por la API y devuelve la respuesta HTTP."""
 
-    def _crear_vehiculo(id_conductor: int, **cambios: Any) -> httpx.Response:
+    def _crear_vehiculo(id_conductor: str, **cambios: Any) -> httpx.Response:
         datos = {**VEHICULO_DE_PRUEBA, **cambios}
         return cliente.post(
             f"/api/v1/conductores/{id_conductor}/vehiculos",

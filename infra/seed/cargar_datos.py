@@ -14,6 +14,7 @@ import sys
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
+from uuid import UUID
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -24,6 +25,8 @@ if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
 from app.infraestructura.db.modelos import (  # noqa: E402
+    Calificacion,
+    CalificacionCliente,
     Conductor,
     DocumentoConductor,
     HabilitacionEventoConductor,
@@ -42,14 +45,38 @@ FECHA_EMISION = date(2024, 1, 1)
 FECHA_EMISION_VENCIDA = date(2016, 1, 1)
 SOLICITUD_VIGENTE_HASTA = datetime(2035, 12, 31, 23, 59, tzinfo=UTC)
 SOLICITUD_VENCIDA_DESDE = datetime(2020, 12, 31, 23, 59, tzinfo=UTC)
-ID_OPERADOR_SEED = 101
-# El usuario conductor del realm (conductor.m3) apunta a este conductor: el
-# primer conductor del seed recibe id_conductor=1 en una base recien migrada.
+
+
+def id_viaje_seed(numero: int) -> UUID:
+    """UUID fijo del viaje de una oferta sembrada (1001 a 1005)."""
+    return UUID(f"00000000-0000-4000-8000-{numero:012d}")
+
+
+def id_solicitud_seed(numero: int) -> UUID:
+    return id_viaje_seed(2000 + numero)
+
+
+def id_calificacion_seed(numero: int) -> UUID:
+    return id_viaje_seed(3000 + numero)
+
+
+def id_calificacion_cliente_seed(numero: int) -> UUID:
+    return id_viaje_seed(4000 + numero)
+
+
+def id_cliente_seed(numero: int) -> UUID:
+    return id_viaje_seed(5000 + numero)
+
+
+ID_OPERADOR_SEED = UUID("6f0e9c1d-3b2a-4c7e-8d41-0a5b9e101001")
+# El usuario conductor del realm (conductor.m3) apunta a este conductor: sus
+# claims id_conductor e id_operador coinciden con los UUID fijos del seed.
 DNI_CONDUCTOR_PRUEBA = "30111222"
-ID_CONDUCTOR_PRUEBA = 1
+ID_CONDUCTOR_PRUEBA = UUID("a1f3c5d7-2b4e-4f60-8a91-3c5e7d9f0001")
 
 CONDUCTORES: tuple[dict[str, Any], ...] = (
     {
+        "id_conductor": UUID("a1f3c5d7-2b4e-4f60-8a91-3c5e7d9f0001"),
         "dni": "30111222",
         "nombre": "Ana",
         "apellido": "Pérez",
@@ -65,6 +92,7 @@ CONDUCTORES: tuple[dict[str, Any], ...] = (
         "fecha_act_ubic": FECHA_BASE,
     },
     {
+        "id_conductor": UUID("a1f3c5d7-2b4e-4f60-8a91-3c5e7d9f0002"),
         "dni": "28444555",
         "nombre": "Bruno",
         "apellido": "Gómez",
@@ -80,6 +108,7 @@ CONDUCTORES: tuple[dict[str, Any], ...] = (
         "fecha_act_ubic": FECHA_BASE,
     },
     {
+        "id_conductor": UUID("a1f3c5d7-2b4e-4f60-8a91-3c5e7d9f0003"),
         "dni": "35777888",
         "nombre": "Carla",
         "apellido": "Díaz",
@@ -95,6 +124,7 @@ CONDUCTORES: tuple[dict[str, Any], ...] = (
         "fecha_act_ubic": None,
     },
     {
+        "id_conductor": UUID("a1f3c5d7-2b4e-4f60-8a91-3c5e7d9f0004"),
         "dni": "40123456",
         "nombre": "Diego",
         "apellido": "Sosa",
@@ -227,44 +257,151 @@ DOCUMENTOS_VEHICULO: tuple[dict[str, Any], ...] = (
 
 SOLICITUDES: tuple[dict[str, Any], ...] = (
     {
-        "id_viaje": 1001,
+        "oferta_id": id_viaje_seed(1001),
+        "solicitud_id": id_solicitud_seed(1001),
         "dni_conductor": "30111222",
+        "tipo_vehiculo": "AUTO",
+        "origen_latitud": -31.6107,
+        "origen_longitud": -60.6973,
+        "destino_latitud": -31.7333,
+        "destino_longitud": -60.5297,
         "estado": "PENDIENTE",
         "vence_en": SOLICITUD_VIGENTE_HASTA,
-        "respuesta": None,
-        "hora_rta": None,
+        "fecha_alta": FECHA_BASE - timedelta(hours=1),
     },
     {
-        "id_viaje": 1002,
+        "oferta_id": id_viaje_seed(1002),
+        "solicitud_id": id_solicitud_seed(1002),
         "dni_conductor": "30111222",
+        "tipo_vehiculo": "MOTO",
+        "origen_latitud": -31.6107,
+        "origen_longitud": -60.6973,
+        "destino_latitud": -32.9468,
+        "destino_longitud": -60.6393,
         "estado": "PENDIENTE",
         "vence_en": SOLICITUD_VENCIDA_DESDE,
-        "respuesta": None,
-        "hora_rta": None,
+        "fecha_alta": FECHA_BASE - timedelta(days=2),
     },
     {
-        "id_viaje": 1003,
+        "oferta_id": id_viaje_seed(1003),
+        "solicitud_id": id_solicitud_seed(1003),
         "dni_conductor": "40123456",
-        "estado": "ACEPTADO",
+        "tipo_vehiculo": "AUTO",
+        "origen_latitud": -31.7333,
+        "origen_longitud": -60.5297,
+        "destino_latitud": -31.6107,
+        "destino_longitud": -60.6973,
+        "estado": "PENDIENTE",
         "vence_en": FECHA_BASE + timedelta(days=1),
-        "respuesta": "ACEPTADO",
-        "hora_rta": FECHA_BASE - timedelta(hours=1),
+        "fecha_alta": FECHA_BASE - timedelta(minutes=30),
     },
     {
-        "id_viaje": 1004,
+        "oferta_id": id_viaje_seed(1004),
+        "solicitud_id": id_solicitud_seed(1004),
         "dni_conductor": "28444555",
-        "estado": "RECHAZADO",
-        "vence_en": FECHA_BASE + timedelta(days=1),
-        "respuesta": "RECHAZADO",
-        "hora_rta": FECHA_BASE - timedelta(minutes=30),
+        "tipo_vehiculo": "MOTO",
+        "origen_latitud": -32.9468,
+        "origen_longitud": -60.6393,
+        "destino_latitud": -31.6107,
+        "destino_longitud": -60.6973,
+        "estado": "PENDIENTE",
+        "vence_en": FECHA_BASE + timedelta(hours=2),
+        "fecha_alta": FECHA_BASE - timedelta(minutes=15),
     },
     {
-        "id_viaje": 1005,
+        "oferta_id": id_viaje_seed(1005),
+        "solicitud_id": id_solicitud_seed(1005),
         "dni_conductor": "35777888",
-        "estado": "VENCIDA",
+        "tipo_vehiculo": "AUTO",
+        "origen_latitud": -31.6107,
+        "origen_longitud": -60.6973,
+        "destino_latitud": -31.7333,
+        "destino_longitud": -60.5297,
+        "estado": "PENDIENTE",
         "vence_en": FECHA_BASE - timedelta(days=1),
-        "respuesta": None,
-        "hora_rta": None,
+        "fecha_alta": FECHA_BASE - timedelta(days=2),
+    },
+)
+
+CALIFICACIONES: tuple[dict[str, Any], ...] = (
+    {
+        "id": id_calificacion_seed(1),
+        "dni_conductor": "30111222",
+        "id_viaje": id_viaje_seed(1001),
+        "puntaje": 5,
+        "fecha": FECHA_BASE - timedelta(days=8),
+    },
+    {
+        "id": id_calificacion_seed(2),
+        "dni_conductor": "30111222",
+        "id_viaje": id_viaje_seed(1002),
+        "puntaje": 5,
+        "fecha": FECHA_BASE - timedelta(days=7),
+    },
+    {
+        "id": id_calificacion_seed(3),
+        "dni_conductor": "30111222",
+        "id_viaje": id_viaje_seed(1003),
+        "puntaje": 5,
+        "fecha": FECHA_BASE - timedelta(days=6),
+    },
+    {
+        "id": id_calificacion_seed(4),
+        "dni_conductor": "30111222",
+        "id_viaje": id_viaje_seed(1006),
+        "puntaje": 5,
+        "fecha": FECHA_BASE - timedelta(days=5),
+    },
+    {
+        "id": id_calificacion_seed(5),
+        "dni_conductor": "40123456",
+        "id_viaje": id_viaje_seed(1007),
+        "puntaje": 4,
+        "fecha": FECHA_BASE - timedelta(days=4),
+    },
+    {
+        "id": id_calificacion_seed(6),
+        "dni_conductor": "40123456",
+        "id_viaje": id_viaje_seed(1008),
+        "puntaje": 4,
+        "fecha": FECHA_BASE - timedelta(days=3),
+    },
+    {
+        "id": id_calificacion_seed(7),
+        "dni_conductor": "40123456",
+        "id_viaje": id_viaje_seed(1009),
+        "puntaje": 4,
+        "fecha": FECHA_BASE - timedelta(days=2),
+    },
+)
+
+CALIFICACIONES_CLIENTE: tuple[dict[str, Any], ...] = (
+    {
+        "id_calificacion_cliente": id_calificacion_cliente_seed(1),
+        "dni_conductor": "30111222",
+        "id_viaje": id_viaje_seed(1001),
+        "id_cliente": id_cliente_seed(2001),
+        "puntaje_cli": 5,
+        "comentario_cli": "Puntual y amable.",
+        "fecha": FECHA_BASE - timedelta(days=8),
+    },
+    {
+        "id_calificacion_cliente": id_calificacion_cliente_seed(2),
+        "dni_conductor": "30111222",
+        "id_viaje": id_viaje_seed(1002),
+        "id_cliente": id_cliente_seed(2002),
+        "puntaje_cli": 4,
+        "comentario_cli": None,
+        "fecha": FECHA_BASE - timedelta(days=7),
+    },
+    {
+        "id_calificacion_cliente": id_calificacion_cliente_seed(3),
+        "dni_conductor": "40123456",
+        "id_viaje": id_viaje_seed(1007),
+        "id_cliente": id_cliente_seed(2003),
+        "puntaje_cli": 4,
+        "comentario_cli": "Viaje tranquilo.",
+        "fecha": FECHA_BASE - timedelta(days=4),
     },
 )
 
@@ -395,14 +532,36 @@ EVENTOS_VEHICULO: tuple[dict[str, Any], ...] = (
 )
 
 
+def _crear_o_actualizar(
+    session: Session,
+    modelo: type,
+    datos: dict[str, Any],
+    filtro: dict[str, Any],
+    id_primario: str,
+) -> Any:
+    condiciones = [getattr(modelo, campo) == valor for campo, valor in filtro.items()]
+    entidad = session.scalar(select(modelo).where(*condiciones))
+    if entidad is None:
+        entidad = modelo(**datos)
+        session.add(entidad)
+    else:
+        for campo, valor in datos.items():
+            if campo != id_primario:
+                setattr(entidad, campo, valor)
+    session.flush()
+    return entidad
+
+
 def _upsert_conductor(session: Session, datos: dict[str, Any]) -> Conductor:
     conductor = session.scalar(select(Conductor).where(Conductor.dni == datos["dni"]))
     if conductor is None:
         conductor = Conductor(**datos)
         session.add(conductor)
     else:
+        # El id fijo solo se usa en el alta: la clave primaria no se reescribe.
         for campo, valor in datos.items():
-            setattr(conductor, campo, valor)
+            if campo != "id_conductor":
+                setattr(conductor, campo, valor)
     session.flush()
     return conductor
 
@@ -494,20 +653,35 @@ def _upsert_solicitud(
     base = dict(datos)
     dni = base.pop("dni_conductor")
     base["id_conductor"] = conductores[dni].id_conductor
-    solicitud = session.scalar(
-        select(Solicitud).where(
-            Solicitud.id_conductor == base["id_conductor"],
-            Solicitud.id_viaje == base["id_viaje"],
-        )
+    return _crear_o_actualizar(
+        session, Solicitud, base, {"oferta_id": base["oferta_id"]}, "oferta_id"
     )
-    if solicitud is None:
-        solicitud = Solicitud(**base)
-        session.add(solicitud)
-    else:
-        for campo, valor in base.items():
-            setattr(solicitud, campo, valor)
-    session.flush()
-    return solicitud
+
+
+def _upsert_calificacion(
+    session: Session, datos: dict[str, Any], conductores: dict[str, Conductor]
+) -> Calificacion:
+    base = dict(datos)
+    dni = base.pop("dni_conductor")
+    base["id_conductor"] = conductores[dni].id_conductor
+    return _crear_o_actualizar(
+        session, Calificacion, base, {"id_viaje": base["id_viaje"]}, "id"
+    )
+
+
+def _upsert_calificacion_cliente(
+    session: Session, datos: dict[str, Any], conductores: dict[str, Conductor]
+) -> CalificacionCliente:
+    base = dict(datos)
+    dni = base.pop("dni_conductor")
+    base["id_conductor"] = conductores[dni].id_conductor
+    return _crear_o_actualizar(
+        session,
+        CalificacionCliente,
+        base,
+        {"id_conductor": base["id_conductor"], "id_viaje": base["id_viaje"]},
+        "id_calificacion_cliente",
+    )
 
 
 def _asignar_vehiculo_activo(
@@ -596,6 +770,10 @@ def cargar_datos(database_url: str | None = None) -> dict[str, int]:
                 _upsert_documento_vehiculo(session, datos, vehiculos)
             for datos in SOLICITUDES:
                 _upsert_solicitud(session, datos, conductores)
+            for datos in CALIFICACIONES:
+                _upsert_calificacion(session, datos, conductores)
+            for datos in CALIFICACIONES_CLIENTE:
+                _upsert_calificacion_cliente(session, datos, conductores)
             for datos in EVENTOS_CONDUCTOR:
                 _asegurar_evento_conductor(session, datos, conductores)
             for datos in EVENTOS_VEHICULO:
@@ -608,6 +786,8 @@ def cargar_datos(database_url: str | None = None) -> dict[str, int]:
                 "documentos": _contar(session, DocumentoConductor),
                 "documentos_vehiculo": _contar(session, VehiculoDocumento),
                 "solicitudes": _contar(session, Solicitud),
+                "calificaciones": _contar(session, Calificacion),
+                "calificaciones_cliente": _contar(session, CalificacionCliente),
                 "eventos_conductor": _contar(session, HabilitacionEventoConductor),
                 "eventos_vehiculo": _contar(session, HabilitacionEventoVehiculo),
             }

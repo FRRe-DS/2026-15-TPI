@@ -7,7 +7,7 @@ Contrato (lo fija `test_conftest.py`):
 - `fabrica_sesiones` (scope session): `sessionmaker` creado con `crear_sessionmaker`, para
   abrir sesiones adicionales (por ejemplo, en pruebas de concurrencia).
 - `sesion_bd` (scope function): `Session` ligada al engine; al terminar cada prueba se
-  vacian todas las tablas de M3 con `TRUNCATE ... RESTART IDENTITY CASCADE`.
+  vacian todas las tablas de M3 con `TRUNCATE ... CASCADE`.
 """
 
 from __future__ import annotations
@@ -34,6 +34,8 @@ BASE_DE_PRUEBA = "m3_test"
 
 TABLAS_DE_M3 = (
     "solicitud",
+    "calificacion_cliente",
+    "calificacion",
     "vehiculo_documento",
     "conductor",
     "vehiculo",
@@ -106,4 +108,4 @@ def sesion_bd(
         sesion.rollback()
         sesion.close()
         with engine_integracion.begin() as conexion:
-            conexion.execute(text(f"TRUNCATE {', '.join(TABLAS_DE_M3)} RESTART IDENTITY CASCADE"))
+            conexion.execute(text(f"TRUNCATE {', '.join(TABLAS_DE_M3)} CASCADE"))

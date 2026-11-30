@@ -19,10 +19,16 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from app.aplicacion.casos_de_uso.actualizar_estado_conductor import ActualizarEstadoConductor
 from app.dominio.conductor import Conductor, EstadoConductor
-from app.dominio.errores import ConductorNoHabilitado, DatosInvalidos, NoEncontrado
+from app.dominio.errores import (
+    ConductorNoHabilitado,
+    DatosInvalidos,
+    NoEncontrado,
+    TransicionInvalida,
+)
 from app.dominio.habilitacion import EstadoHabilitacion
 from app.dominio.vehiculo import TipoServicio, TipoVehiculo, Vehiculo
 
+from tests.ids import uid
 from tests.unitarios.fakes.reloj_fijo import RelojFijo
 from tests.unitarios.fakes.repositorios_en_memoria import UnidadDeTrabajoEnMemoria
 
@@ -174,11 +180,59 @@ def test_desconectado_y_conectado_se_aceptan_siempre(
     assert guardado(uow, conductor.id).estado is estado_pedido
 
 
-def test_pedir_ocupado_lanza_datos_invalidos_y_no_cambia_nada(uow, actualizar):
-    conductor, _ = sembrar_conductor_con_vehiculo_activo(uow, DISPONIBLE)
+def test_pedir_ocupado_desde_disponible_cambia_el_estado_y_no_toca_la_ubicacion(uow, actualizar):
+    conductor, vehiculo = sembrar_conductor_con_vehiculo_activo(
+        uow,
+        DISPONIBLE,
+        latitud=LATITUD_PREVIA,
+        longitud=LONGITUD_PREVIA,
+        fecha_act_ubic=FECHA_UBICACION_PREVIA,
+    )
+
+    resultado = actualizar.ejecutar(id_conductor=conductor.id, estado=OCUPADO)
+
+    assert resultado.estado is OCUPADO
+    assert resultado.id_vehiculo_activo == vehiculo.id
+    assert resultado.actualizado == AHORA
+    persistido = guardado(uow, conductor.id)
+    assert persistido.estado is OCUPADO
+    assert persistido.id_vehiculo_activo == vehiculo.id
+    assert persistido.fecha_ultimo_cambio_estado == AHORA
+    assert (persistido.latitud, persistido.longitud) == (LATITUD_PREVIA, LONGITUD_PREVIA)
+    assert persistido.fecha_act_ubic == FECHA_UBICACION_PREVIA
+
+
+def test_pedir_ocupado_desde_ocupado_no_cambia_nada(uow, actualizar):
+    conductor, _ = sembrar_conductor_con_vehiculo_activo(
+        uow,
+        OCUPADO,
+        latitud=LATITUD_PREVIA,
+        longitud=LONGITUD_PREVIA,
+        fecha_act_ubic=FECHA_UBICACION_PREVIA,
+    )
     antes = copia_guardada(uow, conductor.id)
 
-    with pytest.raises(DatosInvalidos):
+    resultado = actualizar.ejecutar(id_conductor=conductor.id, estado=OCUPADO)
+
+    assert resultado.estado is OCUPADO
+    assert resultado.actualizado == ULTIMO_CAMBIO
+    assert guardado(uow, conductor.id) == antes
+
+
+@pytest.mark.parametrize("estado_inicial", [DESCONECTADO, CONECTADO])
+def test_pedir_ocupado_desde_desconectado_o_conectado_lanza_transicion_invalida(
+    uow, actualizar, estado_inicial
+):
+    conductor, _ = sembrar_conductor_con_vehiculo_activo(
+        uow,
+        estado_inicial,
+        latitud=LATITUD_PREVIA,
+        longitud=LONGITUD_PREVIA,
+        fecha_act_ubic=FECHA_UBICACION_PREVIA,
+    )
+    antes = copia_guardada(uow, conductor.id)
+
+    with pytest.raises(TransicionInvalida):
         actualizar.ejecutar(id_conductor=conductor.id, estado=OCUPADO)
 
     assert guardado(uow, conductor.id) == antes
@@ -270,10 +324,10 @@ def test_un_cuerpo_sin_ningun_campo_lanza_datos_invalidos_y_no_cambia_nada(uow, 
 
 
 def test_conductor_inexistente_lanza_no_encontrado(uow, actualizar):
-    conductor = sembrar_conductor(uow)
+    sembrar_conductor(uow)
 
     with pytest.raises(NoEncontrado):
-        actualizar.ejecutar(id_conductor=conductor.id + 1, estado=CONECTADO)
+        actualizar.ejecutar(id_conductor=uid(999), estado=CONECTADO)
 
 
 @pytest.mark.parametrize("caso", ["inexistente", "de_otro_conductor"])
@@ -283,7 +337,7 @@ def test_vehiculo_activo_ajeno_o_inexistente_lanza_no_encontrado_y_no_cambia_nad
     conductor = sembrar_conductor(uow, "30000001", estado=CONECTADO)
     otro = sembrar_conductor(uow, "30000002", estado=CONECTADO)
     vehiculo_ajeno = sembrar_vehiculo(uow, otro.id)
-    id_vehiculo = vehiculo_ajeno.id if caso == "de_otro_conductor" else vehiculo_ajeno.id + 100
+    id_vehiculo = vehiculo_ajeno.id if caso == "de_otro_conductor" else uid(999)
     antes = copia_guardada(uow, conductor.id)
 
     with pytest.raises(NoEncontrado):

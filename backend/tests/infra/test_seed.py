@@ -104,10 +104,35 @@ def test_el_seed_incluye_conductores_con_y_sin_calificaciones(seed_module: Any) 
     assert all(conductor["suma_puntajes"] == 0 for conductor in sin_calificaciones)
 
 
-def test_el_seed_cubre_solicitudes_en_los_cuatro_estados(seed_module: Any) -> None:
+def test_las_calificaciones_del_seed_coinciden_con_los_totales(seed_module: Any) -> None:
+    por_dni = {conductor["dni"]: conductor for conductor in seed_module.CONDUCTORES}
+    sumas: dict[str, int] = {}
+    cantidades: dict[str, int] = {}
+    for calificacion in seed_module.CALIFICACIONES:
+        dni = calificacion["dni_conductor"]
+        sumas[dni] = sumas.get(dni, 0) + calificacion["puntaje"]
+        cantidades[dni] = cantidades.get(dni, 0) + 1
+
+    assert {(dni, suma) for dni, suma in sumas.items()} == {
+        (dni, conductor["suma_puntajes"])
+        for dni, conductor in por_dni.items()
+        if conductor["cantidad_calificaciones"] > 0
+    }
+    assert cantidades == {
+        dni: conductor["cantidad_calificaciones"]
+        for dni, conductor in por_dni.items()
+        if conductor["cantidad_calificaciones"] > 0
+    }
+    assert all(1 <= calificacion["puntaje"] <= 5 for calificacion in seed_module.CALIFICACIONES)
+    assert all(
+        1 <= calificacion["puntaje_cli"] <= 5 for calificacion in seed_module.CALIFICACIONES_CLIENTE
+    )
+
+
+def test_el_seed_declara_solo_ofertas_pendientes(seed_module: Any) -> None:
     estados = {solicitud["estado"] for solicitud in seed_module.SOLICITUDES}
 
-    assert estados == {"PENDIENTE", "ACEPTADO", "RECHAZADO", "VENCIDA"}
+    assert estados == {"PENDIENTE"}
 
 
 def test_el_seed_tiene_solicitudes_pendientes_vigente_y_vencida(seed_module: Any) -> None:
@@ -168,7 +193,15 @@ def test_el_seed_es_determinista_en_sus_claves_naturales(seed_module: Any) -> No
     assert len({c["dni"] for c in seed_module.CONDUCTORES}) == len(seed_module.CONDUCTORES)
     assert len({v["patente"] for v in seed_module.VEHICULOS}) == len(seed_module.VEHICULOS)
     assert len({d["numero"] for d in seed_module.DOCUMENTOS}) == len(seed_module.DOCUMENTOS)
-    assert len({s["id_viaje"] for s in seed_module.SOLICITUDES}) == len(seed_module.SOLICITUDES)
+    assert len({s["oferta_id"] for s in seed_module.SOLICITUDES}) == len(seed_module.SOLICITUDES)
+    assert len({s["solicitud_id"] for s in seed_module.SOLICITUDES}) == len(seed_module.SOLICITUDES)
+    assert len({c["id"] for c in seed_module.CALIFICACIONES}) == len(seed_module.CALIFICACIONES)
+    assert len({c["id_viaje"] for c in seed_module.CALIFICACIONES}) == len(
+        seed_module.CALIFICACIONES
+    )
+    assert len(
+        {(c["dni_conductor"], c["id_viaje"]) for c in seed_module.CALIFICACIONES_CLIENTE}
+    ) == len(seed_module.CALIFICACIONES_CLIENTE)
     assert len({(d["patente"], d["tipo"]) for d in seed_module.DOCUMENTOS_VEHICULO}) == len(
         seed_module.DOCUMENTOS_VEHICULO
     )
@@ -203,6 +236,12 @@ def test_seed_idempotente_y_completo(base_temporal_migrada: str, seed_module: An
             assert conexion.execute(text("SELECT count(*) FROM solicitud")).scalar_one() == len(
                 seed_module.SOLICITUDES
             )
+            assert conexion.execute(text("SELECT count(*) FROM calificacion")).scalar_one() == len(
+                seed_module.CALIFICACIONES
+            )
+            assert conexion.execute(
+                text("SELECT count(*) FROM calificacion_cliente")
+            ).scalar_one() == len(seed_module.CALIFICACIONES_CLIENTE)
 
             licencias = {
                 fila[0]
@@ -304,7 +343,7 @@ def test_seed_idempotente_y_completo(base_temporal_migrada: str, seed_module: An
             estados_solicitud = set(
                 conexion.execute(text("SELECT DISTINCT estado FROM solicitud")).scalars()
             )
-            assert estados_solicitud == {"PENDIENTE", "ACEPTADO", "RECHAZADO", "VENCIDA"}
+            assert estados_solicitud == {"PENDIENTE"}
 
             pendientes_vigentes, pendientes_vencidas = conexion.execute(
                 text(

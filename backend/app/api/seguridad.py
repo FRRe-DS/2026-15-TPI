@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from functools import lru_cache
 from typing import Annotated, Any
+from uuid import UUID
 
 import jwt
 from fastapi import Depends, Path, Request
@@ -16,7 +17,7 @@ from app.api.errores import (
     servicio_temporalmente_no_disponible,
     sin_permisos,
 )
-from app.api.rate_limit import RedisRateLimiter
+from app.api.rate_limit import Limitador
 from app.aplicacion.politicas.acceso import (
     ROL_CONDUCTOR,
     ROL_OPERADOR,
@@ -25,8 +26,8 @@ from app.aplicacion.politicas.acceso import (
     ROLES_ESCRITURA_CONDUCTOR,
     ROLES_LECTURA_CONDUCTOR,
     ROLES_LISTAR_CONDUCTORES,
+    ROLES_SOLO_SERVICIO,
     Identidad,
-    es_entero,
     verificar_acceso,
     verificar_rol,
 )
@@ -61,12 +62,25 @@ def obtener_cliente_jwks(
     return _crear_cliente_jwks(url)
 
 
-def obtener_rate_limiter(request: Request) -> RedisRateLimiter:
+def obtener_rate_limiter(request: Request) -> Limitador:
     """Obtiene el limitador creado durante el ciclo de vida de la aplicación."""
     limitador = getattr(request.app.state, "rate_limiter", None)
-    if not isinstance(limitador, RedisRateLimiter):
+    if limitador is None or not callable(getattr(limitador, "verificar", None)):
         raise servicio_temporalmente_no_disponible()
     return limitador
+
+
+def _limitar_autenticacion_invalida(
+    rate_limiter: Limitador,
+    settings: Settings,
+    identidad_ip: str,
+) -> None:
+    rate_limiter.verificar(
+        scope="auth-invalida",
+        identidad=identidad_ip,
+        limite=settings.RATE_LIMIT_PREAUTH_REQUESTS,
+        ventana_segundos=settings.RATE_LIMIT_WINDOW_SECONDS,
+    )
 
 
 def _roles_del_payload(payload: dict[str, Any]) -> list[Any] | None:
@@ -85,7 +99,7 @@ def requerir_usuario(
     ],
     settings: Annotated[Settings, Depends(obtener_configuracion)],
     jwks: Annotated[PyJWKClient, Depends(obtener_cliente_jwks)],
-    rate_limiter: Annotated[RedisRateLimiter, Depends(obtener_rate_limiter)],
+    rate_limiter: Annotated[Limitador, Depends(obtener_rate_limiter)],
 ) -> dict[str, Any]:
     """Valida el JWT y exige al menos un rol reconocido."""
     identidad_ip = request.client.host if request.client is not None else "unknown"
@@ -118,31 +132,16 @@ def requerir_usuario(
             options={"require": ["exp", "iss"]},
         )
     except (jwt.PyJWTError, PyJWKClientError, ValueError, TypeError):
-        rate_limiter.verificar(
-            scope="ip",
-            identidad=identidad_ip,
-            limite=settings.RATE_LIMIT_ANON_REQUESTS,
-            ventana_segundos=settings.RATE_LIMIT_WINDOW_SECONDS,
-        )
+        _limitar_autenticacion_invalida(rate_limiter, settings, identidad_ip)
         raise no_autenticado() from None
 
     issuer = payload.get("iss")
     sujeto = payload.get("sub")
     if not isinstance(issuer, str) or not issuer.strip():
-        rate_limiter.verificar(
-            scope="ip",
-            identidad=identidad_ip,
-            limite=settings.RATE_LIMIT_ANON_REQUESTS,
-            ventana_segundos=settings.RATE_LIMIT_WINDOW_SECONDS,
-        )
+        _limitar_autenticacion_invalida(rate_limiter, settings, identidad_ip)
         raise no_autenticado()
     if not isinstance(sujeto, str) or not sujeto.strip():
-        rate_limiter.verificar(
-            scope="ip",
-            identidad=identidad_ip,
-            limite=settings.RATE_LIMIT_ANON_REQUESTS,
-            ventana_segundos=settings.RATE_LIMIT_WINDOW_SECONDS,
-        )
+        _limitar_autenticacion_invalida(rate_limiter, settings, identidad_ip)
         raise no_autenticado()
 
     rate_limiter.verificar(
@@ -165,29 +164,35 @@ def requerir_usuario(
 def requerir_operador(
     usuario: Annotated[dict[str, Any], Depends(requerir_usuario)],
 ) -> dict[str, Any]:
-    """Exige el rol operador y un ``id_operador`` numérico."""
+    """Exige el rol operador y un ``id_operador`` UUID."""
     roles = _roles_del_payload(usuario) or []
     if "operador" not in roles:
         raise sin_permisos("Se requiere el rol operador para esta acción")
 
     id_operador = usuario.get("id_operador")
-    if not es_entero(id_operador):
-        raise sin_permisos("El operador debe tener un id_operador numérico")
+    if _uuid_o_none(id_operador) is None:
+        raise sin_permisos("El operador debe tener un id_operador UUID")
 
     return usuario
 
 
-def _entero_o_none(valor: Any) -> int | None:
-    return valor if es_entero(valor) else None
+def _uuid_o_none(valor: Any) -> UUID | None:
+    """Interpreta un claim como UUID; cualquier otro valor se descarta."""
+    if not isinstance(valor, str):
+        return None
+    try:
+        return UUID(valor)
+    except ValueError:
+        return None
 
 
 def identidad_del_payload(payload: dict[str, Any]) -> Identidad:
-    """Construye la identidad con los roles reconocidos y los ids enteros."""
+    """Construye la identidad con los roles reconocidos y los ids UUID."""
     roles = _roles_del_payload(payload) or []
     return Identidad(
         roles=frozenset(rol for rol in roles if isinstance(rol, str) and rol in ROLES_VALIDOS),
-        id_conductor=_entero_o_none(payload.get("id_conductor")),
-        id_operador=_entero_o_none(payload.get("id_operador")),
+        id_conductor=_uuid_o_none(payload.get("id_conductor")),
+        id_operador=_uuid_o_none(payload.get("id_operador")),
     )
 
 
@@ -211,15 +216,15 @@ def requerir_operador_o_conductor(
 ) -> Identidad:
     """Operaciones de operador o conductor sin id de conductor en la ruta.
 
-    Son el alta (1) y responder una solicitud (17): ambas usan `ROLES_ALTA_CONDUCTOR`, así que
-    cambiar ese conjunto cambia las dos filas de la matriz. El servicio no escribe.
+    Es el alta (1): usa `ROLES_ALTA_CONDUCTOR`, así que cambiar ese conjunto cambia esa fila
+    de la matriz. El servicio no escribe.
     """
     verificar_rol(identidad, ROLES_ALTA_CONDUCTOR)
     return identidad
 
 
 def requerir_conductor_propio_u_operador(
-    id_conductor: Annotated[int, Path()],
+    id_conductor: Annotated[UUID, Path()],
     identidad: Annotated[Identidad, Depends(requerir_identidad)],
 ) -> Identidad:
     """Escrituras sobre un conductor: operador, o el conductor sobre sí mismo."""
@@ -228,9 +233,17 @@ def requerir_conductor_propio_u_operador(
 
 
 def requerir_conductor_propio_operador_o_servicio(
-    id_conductor: Annotated[int, Path()],
+    id_conductor: Annotated[UUID, Path()],
     identidad: Annotated[Identidad, Depends(requerir_identidad)],
 ) -> Identidad:
     """Lecturas sobre un conductor: operador, servicio o el propio conductor."""
     verificar_acceso(identidad, id_conductor, ROLES_LECTURA_CONDUCTOR)
+    return identidad
+
+
+def requerir_servicio(
+    identidad: Annotated[Identidad, Depends(requerir_identidad)],
+) -> Identidad:
+    """Operaciones internas invocadas por los otros módulos con el rol servicio."""
+    verificar_rol(identidad, ROLES_SOLO_SERVICIO)
     return identidad

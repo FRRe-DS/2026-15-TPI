@@ -1,48 +1,61 @@
-"""Solicitud de viaje (US5).
+"""Oferta de viaje recibida desde M5 (contrato 3.0.0).
 
 Firmas bajo prueba:
-    Solicitud(id_conductor, vence_en, id_viaje=None, estado=PENDIENTE, ...)
+    Solicitud(solicitud_id, id_conductor, tipo_vehiculo, orig*, dest*, vence_en,
+              id=None, estado=PENDIENTE, fecha_alta=None)
     solicitud.estado_efectivo(ahora) -> EstadoSolicitud
-    solicitud.responder(respuesta, hora_rta, ahora) -> None
+    solicitud.mismos_datos(otra) -> bool
 
-`PENDIENTE` vence cuando `ahora > vence_en` (la igualdad sigue vigente). Los demas
-estados no cambian. La hora que decide el vencimiento es `ahora` (hora del servidor),
-no la `hora_rta` que envia el cliente, que se guarda tal cual.
+`PENDIENTE` vence cuando `ahora > vence_en` (la igualdad sigue vigente). M3 guarda la
+oferta pero no registra la decisión del conductor: no existen `respuesta`, `hora_rta`
+ni `id_viaje`. `mismos_datos` compara la oferta con el lote reenviado por M5 e ignora
+el `id` local, el estado y la fecha de alta.
 """
 
 from datetime import UTC, datetime, timedelta
+from uuid import UUID, uuid4
 
 import pytest
-from app.dominio.errores import DatosInvalidos, SolicitudVencida, SolicitudYaRespondida
 from app.dominio.solicitud import EstadoSolicitud, Solicitud
+from app.dominio.vehiculo import TipoVehiculo
+from app.infraestructura.db.ids import id_uuid_legacy
 
 AHORA = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
 VENCE_EN = AHORA + timedelta(minutes=5)
 DESPUES_DEL_VENCIMIENTO = VENCE_EN + timedelta(seconds=1)
 ANTES_DEL_VENCIMIENTO = VENCE_EN - timedelta(seconds=1)
+ID_CONDUCTOR = id_uuid_legacy("conductor", 1)
+SOLICITUD_ID = uuid4()
+OTRA_SOLICITUD_ID = uuid4()
 
 
 def crear(**cambios):
-    datos = {"id_conductor": 1, "vence_en": VENCE_EN}
+    datos = {
+        "solicitud_id": SOLICITUD_ID,
+        "id_conductor": ID_CONDUCTOR,
+        "tipo_vehiculo": TipoVehiculo.AUTO,
+        "origen_latitud": -34.6037,
+        "origen_longitud": -58.3816,
+        "destino_latitud": -34.6038,
+        "destino_longitud": -58.3817,
+        "vence_en": VENCE_EN,
+    }
     datos.update(cambios)
     return Solicitud(**datos)
 
 
 def test_enum_de_estados_de_solicitud():
-    assert [estado.value for estado in EstadoSolicitud] == [
-        "PENDIENTE",
-        "ACEPTADO",
-        "RECHAZADO",
-        "VENCIDA",
-    ]
+    assert [estado.value for estado in EstadoSolicitud] == ["PENDIENTE", "VENCIDA"]
 
 
-def test_solicitud_nueva_queda_pendiente_y_sin_respuesta():
+def test_solicitud_nueva_queda_pendiente_y_sin_id_local():
     solicitud = crear()
 
     assert solicitud.estado is EstadoSolicitud.PENDIENTE
-    assert solicitud.respuesta is None
-    assert solicitud.hora_rta is None
+    assert solicitud.id is None
+    assert solicitud.fecha_alta is None
+    assert isinstance(solicitud.solicitud_id, UUID)
+    assert isinstance(solicitud.id_conductor, UUID)
 
 
 @pytest.mark.parametrize(
@@ -58,84 +71,53 @@ def test_estado_efectivo_de_una_pendiente_depende_de_ahora(ahora, estado_esperad
     assert crear().estado_efectivo(ahora) is estado_esperado
 
 
-@pytest.mark.parametrize(
-    "estado_guardado",
-    [EstadoSolicitud.ACEPTADO, EstadoSolicitud.RECHAZADO, EstadoSolicitud.VENCIDA],
-)
-def test_estado_efectivo_no_cambia_los_estados_ya_definidos(estado_guardado):
-    solicitud = crear(estado=estado_guardado)
-
-    assert solicitud.estado_efectivo(DESPUES_DEL_VENCIMIENTO) is estado_guardado
-
-
-@pytest.mark.parametrize("respuesta", [EstadoSolicitud.ACEPTADO, EstadoSolicitud.RECHAZADO])
-def test_responder_una_pendiente_vigente_guarda_la_respuesta_tal_cual(respuesta):
-    solicitud = crear()
-    hora_rta = AHORA
-
-    solicitud.responder(respuesta, hora_rta, AHORA)
-
-    assert solicitud.estado is respuesta
-    assert solicitud.respuesta is respuesta
-    assert solicitud.hora_rta == hora_rta
-
-
-def test_una_pendiente_vencida_lanza_y_no_cambia_nada():
-    solicitud = crear()
-
-    with pytest.raises(SolicitudVencida):
-        solicitud.responder(
-            EstadoSolicitud.ACEPTADO, ANTES_DEL_VENCIMIENTO, DESPUES_DEL_VENCIMIENTO
-        )
-
-    assert solicitud.estado is EstadoSolicitud.PENDIENTE
-    assert solicitud.respuesta is None
-    assert solicitud.hora_rta is None
-
-
-def test_una_pendiente_vigente_con_hora_rta_posterior_al_vencimiento_se_acepta():
-    solicitud = crear()
-
-    solicitud.responder(EstadoSolicitud.RECHAZADO, DESPUES_DEL_VENCIMIENTO, ANTES_DEL_VENCIMIENTO)
-
-    assert solicitud.estado is EstadoSolicitud.RECHAZADO
-    assert solicitud.hora_rta == DESPUES_DEL_VENCIMIENTO
-
-
-@pytest.mark.parametrize("estado_guardado", [EstadoSolicitud.ACEPTADO, EstadoSolicitud.RECHAZADO])
-def test_una_solicitud_ya_respondida_lanza_y_no_cambia_nada(estado_guardado):
-    solicitud = crear(
-        estado=estado_guardado,
-        respuesta=estado_guardado,
-        hora_rta=ANTES_DEL_VENCIMIENTO,
-    )
-
-    with pytest.raises(SolicitudYaRespondida):
-        solicitud.responder(EstadoSolicitud.RECHAZADO, AHORA, AHORA)
-
-    assert solicitud.estado is estado_guardado
-    assert solicitud.respuesta is estado_guardado
-    assert solicitud.hora_rta == ANTES_DEL_VENCIMIENTO
-
-
-def test_una_solicitud_guardada_como_vencida_lanza_vencida():
+def test_estado_efectivo_no_cambia_una_oferta_ya_vencida():
     solicitud = crear(estado=EstadoSolicitud.VENCIDA)
 
-    with pytest.raises(SolicitudVencida):
-        solicitud.responder(EstadoSolicitud.ACEPTADO, AHORA, AHORA)
-
-    assert solicitud.estado is EstadoSolicitud.VENCIDA
-    assert solicitud.respuesta is None
-    assert solicitud.hora_rta is None
+    assert solicitud.estado_efectivo(DESPUES_DEL_VENCIMIENTO) is EstadoSolicitud.VENCIDA
 
 
-@pytest.mark.parametrize("respuesta", [EstadoSolicitud.PENDIENTE, EstadoSolicitud.VENCIDA])
-def test_responder_solo_admite_aceptado_o_rechazado(respuesta):
+def test_calcular_el_estado_efectivo_no_modifica_la_oferta_guardada():
     solicitud = crear()
 
-    with pytest.raises(DatosInvalidos):
-        solicitud.responder(respuesta, ANTES_DEL_VENCIMIENTO, AHORA)
+    solicitud.estado_efectivo(DESPUES_DEL_VENCIMIENTO)
 
     assert solicitud.estado is EstadoSolicitud.PENDIENTE
-    assert solicitud.respuesta is None
-    assert solicitud.hora_rta is None
+
+
+@pytest.mark.parametrize(
+    "cambio",
+    [
+        {"solicitud_id": OTRA_SOLICITUD_ID},
+        {"id_conductor": id_uuid_legacy("conductor", 2)},
+        {"tipo_vehiculo": TipoVehiculo.MOTO},
+        {"origen_latitud": -34.0},
+        {"origen_longitud": -58.0},
+        {"destino_latitud": -34.1},
+        {"destino_longitud": -58.1},
+        {"vence_en": VENCE_EN + timedelta(minutes=1)},
+    ],
+    ids=[
+        "solicitud_id",
+        "id_conductor",
+        "tipo_vehiculo",
+        "origen_latitud",
+        "origen_longitud",
+        "destino_latitud",
+        "destino_longitud",
+        "vence_en",
+    ],
+)
+def test_mismos_datos_detecta_cualquier_cambio_del_lote(cambio):
+    original = crear()
+
+    assert not original.mismos_datos(crear(**cambio))
+
+
+def test_mismos_datos_ignora_el_id_local_el_estado_y_la_fecha_de_alta():
+    original = crear(id=uuid4(), estado=EstadoSolicitud.PENDIENTE, fecha_alta=AHORA)
+    reenviada = crear(
+        id=uuid4(), estado=EstadoSolicitud.VENCIDA, fecha_alta=DESPUES_DEL_VENCIMIENTO
+    )
+
+    assert original.mismos_datos(reenviada)

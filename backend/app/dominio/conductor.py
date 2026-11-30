@@ -3,7 +3,9 @@ from dataclasses import dataclass
 from datetime import datetime
 from decimal import ROUND_HALF_UP, Decimal
 from enum import Enum
+from uuid import UUID
 
+from app.dominio.calificacion import validar_puntaje
 from app.dominio.errores import DatosInvalidos
 from app.dominio.habilitacion import EstadoHabilitacion
 from app.dominio.validaciones import exigir_texto
@@ -31,11 +33,11 @@ class Conductor:
     email: str
     habilitacion: EstadoHabilitacion = EstadoHabilitacion.PENDIENTE
     estado: EstadoConductor = EstadoConductor.DESCONECTADO
-    id_vehiculo_activo: int | None = None
+    id_vehiculo_activo: UUID | None = None
     fecha_ultimo_cambio_estado: datetime | None = None
     suma_puntajes: int = 0
     cantidad_calificaciones: int = 0
-    id: int | None = None
+    id: UUID | None = None
     latitud: float | None = None
     longitud: float | None = None
     fecha_act_ubic: datetime | None = None
@@ -66,6 +68,12 @@ class Conductor:
         if not PUNTAJE_MINIMO <= promedio <= PUNTAJE_MAXIMO:
             raise DatosInvalidos("El puntaje promedio debe estar entre 1 y 5")
         return promedio.quantize(CENTESIMAS, rounding=ROUND_HALF_UP)
+
+    def registrar_calificacion(self, puntaje: int) -> None:
+        """Suma una calificación recibida: el puntaje a la suma y una unidad a la cantidad."""
+        validar_puntaje(puntaje)
+        self.suma_puntajes += puntaje
+        self.cantidad_calificaciones += 1
 
     @property
     def tiene_ubicacion(self) -> bool:

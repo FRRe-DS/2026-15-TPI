@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
+from uuid import uuid4
 
 import pytest
 from app.api import dependencias
@@ -16,6 +17,7 @@ from app.aplicacion.casos_de_uso.resultados import (
     HabilitacionVehiculoEventos,
     VehiculoDetalle,
 )
+from app.dominio.calificacion import Calificacion, CalificacionCliente
 from app.dominio.conductor import Conductor, EstadoConductor
 from app.dominio.documento import Documento, EstadoDocumento, TipoDocumento
 from app.dominio.habilitacion import EstadoHabilitacion
@@ -27,6 +29,8 @@ from app.dominio.vehiculo import (
 )
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+
+from tests.ids import uid
 
 
 class CasoDeUsoFalso:
@@ -62,7 +66,7 @@ def conductor_de_prueba(**cambios: Any) -> Conductor:
         "email": "ana@example.com",
         "habilitacion": EstadoHabilitacion.APROBADA,
         "estado": EstadoConductor.DISPONIBLE,
-        "id": 1,
+        "id": str(uid(1)),
     }
     datos.update(cambios)
     return Conductor(**datos)
@@ -76,7 +80,7 @@ def documento_de_prueba(**cambios: Any) -> Documento:
         "fecha_emision": datetime(2020, 1, 1, tzinfo=UTC).date(),
         "fecha_vencimiento": datetime(2030, 1, 1, tzinfo=UTC).date(),
         "url_archivo": "https://archivos.example/licencia.pdf",
-        "id": 10,
+        "id": str(uid(10)),
     }
     datos.update(cambios)
     return Documento(**datos)
@@ -91,8 +95,8 @@ def vehiculo_de_prueba(**cambios: Any) -> Vehiculo:
         "anio": 2020,
         "tipos_servicio": [ServicioDelVehiculo(TipoServicio.PASAJEROS)],
         "habilitacion": EstadoHabilitacion.APROBADA,
-        "id": 5,
-        "id_conductor": 1,
+        "id": str(uid(5)),
+        "id_conductor": str(uid(1)),
     }
     datos.update(cambios)
     return Vehiculo(**datos)
@@ -127,21 +131,21 @@ def casos() -> dict[str, CasoDeUsoFalso]:
         "obtener_conductor": CasoDeUsoFalso(detalle),
         "consultar_habilitacion_conductor": CasoDeUsoFalso(
             HabilitacionResumen(
-                id_conductor=1,
+                id_conductor=uid(1),
                 estado=EstadoHabilitacion.APROBADA,
                 historial=[],
             )
         ),
         "accionar_habilitacion_conductor": CasoDeUsoFalso(
             HabilitacionEventos(
-                id_conductor=1,
+                id_conductor=uid(1),
                 estado=EstadoHabilitacion.APROBADA,
                 eventos=[],
             )
         ),
         "registrar_licencia": CasoDeUsoFalso(
             DocumentoDeConductor(
-                id_conductor=1,
+                id_conductor=uid(1),
                 documento=documento,
                 estado=EstadoDocumento.VIGENTE,
             )
@@ -151,9 +155,29 @@ def casos() -> dict[str, CasoDeUsoFalso]:
         "obtener_vehiculo": CasoDeUsoFalso(VehiculoDetalle(vehiculo=vehiculo)),
         "accionar_habilitacion_vehiculo": CasoDeUsoFalso(
             HabilitacionVehiculoEventos(
-                id_vehiculo=5,
+                id_vehiculo=uid(5),
                 estado=EstadoHabilitacion.APROBADA,
                 eventos=[],
+            )
+        ),
+        "calificar_conductor": CasoDeUsoFalso(
+            Calificacion(
+                id=uuid4(),
+                id_conductor=uid(1),
+                id_viaje=uuid4(),
+                puntaje=5,
+                fecha=datetime(2026, 11, 20, 22, 10, tzinfo=UTC),
+            )
+        ),
+        "calificar_cliente": CasoDeUsoFalso(
+            CalificacionCliente(
+                id=uuid4(),
+                id_conductor=uid(1),
+                id_viaje=uuid4(),
+                id_cliente=uuid4(),
+                puntaje_cli=4,
+                comentario_cli="Puntual y amable.",
+                fecha=datetime(2026, 11, 20, 22, 12, tzinfo=UTC),
             )
         ),
     }
@@ -179,6 +203,8 @@ PROVEEDORES = (
         "accionar_habilitacion_vehiculo",
         dependencias.obtener_caso_accionar_habilitacion_vehiculo,
     ),
+    ("calificar_conductor", dependencias.obtener_caso_calificar_conductor),
+    ("calificar_cliente", dependencias.obtener_caso_calificar_cliente),
 )
 
 

@@ -1,4 +1,4 @@
-"""T611: ejemplos y consistencia del contrato en las 17 operaciones del alcance."""
+"""T611: ejemplos y consistencia del contrato en las 19 operaciones del alcance."""
 
 from __future__ import annotations
 
@@ -8,17 +8,20 @@ from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
+from uuid import UUID
 
 import httpx
 import pytest
 import yaml
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
+from tests.ids import uid
 
 RAIZ_REPO = Path(__file__).resolve().parents[3]
 RUTA_CONTRATO = RAIZ_REPO / "docs" / "contract" / "openapi.yaml"
 
-# Las 17 operaciones del alcance de la Iteración 2 (spec.md, US5).
+# Las 19 operaciones del contrato 3.0.1. `responderSolicitud` se retiró
+# (aceptar o rechazar es de M5).
 OPERACIONES_EN_ALCANCE = [
     ("post", "/conductores"),
     ("get", "/conductores"),
@@ -39,7 +42,9 @@ OPERACIONES_EN_ALCANCE = [
     ("patch", "/conductores/{id_conductor}/estado"),
     ("get", "/conductores/{id_conductor}/ubicacion"),
     ("get", "/conductores/{id_conductor}/solicitudes"),
-    ("post", "/solicitudes/{id_solicitud}"),
+    ("post", "/solicitudes/ofertas/lotes"),
+    ("post", "/conductores/{id_conductor}/calificaciones"),
+    ("post", "/conductores/{id_conductor}/calificaciones-cliente"),
 ]
 
 IDS_OPERACIONES = [f"{metodo.upper()} {ruta}" for metodo, ruta in OPERACIONES_EN_ALCANCE]
@@ -51,21 +56,22 @@ ERRORES_OBLIGATORIOS = ("400", "401", "403", "404", "409", "410", "422", "429", 
 CODIGOS_POR_ESTADO = {
     "400": {"SOLICITUD_INVALIDA"},
     "401": {"NO_AUTENTICADO"},
-    "403": {"SIN_PERMISOS"},
+    "403": {"SIN_PERMISOS", "ACCESO_PROHIBIDO"},
     "404": {"NO_ENCONTRADO"},
     "409": {
         "DNI_DUPLICADO",
         "PATENTE_DUPLICADA",
         "TRANSICION_INVALIDA",
-        "SOLICITUD_YA_RESPONDIDA",
+        "SOLICITUD_DUPLICADA",
+        "CALIFICACION_DUPLICADA",
     },
-    "410": {"SOLICITUD_VENCIDA"},
     "422": {
         "DATOS_INVALIDOS",
         "LICENCIA_VIGENTE_REQUERIDA",
         "CONDUCTOR_NO_HABILITADO",
     },
     "429": {"LIMITE_DE_SOLICITUDES"},
+    "500": {"ERROR_INTERNO"},
     "503": {"SERVICIO_TEMPORALMENTE_NO_DISPONIBLE"},
 }
 
@@ -81,15 +87,68 @@ def contrato() -> dict[str, Any]:
         return yaml.safe_load(archivo)
 
 
-def test_el_alcance_contractual_contiene_las_17_operaciones_unicas(
+def test_el_alcance_contractual_contiene_las_19_operaciones_unicas(
     contrato: dict[str, Any],
 ) -> None:
-    assert len(OPERACIONES_EN_ALCANCE) == 17
-    assert len(set(OPERACIONES_EN_ALCANCE)) == 17
+    assert len(OPERACIONES_EN_ALCANCE) == 19
+    assert len(set(OPERACIONES_EN_ALCANCE)) == 19
     for metodo, ruta in OPERACIONES_EN_ALCANCE:
         assert metodo in contrato["paths"].get(ruta, {}), (
             f"Falta {metodo.upper()} {ruta} en el contrato OpenAPI"
         )
+
+
+def test_el_contrato_declara_exactamente_las_19_operaciones_y_version(
+    contrato: dict[str, Any],
+) -> None:
+    metodos_http = {"get", "put", "post", "delete", "options", "head", "patch", "trace"}
+    operaciones = {
+        (metodo.lower(), ruta)
+        for ruta, definiciones in contrato["paths"].items()
+        for metodo in definiciones
+        if metodo.lower() in metodos_http
+    }
+
+    assert operaciones == set(OPERACIONES_EN_ALCANCE)
+    assert contrato["info"]["version"] == "3.0.1"
+    assert "post" not in contrato["paths"].get("/solicitudes", {})
+    assert "post" not in contrato["paths"].get("/solicitudes/{id_solicitud}", {})
+
+
+def test_catalogo_de_403_incluye_acceso_prohibido() -> None:
+    assert "ACCESO_PROHIBIDO" in CODIGOS_POR_ESTADO["403"]
+
+
+def test_ejemplos_de_error_usan_codigos_del_catalogo(
+    contrato: dict[str, Any],
+) -> None:
+    for ruta, definiciones in contrato["paths"].items():
+        for metodo, operacion in definiciones.items():
+            if metodo.lower() not in {"get", "post", "put", "patch", "delete"}:
+                continue
+            for estado, nodo_respuesta in operacion["responses"].items():
+                if not estado.startswith(("4", "5")):
+                    continue
+                respuesta = _resolver(contrato, nodo_respuesta)
+                for ejemplo in _ejemplos(contrato, respuesta.get("content")):
+                    if not isinstance(ejemplo, dict) or "codigo" not in ejemplo:
+                        continue
+                    assert estado in CODIGOS_POR_ESTADO, (
+                        f"El estado HTTP {estado} no está en CODIGOS_POR_ESTADO"
+                    )
+                    assert ejemplo["codigo"] in CODIGOS_POR_ESTADO[estado], (
+                        f"El código {ejemplo['codigo']!r} del example de {estado} "
+                        f"en {metodo.upper()} {ruta} no corresponde al catálogo"
+                    )
+
+
+def test_ejemplo_de_actualizar_estado_incluye_ocupado(
+    contrato: dict[str, Any],
+) -> None:
+    operacion = contrato["paths"]["/conductores/{id_conductor}/estado"]["patch"]
+    ejemplos = _ejemplos(contrato, operacion["requestBody"]["content"])
+
+    assert any(ejemplo.get("estado") == "OCUPADO" for ejemplo in ejemplos)
 
 
 def test_operaciones_autenticadas_documentan_respuestas_de_limitacion(
@@ -163,7 +222,7 @@ def _tiene_acentos(texto: str) -> bool:
 
 
 def _esquemas_del_alcance(contrato: dict[str, Any]) -> set[str]:
-    """Nombres de los esquemas alcanzables desde las 17 operaciones."""
+    """Nombres de los esquemas alcanzables desde las 19 operaciones."""
     nombres: set[str] = set()
 
     def visitar(nodo: Any) -> None:
@@ -294,24 +353,30 @@ def test_estado_anterior_admite_null_en_evento_de_alta(contrato):
     OAS30Validator(esquema).validate(None)
 
 
-def _insertar_solicitud(engine: Engine, id_conductor: int, *, vence_en: datetime) -> int:
+def _insertar_solicitud(engine: Engine, id_conductor: UUID, *, vence_en: datetime) -> UUID:
     """Inserta una solicitud pendiente; M6 no forma parte de este contrato."""
     with engine.begin() as conexion:
         return conexion.execute(
             text(
-                "INSERT INTO solicitud (id_conductor, id_viaje, estado, vence_en) "
-                "VALUES (:id_conductor, :id_viaje, 'PENDIENTE', :vence_en) "
-                "RETURNING id_solicitud"
+                "INSERT INTO solicitud "
+                "(solicitud_id, id_conductor, tipo_vehiculo, origen_latitud, origen_longitud, "
+                "destino_latitud, destino_longitud, estado, vence_en) "
+                "VALUES (:solicitud_id, :id_conductor, 'AUTO', -34.6037, -58.3816, "
+                "-34.6038, -58.3817, 'PENDIENTE', :vence_en) "
+                "RETURNING oferta_id"
             ),
-            {"id_conductor": id_conductor, "id_viaje": 5521, "vence_en": vence_en},
+            {
+                "solicitud_id": uid(5521),
+                "id_conductor": id_conductor,
+                "vence_en": vence_en,
+            },
         ).scalar_one()
 
 
 @pytest.mark.integration
-def test_respuestas_reales_de_los_7_endpoints_nuevos_cumplen_el_contrato(
+def test_respuestas_reales_de_estado_y_vehiculos_cumplen_el_contrato(
     cliente: TestClient,
     headers_conductor: dict[str, str],
-    headers_conductor_de: Callable[[int], dict[str, str]],
     crear_conductor: Callable[..., dict[str, Any]],
     crear_vehiculo: Callable[..., httpx.Response],
     engine_contrato: Engine,
@@ -394,31 +459,34 @@ def test_respuestas_reales_de_los_7_endpoints_nuevos_cumplen_el_contrato(
     )
     assert listado.status_code == 200, listado.text
     validar_contrato(listado)
-    assert [solicitud["id"] for solicitud in listado.json()] == [id_solicitud]
+    assert [solicitud["oferta_id"] for solicitud in listado.json()] == [str(id_solicitud)]
 
-    respuesta_solicitud = cliente.post(
-        f"/api/v1/solicitudes/{id_solicitud}",
-        json={
-            "respuesta": "RECHAZADO",
-            "hora_rta": datetime.now(UTC).isoformat(),
-        },
-        headers=headers_conductor_de(id_conductor),
-    )
-    assert respuesta_solicitud.status_code == 200, respuesta_solicitud.text
-    validar_contrato(respuesta_solicitud)
 
-    id_vencida = _insertar_solicitud(
-        engine_contrato,
-        id_conductor,
-        vence_en=datetime.now(UTC) - timedelta(minutes=1),
+@pytest.mark.integration
+def test_respuesta_real_de_recibir_ofertas_cumple_el_contrato(
+    cliente: TestClient,
+    crear_conductor: Callable[..., dict[str, Any]],
+    crear_token: Callable[..., str],
+    validar_contrato: Callable[[httpx.Response], None],
+) -> None:
+    conductor = crear_conductor()
+    token_servicio = crear_token(roles=["servicio"])
+    cuerpo = {
+        "solicitud_id": str(uid(5522)),
+        "origen_latitud": -34.6037,
+        "origen_longitud": -58.3816,
+        "destino_latitud": -34.6038,
+        "destino_longitud": -58.3817,
+        "tipo_vehiculo": "AUTO",
+        "ofertas": [{"oferta_id": str(uid(5523)), "conductor_id": conductor["id"]}],
+        "vence_en": (datetime.now(UTC) + timedelta(hours=1)).isoformat(),
+    }
+
+    respuesta = cliente.post(
+        "/api/v1/solicitudes/ofertas/lotes",
+        json=cuerpo,
+        headers={"Authorization": f"Bearer {token_servicio}"},
     )
-    respuesta_vencida = cliente.post(
-        f"/api/v1/solicitudes/{id_vencida}",
-        json={
-            "respuesta": "RECHAZADO",
-            "hora_rta": datetime.now(UTC).isoformat(),
-        },
-        headers=headers_conductor_de(id_conductor),
-    )
-    assert respuesta_vencida.status_code == 410, respuesta_vencida.text
-    validar_contrato(respuesta_vencida)
+
+    assert respuesta.status_code == 200, respuesta.text
+    validar_contrato(respuesta)

@@ -1,5 +1,6 @@
 from types import TracebackType
 from typing import Self
+from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload, sessionmaker
@@ -11,6 +12,7 @@ from app.dominio.vehiculo import Vehiculo
 from app.infraestructura.db.modelos import Conductor as ConductorOrm
 from app.infraestructura.db.modelos import Solicitud as SolicitudOrm
 from app.infraestructura.db.modelos import Vehiculo as VehiculoOrm
+from app.infraestructura.repositorios.sql_calificaciones import SqlRepositorioCalificaciones
 from app.infraestructura.repositorios.sql_conductores import (
     SqlRepositorioConductores,
 )
@@ -49,6 +51,7 @@ class SqlUnidadDeTrabajo(UnidadDeTrabajo):
         self.documentos = SqlRepositorioDocumentos(self._sesion)
         self.habilitaciones = SqlRepositorioHabilitaciones(self._sesion)
         self.solicitudes = SqlRepositorioSolicitudes(self._sesion)
+        self.calificaciones = SqlRepositorioCalificaciones(self._sesion)
         self.documentos_vehiculo = SqlRepositorioDocumentosVehiculo(self._sesion)
         return self
 
@@ -67,7 +70,7 @@ class SqlUnidadDeTrabajo(UnidadDeTrabajo):
     def rollback(self) -> None:
         self._sesion.rollback()
 
-    def bloquear_conductor(self, id_conductor: int) -> Conductor | None:
+    def bloquear_conductor(self, id_conductor: UUID) -> Conductor | None:
         consulta = (
             select(ConductorOrm)
             .where(ConductorOrm.id_conductor == id_conductor)
@@ -77,7 +80,7 @@ class SqlUnidadDeTrabajo(UnidadDeTrabajo):
         fila = self._sesion.scalars(consulta).first()
         return None if fila is None else conductor_a_dominio(fila)
 
-    def bloquear_vehiculo(self, id_conductor: int, id_vehiculo: int) -> Vehiculo | None:
+    def bloquear_vehiculo(self, id_conductor: UUID, id_vehiculo: UUID) -> Vehiculo | None:
         consulta = (
             select(VehiculoOrm)
             .where(
@@ -91,10 +94,10 @@ class SqlUnidadDeTrabajo(UnidadDeTrabajo):
         fila = self._sesion.scalars(consulta).first()
         return None if fila is None else vehiculo_a_dominio(fila)
 
-    def bloquear_solicitud(self, id_solicitud: int) -> Solicitud | None:
+    def bloquear_solicitud(self, id_solicitud: UUID) -> Solicitud | None:
         consulta = (
             select(SolicitudOrm)
-            .where(SolicitudOrm.id_solicitud == id_solicitud)
+            .where(SolicitudOrm.oferta_id == id_solicitud)
             .with_for_update()
             .execution_options(populate_existing=True)
         )
