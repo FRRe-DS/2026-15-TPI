@@ -13,7 +13,7 @@ Documentos de cierre:
 ## Arquitectura
 
 FastAPI → SDK OpenTelemetry Python → OTLP HTTP/protobuf → Collector Contrib
-0.140.0 → Grafana Cloud (Metrics y Tempo). Psycopg genera spans de PostgreSQL;
+0.140.0 → Grafana Cloud (Metrics, Tempo y Loki). Psycopg genera spans de PostgreSQL;
 el Collector consulta una vista agregada cada 60 s. Exportación del SDK cada 30 s.
 Servicio `m3-conductores-grupo15`, namespace `utn-frre` y job
 `utn-frre/m3-conductores-grupo15`, distintos del Grupo 02. SDK 1.45.2 e
@@ -133,6 +133,42 @@ En Explore seleccionar Tempo y ejecutar TraceQL:
 Buscar los trace IDs del smoke y verificar span servidor POST 201 / PATCH 200,
 spans SQL y ausencia de datos sensibles. Recepción local del Collector y exportación
 sin errores no reemplazan la comprobación de consulta remota en Tempo.
+
+## Logs
+
+`instrumentar()` crea un `LoggerProvider` con `BatchLogRecordProcessor` y
+`OTLPLogExporter` (mismo endpoint base, ruta `/v1/logs`) y conecta un handler al
+logger raíz (logs `app.*`) y a `uvicorn` (arranque y excepciones ASGI). El access log
+de uvicorn se excluye con un filtro: una línea por request duplica trazas/métricas
+y bajo k6 multiplica el volumen. Cada registro llega a Loki con
+`service_name=m3-conductores-grupo15` como label y `trace_id`, `span_id` y
+`severity_text` como structured metadata; los errores traen `exception.type` y
+`exception.stacktrace`. Como el raíz pasa a tener handlers, se agrega una consola
+que conserva la salida previa (WARNING+) y muestra `[trace_id=...]` en `docker logs`.
+
+El `LoggingHandler` del SDK 1.45 está marcado como deprecado en favor de
+`opentelemetry-instrumentation-logging`; se usa igual para no agregar dependencias
+al lock. Migrar al actualizar el SDK. El token de Cloud necesita `logs:write`.
+
+Qué se registra hoy: WARN del rate limiter cuando Redis no responde, WARN por
+totales de puntaje inconsistentes (con el UUID del conductor) y ERROR con stack trace
+de errores no controlados (`errores.py`). Revisar antes de publicar capturas: el
+mensaje de una excepción de base puede incluir valores de la fila.
+
+En Explore / Loki:
+
+```logql
+{service_name="m3-conductores-grupo15"}
+{service_name="m3-conductores-grupo15"} | severity_text=~"WARN|ERROR|FATAL"
+{service_name="m3-conductores-grupo15"} | trace_id="<trace id de Tempo>"
+sum by (severity_text) (count_over_time({service_name="m3-conductores-grupo15"} [1m]))
+```
+
+Para investigar un error: provocar un 500 o un 503 en el entorno de prueba (por ejemplo, detener
+Redis o PostgreSQL un instante), buscar la línea en el panel *Logs WARN / ERROR*,
+copiar su `trace_id` y abrir la traza en Tempo. El dashboard incluye *Logs por
+nivel*, *Logs WARN / ERROR* y *Logs de la aplicación*; al reimportarlo pide el
+datasource de Metrics y el de Logs.
 
 ## k6 y cierre
 

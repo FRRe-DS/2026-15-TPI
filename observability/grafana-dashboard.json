@@ -10,7 +10,7 @@
   ],
   "timezone": "browser",
   "schemaVersion": 39,
-  "version": 1,
+  "version": 2,
   "refresh": "30s",
   "time": {
     "from": "now-1h",
@@ -23,6 +23,13 @@
       "type": "datasource",
       "pluginId": "prometheus",
       "pluginName": "Prometheus"
+    },
+    {
+      "name": "DS_LOKI",
+      "label": "Grafana Cloud Logs",
+      "type": "datasource",
+      "pluginId": "loki",
+      "pluginName": "Loki"
     }
   ],
   "panels": [
@@ -417,18 +424,173 @@
       }
     },
     {
+      "id": 11,
+      "type": "timeseries",
+      "title": "Logs por nivel · por minuto",
+      "description": "Líneas exportadas por OTLP agrupadas por severity_text. La app registra WARN (rate limiter, datos inconsistentes) y ERROR (errores no controlados); uvicorn aporta INFO de arranque.",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 40
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "${DS_LOKI}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "${DS_LOKI}"
+          },
+          "queryType": "range",
+          "expr": "sum by (severity_text) (count_over_time({service_name=\"m3-conductores-grupo15\"} [1m]))",
+          "legendFormat": "{{severity_text}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 60,
+            "stacking": {
+              "mode": "normal"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "ERROR"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "red"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "WARN"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 12,
+      "type": "logs",
+      "title": "Logs WARN / ERROR",
+      "description": "Errores con exception.type y exception.stacktrace. Abrir el detalle de la línea y copiar trace_id para ver la traza en Tempo.",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 40
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "${DS_LOKI}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "${DS_LOKI}"
+          },
+          "queryType": "range",
+          "expr": "{service_name=\"m3-conductores-grupo15\"} | severity_text=~\"WARN|ERROR|FATAL\""
+        }
+      ],
+      "options": {
+        "showTime": true,
+        "wrapLogMessage": true,
+        "enableLogDetails": true,
+        "prettifyLogMessage": false,
+        "dedupStrategy": "none",
+        "sortOrder": "Descending",
+        "showCommonLabels": false,
+        "showLabels": false
+      }
+    },
+    {
+      "id": 13,
+      "type": "logs",
+      "title": "Logs de la aplicación",
+      "description": "Logs de la app y de uvicorn (sin access log). trace_id y span_id llegan como metadata.",
+      "gridPos": {
+        "h": 10,
+        "w": 24,
+        "x": 0,
+        "y": 48
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "${DS_LOKI}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "${DS_LOKI}"
+          },
+          "queryType": "range",
+          "expr": "{service_name=\"m3-conductores-grupo15\"}"
+        }
+      ],
+      "options": {
+        "showTime": true,
+        "wrapLogMessage": true,
+        "enableLogDetails": true,
+        "prettifyLogMessage": false,
+        "dedupStrategy": "none",
+        "sortOrder": "Descending",
+        "showCommonLabels": false,
+        "showLabels": false
+      }
+    },
+    {
       "id": 99,
       "type": "text",
-      "title": "Alcance y trazas",
+      "title": "Alcance, trazas y logs",
       "gridPos": {
         "h": 5,
         "w": 24,
         "x": 0,
-        "y": 40
+        "y": 58
       },
       "options": {
         "mode": "markdown",
-        "content": "Tempo / Explore: { resource.service.name = \"m3-conductores-grupo15\" }. Separado del Grupo 02. Consultar observability/README.md para alcance y limitaciones."
+        "content": "Tempo / Explore: `{ resource.service.name = \"m3-conductores-grupo15\" }`. Loki / Explore: `{service_name=\"m3-conductores-grupo15\"} | trace_id=\"<ID>\"` para ver los logs de una traza. Separado del Grupo 02. Consultar observability/README.md para alcance y limitaciones."
       }
     }
   ],
