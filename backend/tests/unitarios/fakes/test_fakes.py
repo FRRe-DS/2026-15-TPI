@@ -2,7 +2,8 @@
 
 Los fakes se comportan como los repositorios SQL (T034-T039) frente a los puertos:
 - Punto de entrada: `UnidadDeTrabajoEnMemoria()`, que expone `conductores`, `vehiculos`,
-  `documentos`, `habilitaciones`, `solicitudes` y `documentos_vehiculo`. Todos comparten el
+  `documentos`, `habilitaciones`, `solicitudes`, `calificaciones` y `documentos_vehiculo`.
+  Todos comparten el
   mismo estado, asi que `conductores.listar(tipo_vehiculo=...)` ve los vehiculos guardados
   en `vehiculos`.
 - Los repositorios funcionan con o sin `with uow:`.
@@ -16,10 +17,11 @@ Los fakes se comportan como los repositorios SQL (T034-T039) frente a los puerto
 """
 
 from datetime import UTC, date, datetime, timedelta
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from app.aplicacion.puertos.reloj import Reloj
+from app.aplicacion.puertos.repositorio_calificaciones import RepositorioCalificaciones
 from app.aplicacion.puertos.repositorio_conductores import RepositorioConductores
 from app.aplicacion.puertos.repositorio_documentos import RepositorioDocumentos
 from app.aplicacion.puertos.repositorio_documentos_vehiculo import (
@@ -31,10 +33,11 @@ from app.aplicacion.puertos.repositorio_habilitaciones import (
 from app.aplicacion.puertos.repositorio_solicitudes import RepositorioSolicitudes
 from app.aplicacion.puertos.repositorio_vehiculos import RepositorioVehiculos
 from app.aplicacion.puertos.unidad_de_trabajo import UnidadDeTrabajo
+from app.dominio.calificacion import Calificacion, CalificacionCliente
 from app.dominio.conductor import Conductor, EstadoConductor
 from app.dominio.documento import Documento, TipoDocumento
 from app.dominio.documento_vehiculo import DocumentoVehiculo, TipoDocumentoVehiculo
-from app.dominio.errores import DniDuplicado, PatenteDuplicada
+from app.dominio.errores import CalificacionDuplicada, DniDuplicado, PatenteDuplicada
 from app.dominio.habilitacion import (
     AccionHabilitacion,
     EstadoHabilitacion,
@@ -105,8 +108,40 @@ def nuevo_evento(motivo="Documentacion revisada"):
     )
 
 
-def nueva_solicitud(id_conductor):
-    return Solicitud(id_conductor=id_conductor, vence_en=AHORA + timedelta(minutes=2))
+def nueva_solicitud(id_conductor, oferta_id=None):
+    return Solicitud(
+        id=oferta_id or uuid4(),
+        solicitud_id=uuid4(),
+        id_conductor=id_conductor,
+        tipo_vehiculo=TipoVehiculo.AUTO,
+        origen_latitud=-34.6037,
+        origen_longitud=-58.3816,
+        destino_latitud=-34.6038,
+        destino_longitud=-58.3817,
+        vence_en=AHORA + timedelta(minutes=2),
+    )
+
+
+def nueva_calificacion(id_conductor, id_viaje=None, puntaje=5):
+    return Calificacion(
+        id=uuid4(),
+        id_conductor=id_conductor,
+        id_viaje=id_viaje or uuid4(),
+        puntaje=puntaje,
+        fecha=AHORA,
+    )
+
+
+def nueva_calificacion_cliente(id_conductor, id_viaje=None, puntaje_cli=4):
+    return CalificacionCliente(
+        id=uuid4(),
+        id_conductor=id_conductor,
+        id_viaje=id_viaje or uuid4(),
+        id_cliente=uuid4(),
+        puntaje_cli=puntaje_cli,
+        comentario_cli="Puntual y amable.",
+        fecha=AHORA,
+    )
 
 
 def nuevo_documento_vehiculo(numero="SEG-1", tipo=TipoDocumentoVehiculo.SEGURO):
@@ -138,6 +173,7 @@ def test_la_unidad_de_trabajo_expone_repositorios_que_implementan_los_puertos(uo
     assert isinstance(uow.documentos, RepositorioDocumentos)
     assert isinstance(uow.habilitaciones, RepositorioHabilitaciones)
     assert isinstance(uow.solicitudes, RepositorioSolicitudes)
+    assert isinstance(uow.calificaciones, RepositorioCalificaciones)
     assert isinstance(uow.documentos_vehiculo, RepositorioDocumentosVehiculo)
 
 
@@ -735,18 +771,18 @@ def test_obtener_solicitud_devuelve_la_guardada(uow):
 
 
 def test_obtener_solicitud_inexistente_devuelve_none(uow):
-    assert uow.solicitudes.obtener(999) is None
+    assert uow.solicitudes.obtener(uuid4()) is None
 
 
 def test_guardar_de_nuevo_una_solicitud_existente_la_actualiza_sin_duplicar(uow):
     conductor = uow.conductores.guardar(nuevo_conductor())
     solicitud = uow.solicitudes.guardar(nueva_solicitud(conductor.id))
-    solicitud.estado = EstadoSolicitud.RECHAZADO
+    solicitud.estado = EstadoSolicitud.VENCIDA
 
     actualizada = uow.solicitudes.guardar(solicitud)
 
     assert actualizada.id == solicitud.id
-    assert uow.solicitudes.obtener(solicitud.id).estado is EstadoSolicitud.RECHAZADO
+    assert uow.solicitudes.obtener(solicitud.id).estado is EstadoSolicitud.VENCIDA
     assert len(uow.solicitudes.listar_por_conductor(conductor.id)) == 1
 
 
@@ -766,6 +802,37 @@ def test_listar_solicitudes_de_un_conductor_sin_solicitudes_devuelve_lista_vacia
     conductor = uow.conductores.guardar(nuevo_conductor())
 
     assert uow.solicitudes.listar_por_conductor(conductor.id) == []
+
+
+# --- Calificaciones ---
+
+
+def test_guardar_calificacion_devuelve_la_guardada_por_viaje(uow):
+    conductor = uow.conductores.guardar(nuevo_conductor())
+    guardada = uow.calificaciones.guardar(nueva_calificacion(conductor.id))
+
+    assert uow.calificaciones.obtener_por_viaje(guardada.id_viaje) == guardada
+
+
+def test_guardar_calificacion_para_un_viaje_ya_calificado_lanza_duplicada(uow):
+    conductor = uow.conductores.guardar(nuevo_conductor())
+    id_viaje = uuid4()
+    uow.calificaciones.guardar(nueva_calificacion(conductor.id, id_viaje))
+
+    with pytest.raises(CalificacionDuplicada):
+        uow.calificaciones.guardar(nueva_calificacion(conductor.id, id_viaje, puntaje=2))
+
+
+def test_guardar_calificacion_cliente_devuelve_la_guardada_por_conductor_y_viaje(uow):
+    conductor = uow.conductores.guardar(nuevo_conductor())
+    guardada = uow.calificaciones.guardar_cliente(nueva_calificacion_cliente(conductor.id))
+
+    assert uow.calificaciones.obtener_cliente(conductor.id, guardada.id_viaje) == guardada
+
+
+def test_obtener_calificaciones_inexistentes_devuelve_none(uow):
+    assert uow.calificaciones.obtener_por_viaje(uuid4()) is None
+    assert uow.calificaciones.obtener_cliente(uid(1), uuid4()) is None
 
 
 # --- Documentos del vehiculo ---
@@ -848,20 +915,26 @@ def test_bloquear_solicitud_devuelve_la_solicitud_o_none(uow):
     guardada = uow.solicitudes.guardar(nueva_solicitud(conductor.id))
 
     assert uow.bloquear_solicitud(guardada.id).id_conductor == conductor.id
-    assert uow.bloquear_solicitud(999) is None
+    assert uow.bloquear_solicitud(uuid4()) is None
 
 
-def test_rollback_descarta_las_solicitudes_y_documentos_de_vehiculo_no_confirmados(uow):
+def test_rollback_descarta_las_solicitudes_calificaciones_y_documentos_de_vehiculo_no_confirmados(
+    uow,
+):
     conductor = uow.conductores.guardar(nuevo_conductor())
     confirmada = uow.solicitudes.guardar(nueva_solicitud(conductor.id))
+    calificacion_confirmada = uow.calificaciones.guardar(nueva_calificacion(conductor.id))
     uow.documentos_vehiculo.guardar(1, nuevo_documento_vehiculo("SEG-1"))
     uow.commit()
     sin_confirmar = uow.solicitudes.guardar(nueva_solicitud(conductor.id))
+    calificacion_sin_confirmar = uow.calificaciones.guardar(nueva_calificacion(conductor.id))
     uow.documentos_vehiculo.guardar(1, nuevo_documento_vehiculo("SEG-2"))
 
     uow.rollback()
 
     assert uow.solicitudes.obtener(confirmada.id) is not None
     assert uow.solicitudes.obtener(sin_confirmar.id) is None
+    assert uow.calificaciones.obtener_por_viaje(calificacion_confirmada.id_viaje) is not None
+    assert uow.calificaciones.obtener_por_viaje(calificacion_sin_confirmar.id_viaje) is None
     numeros = [d.numero for d in uow.documentos_vehiculo.listar_por_vehiculo(1)]
     assert numeros == ["SEG-1"]

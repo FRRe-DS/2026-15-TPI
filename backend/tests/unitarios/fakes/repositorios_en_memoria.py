@@ -6,6 +6,7 @@ from types import TracebackType
 from typing import Self
 from uuid import UUID, uuid4
 
+from app.aplicacion.puertos.repositorio_calificaciones import RepositorioCalificaciones
 from app.aplicacion.puertos.repositorio_conductores import RepositorioConductores
 from app.aplicacion.puertos.repositorio_documentos import RepositorioDocumentos
 from app.aplicacion.puertos.repositorio_documentos_vehiculo import (
@@ -17,10 +18,11 @@ from app.aplicacion.puertos.repositorio_habilitaciones import (
 from app.aplicacion.puertos.repositorio_solicitudes import RepositorioSolicitudes
 from app.aplicacion.puertos.repositorio_vehiculos import RepositorioVehiculos
 from app.aplicacion.puertos.unidad_de_trabajo import UnidadDeTrabajo
+from app.dominio.calificacion import Calificacion, CalificacionCliente
 from app.dominio.conductor import Conductor, EstadoConductor
 from app.dominio.documento import Documento
 from app.dominio.documento_vehiculo import DocumentoVehiculo
-from app.dominio.errores import DniDuplicado, PatenteDuplicada
+from app.dominio.errores import CalificacionDuplicada, DniDuplicado, PatenteDuplicada
 from app.dominio.habilitacion import EstadoHabilitacion, EventoHabilitacion
 from app.dominio.solicitud import Solicitud
 from app.dominio.vehiculo import TipoServicio, TipoVehiculo, Vehiculo
@@ -34,6 +36,8 @@ class _Estado:
     vehiculos: dict[UUID, Vehiculo] = field(default_factory=dict)
     documentos: dict[UUID, tuple[UUID, Documento]] = field(default_factory=dict)
     solicitudes: dict[UUID, Solicitud] = field(default_factory=dict)
+    calificaciones: dict[UUID, Calificacion] = field(default_factory=dict)
+    calificaciones_cliente: dict[UUID, CalificacionCliente] = field(default_factory=dict)
     documentos_vehiculo: dict[UUID, tuple[UUID, DocumentoVehiculo]] = field(default_factory=dict)
     eventos_conductor: dict[UUID, list[EventoHabilitacion]] = field(default_factory=dict)
     eventos_vehiculo: dict[UUID, list[EventoHabilitacion]] = field(default_factory=dict)
@@ -207,6 +211,40 @@ class RepositorioSolicitudesEnMemoria(RepositorioSolicitudes):
         return [s for s in self._estado.solicitudes.values() if s.id_conductor == id_conductor]
 
 
+class RepositorioCalificacionesEnMemoria(RepositorioCalificaciones):
+    def __init__(self, estado: _Estado) -> None:
+        self._estado = estado
+
+    def guardar(self, calificacion: Calificacion) -> Calificacion:
+        existente = self.obtener_por_viaje(calificacion.id_viaje)
+        if existente is not None and existente.id != calificacion.id:
+            raise CalificacionDuplicada("El viaje ya fue calificado")
+        return _guardar(self._estado.calificaciones, calificacion)
+
+    def obtener_por_viaje(self, id_viaje: UUID) -> Calificacion | None:
+        return next(
+            (
+                calificacion
+                for calificacion in self._estado.calificaciones.values()
+                if calificacion.id_viaje == id_viaje
+            ),
+            None,
+        )
+
+    def guardar_cliente(self, calificacion: CalificacionCliente) -> CalificacionCliente:
+        return _guardar(self._estado.calificaciones_cliente, calificacion)
+
+    def obtener_cliente(self, id_conductor: UUID, id_viaje: UUID) -> CalificacionCliente | None:
+        return next(
+            (
+                calificacion
+                for calificacion in self._estado.calificaciones_cliente.values()
+                if calificacion.id_conductor == id_conductor and calificacion.id_viaje == id_viaje
+            ),
+            None,
+        )
+
+
 class RepositorioDocumentosVehiculoEnMemoria(RepositorioDocumentosVehiculo):
     def __init__(self, estado: _Estado) -> None:
         self._estado = estado
@@ -243,6 +281,7 @@ class UnidadDeTrabajoEnMemoria(UnidadDeTrabajo):
         self.documentos = RepositorioDocumentosEnMemoria(self._estado)
         self.habilitaciones = RepositorioHabilitacionesEnMemoria(self._estado)
         self.solicitudes = RepositorioSolicitudesEnMemoria(self._estado)
+        self.calificaciones = RepositorioCalificacionesEnMemoria(self._estado)
         self.documentos_vehiculo = RepositorioDocumentosVehiculoEnMemoria(self._estado)
 
     def __enter__(self) -> Self:

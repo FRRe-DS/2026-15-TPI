@@ -55,7 +55,7 @@ curl -s -H "Authorization: Bearer $TOKEN_SERVICIO" http://localhost:8080/api/v1/
 Resultado esperado:
 - El estado devuelve `estado`, `id_vehiculo_activo` y `actualizado`, sin coordenadas.
 - El `PATCH` deja `DISPONIBLE` solo si el conductor está `APROBADA` y su vehículo activo también; si no, `422` `CONDUCTOR_NO_HABILITADO`. Pedir `DISPONIBLE` estando `DESCONECTADO` lo conecta.
-- Pedir `{"estado": "OCUPADO"}` da `400`: ese valor lo asigna M3 al aceptar una solicitud.
+- Pedir `{"estado": "OCUPADO"}` desde `DISPONIBLE` deja al conductor ocupado; desde otro estado da `422 CONDUCTOR_NO_HABILITADO`. La app lo pide después de aceptar una oferta en M5.
 - Un conductor sin ubicación que pasa de `DESCONECTADO` a otro estado recibe la ubicación simulada fija (`-27.4511, -58.9867` por defecto).
 - Con el token de servicio, `PATCH .../estado` da `403`.
 
@@ -70,23 +70,29 @@ curl -s -o /dev/null -w "%{http_code}\n" -H "Authorization: Bearer $TOKEN_CONDUC
 
 Resultado esperado: `403` en ambos (`ACCESO_PROHIBIDO` el primero y `SIN_PERMISOS` el segundo). Con `TOKEN_OPERADOR` y con `TOKEN_SERVICIO`, ambos responden `200`.
 
-## 5. Solicitudes
+## 5. Solicitudes y calificaciones
 
 ```bash
 curl -s -H "Authorization: Bearer $TOKEN_CONDUCTOR" "http://localhost:8080/api/v1/conductores/$ID/solicitudes?estado=PENDIENTE"
+curl -s -X POST -H "Authorization: Bearer $TOKEN_SERVICIO" -H "Content-Type: application/json" \
+  -d '{"solicitud_id":"1d4ed086-70cd-4ef8-a970-20270d7eab8a","origen_latitud":-27.451,"origen_longitud":-58.986,"destino_latitud":-27.465,"destino_longitud":-58.975,"tipo_vehiculo":"AUTO","ofertas":[{"oferta_id":"3a994ed3-1cd9-4095-9c29-f846a72fb303","conductor_id":"'$ID'"}],"vence_en":"2026-11-30T23:59:30Z"}' \
+  http://localhost:8080/api/v1/solicitudes/ofertas/lotes
+curl -s -X POST -H "Authorization: Bearer $TOKEN_SERVICIO" -H "Content-Type: application/json" \
+  -d '{"id_viaje":"7b0e3a8e-4f7c-4d1a-9a52-1f0c2f9d6b11","puntaje":5}' \
+  http://localhost:8080/api/v1/conductores/$ID/calificaciones
 curl -s -X POST -H "Authorization: Bearer $TOKEN_CONDUCTOR" -H "Content-Type: application/json" \
-  -d '{"respuesta": "ACEPTADO", "hora_rta": "2026-11-02T01:40:00Z"}' \
-  http://localhost:8080/api/v1/solicitudes/$ID_SOLICITUD
+  -d '{"id_viaje":"7b0e3a8e-4f7c-4d1a-9a52-1f0c2f9d6b11","id_cliente":"3f1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d","puntaje_cli":4,"comentario_cli":"Puntual y amable."}' \
+  http://localhost:8080/api/v1/conductores/$ID/calificaciones-cliente
 ```
 
 Resultado esperado:
-- La lista trae solo las solicitudes del conductor; una `PENDIENTE` ya vencida figura como `VENCIDA`.
-- Aceptar una vigente da `200` (la respuesta trae `id_viaje`, como el contrato) y deja al conductor `OCUPADO` (si estaba `CONECTADO` o `DISPONIBLE` y cumple las reglas; si no, `422`); rechazar no cambia su estado.
-- Para volver a `DISPONIBLE`, el conductor lo pide con `PATCH .../estado`.
-- Una vencida da `410` `SOLICITUD_VENCIDA` y una ya respondida, `409` `SOLICITUD_YA_RESPONDIDA`.
-- La solicitud de otro conductor da `403` `ACCESO_PROHIBIDO`; una inexistente, `404`.
+- La lista trae solo las ofertas del conductor; una `PENDIENTE` ya vencida figura como `VENCIDA`.
+- `POST /solicitudes/ofertas/lotes` devuelve `200` con `ofertas_recibidas`; el reenvío idéntico no duplica y unos datos distintos con el mismo `oferta_id` dan `409 SOLICITUD_DUPLICADA`.
+- Las calificaciones devuelven `201`; un reenvío idéntico devuelve la existente y un cambio de puntaje o comentario da `409 CALIFICACION_DUPLICADA`.
+- `POST /solicitudes/ofertas/lotes` y `POST .../calificaciones` exigen el rol `servicio` (M5 y M2); `.../calificaciones-cliente` la hace el propio conductor o un operador.
+- Después de aceptar en M5, la app del conductor llama a `PATCH .../estado` con `OCUPADO`. Para volver a `DISPONIBLE`, lo pide con `PATCH .../estado`.
 
-Las solicitudes de prueba las carga el seed: el backend no las crea.
+Las ofertas y calificaciones de prueba las carga el seed; M5 y M2 las envían en producción.
 
 ## 6. Vehículo
 
@@ -109,19 +115,19 @@ cd backend
 uv run pytest tests/api/test_paridad_rutas.py tests/contrato -q
 ```
 
-Resultado esperado: la API genera las 17 operaciones del contrato 1.2.0 con sus `operationId`.
+Resultado esperado: la API genera las 19 operaciones del contrato 3.0.0 con sus `operationId`.
 
 ## Advertencias
 
-- M4 y M6 no escriben en M3: el contrato 1.2.0 no tiene operaciones de entrada. Quién marca `OCUPADO` más allá de la aceptación de una solicitud, y de dónde salen los puntajes, queda por acordar con ellos.
-- Los cambios de estado de un mismo conductor se serializan: un cambio de estado y la aceptación de una solicitud simultáneos se aplican uno tras otro, sin perder ninguno.
+- M4 y M6 no escriben en M3: el contrato 3.0.0 no tiene operaciones de integración. M5 envía ofertas y M2 registra calificaciones; `OCUPADO` se informa desde `DISPONIBLE` con `PATCH /conductores/{id}/estado`.
+- Los cambios de estado de un mismo conductor se serializan: un cambio de estado y un alta de calificación simultáneos se aplican uno tras otro, sin perder ninguno.
 
 ## Recorrido contra el entorno real (2026-11-08)
 
-Se levantó Compose desde `dev` (con L9, L10, la migración 0002 y el seed) y se recorrieron las secciones 3 a 6 con los tokens de operador y de conductor (`conductor.m3`, `id_conductor` 1). Todo respondió como dice esta guía, con estas diferencias:
+Se levantó Compose desde `dev` (con L9, L10, las migraciones 0002 y 0003 y el seed) y se recorrieron las secciones 3 a 6 con los tokens de operador y de conductor (`conductor.m3`, `id_conductor` UUID `f63081d8-0a92-5d4b-b95c-24478eef301c`). Todo respondió como dice esta guía, con estas diferencias:
 
 - **No se pudo comprobar con el rol `servicio` en vivo.** El `.env` local es anterior a la cuenta técnica de M4 y no tiene `M3_SERVICIO_USERNAME` ni `M3_SERVICIO_PASSWORD`; hay que sumarlos desde `.env.example` y recrear Keycloak (el realm solo se importa con el volumen vacío). Los permisos del servicio quedan cubiertos por las pruebas de integración (`test_lectura_m4`) y de API.
-- El seed trae 7 conductores, 5 vehículos, 3 documentos de vehículo y 5 solicitudes. El conductor 1 tiene una solicitud `PENDIENTE` y otra `VENCIDA`: aceptar la primera da `200` y lo deja `OCUPADO`, reaceptarla da `409`, y la vencida da `410`.
+- El seed trae 7 conductores, 5 vehículos, 3 documentos de vehículo, 5 ofertas (`PENDIENTE`/`VENCIDA`), 7 calificaciones y 3 calificaciones-cliente, todas con IDs UUID. El conductor de prueba solo lee sus ofertas; la aceptación la hace M5 y el paso a `OCUPADO` se informa con `PATCH /conductores/{id}/estado`.
 - `GET /conductores?disponible=true` responde `400` con el aviso de que se reemplazó por `estado`.
 - Los mensajes de error salen con tildes en UTF-8; en la consola de Windows hay que fijar la codificación para leerlos bien.
 

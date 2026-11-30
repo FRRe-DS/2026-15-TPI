@@ -6,7 +6,7 @@
 
 ## Calidad del Contenido
 
-- [x] Sin detalles de implementación (lenguajes, frameworks). Las rutas y códigos de error citados son del contrato 3.0.0, que es el requisito.
+- [x] Sin detalles de implementación (lenguajes, frameworks). Las rutas y códigos de error citados son del contrato 3.0.1, que es el requisito.
 - [x] Centrada en el valor para los módulos que integran y en lo que necesita el negocio
 - [x] Todas las secciones obligatorias completas
 

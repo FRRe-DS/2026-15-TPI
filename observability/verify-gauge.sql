@@ -3,9 +3,9 @@ BEGIN;
 DO $$
 DECLARE
  baseline bigint;
- driver_id bigint;
- vehicle_id bigint;
- other_id bigint;
+ driver_id uuid;
+ vehicle_id uuid;
+ other_id uuid;
 BEGIN
  SELECT value INTO baseline FROM observability.available_drivers;
  INSERT INTO conductor (dni,nombre,apellido,telefono,email,estado,estado_habilitacion)

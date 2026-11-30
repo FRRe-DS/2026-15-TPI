@@ -16,6 +16,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.dominio.errores import (
     AccesoProhibido,
+    CalificacionDuplicada,
     ConductorNoHabilitado,
     DatosInvalidos,
     DniDuplicado,
@@ -23,8 +24,7 @@ from app.dominio.errores import (
     NoEncontrado,
     PatenteDuplicada,
     RolNoAutorizado,
-    SolicitudVencida,
-    SolicitudYaRespondida,
+    SolicitudDuplicada,
     TransicionInvalida,
 )
 
@@ -40,8 +40,8 @@ MAPEO_ERRORES_DOMINIO: tuple[tuple[type[Exception], int, str], ...] = (
     (DatosInvalidos, 422, "DATOS_INVALIDOS"),
     (AccesoProhibido, 403, "ACCESO_PROHIBIDO"),
     (RolNoAutorizado, 403, "SIN_PERMISOS"),
-    (SolicitudYaRespondida, 409, "SOLICITUD_YA_RESPONDIDA"),
-    (SolicitudVencida, 410, "SOLICITUD_VENCIDA"),
+    (SolicitudDuplicada, 409, "SOLICITUD_DUPLICADA"),
+    (CalificacionDuplicada, 409, "CALIFICACION_DUPLICADA"),
     (ConductorNoHabilitado, 422, "CONDUCTOR_NO_HABILITADO"),
 )
 

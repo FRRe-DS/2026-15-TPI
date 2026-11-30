@@ -136,22 +136,64 @@ def test_desconectado_pasa_a_disponible_con_conductor_y_vehiculo_aprobados(
     assert persistido.json()["estado"] == "DISPONIBLE"
 
 
-def test_no_se_puede_pedir_ocupado_y_responde_400(
-    cliente_estado: TestClient,
-    sesion_bd: Session,
-    seed_estado: None,
-    headers_conductor_de,
-) -> None:
-    conductor = _conductor(sesion_bd, "40123456")
-
-    respuesta = cliente_estado.patch(
+def _pedir_ocupado(cliente_estado, conductor, headers_conductor_de):
+    return cliente_estado.patch(
         URL_ESTADO.format(id_conductor=conductor.id_conductor),
         json={"estado": "OCUPADO"},
         headers=headers_conductor_de(conductor.id_conductor),
     )
 
-    assert respuesta.status_code == 400
-    assert respuesta.json()["codigo"] == "SOLICITUD_INVALIDA"
+
+def _estado_persistido(cliente_estado, conductor, headers_conductor_de) -> str:
+    respuesta = cliente_estado.get(
+        URL_ESTADO.format(id_conductor=conductor.id_conductor),
+        headers=headers_conductor_de(conductor.id_conductor),
+    )
+    assert respuesta.status_code == 200
+    return respuesta.json()["estado"]
+
+
+@pytest.mark.parametrize(
+    ("estado_inicial", "estado_esperado"),
+    [("DISPONIBLE", "OCUPADO"), ("OCUPADO", "OCUPADO")],
+    ids=["desde-disponible", "ya-ocupado-es-idempotente"],
+)
+def test_pedir_ocupado_desde_disponible_u_ocupado_responde_200(
+    cliente_estado: TestClient,
+    sesion_bd: Session,
+    seed_estado: None,
+    headers_conductor_de,
+    estado_inicial: str,
+    estado_esperado: str,
+) -> None:
+    conductor = _conductor(sesion_bd, "30111222")
+    conductor.estado = estado_inicial
+    sesion_bd.commit()
+
+    respuesta = _pedir_ocupado(cliente_estado, conductor, headers_conductor_de)
+
+    assert respuesta.status_code == 200, respuesta.text
+    assert respuesta.json()["estado"] == estado_esperado
+    assert _estado_persistido(cliente_estado, conductor, headers_conductor_de) == estado_esperado
+
+
+@pytest.mark.parametrize("estado_inicial", ["CONECTADO", "DESCONECTADO"])
+def test_pedir_ocupado_desde_conectado_o_desconectado_responde_409(
+    cliente_estado: TestClient,
+    sesion_bd: Session,
+    seed_estado: None,
+    headers_conductor_de,
+    estado_inicial: str,
+) -> None:
+    conductor = _conductor(sesion_bd, "30111222")
+    conductor.estado = estado_inicial
+    sesion_bd.commit()
+
+    respuesta = _pedir_ocupado(cliente_estado, conductor, headers_conductor_de)
+
+    assert respuesta.status_code == 409
+    assert respuesta.json()["codigo"] == "TRANSICION_INVALIDA"
+    assert _estado_persistido(cliente_estado, conductor, headers_conductor_de) == estado_inicial
 
 
 @pytest.mark.parametrize(

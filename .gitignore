@@ -50,9 +50,20 @@ Thumbs.db
 .coverage
 .coverage.*
 htmlcov/
+reports/
+coverage/
 *.egg-info/
 .pytest_cache/
 .ruff_cache/
+
+# Terraform
+**/.terraform/
+**/.terraform.lock.hcl
+**/*.tfstate
+**/*.tfstate.*
+**/*.tfvars
+!**/*.tfvars.example
+infra/terraform/.generated/
 
 # Credenciales y evidencias locales de observabilidad
 .local/

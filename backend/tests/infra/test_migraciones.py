@@ -1,4 +1,4 @@
-"""Migraciones de M3: esquema completo, revisión 0002 y reversibilidad."""
+"""Migraciones de M3: esquema completo, revisión 0004 y reversibilidad."""
 
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ ENV_PY = RAIZ / "infra" / "migraciones" / "env.py"
 VERSION_1 = RAIZ / "infra" / "migraciones" / "versions" / "0001_esquema_inicial.py"
 VERSION_2 = RAIZ / "infra" / "migraciones" / "versions" / "0002_iteracion2.py"
 VERSION_3 = RAIZ / "infra" / "migraciones" / "versions" / "0003_ids_uuid.py"
+VERSION_4 = RAIZ / "infra" / "migraciones" / "versions" / "0004_contrato_3.py"
 TABLAS = set(Base.metadata.tables)
 
 
@@ -23,6 +24,7 @@ def test_existen_los_archivos_de_migracion() -> None:
     assert VERSION_1.is_file()
     assert VERSION_2.is_file()
     assert VERSION_3.is_file()
+    assert VERSION_4.is_file()
 
 
 def test_alembic_ini_no_versiona_credenciales() -> None:
@@ -50,7 +52,7 @@ def test_upgrade_head_crea_el_esquema(base_temporal: str, migrar: object) -> Non
         assert "alembic_version" in tablas
         with engine.connect() as conexion:
             version = conexion.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-        assert version == "0003"
+        assert version == "0004"
     finally:
         engine.dispose()
 

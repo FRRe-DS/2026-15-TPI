@@ -23,6 +23,7 @@ from sqlalchemy import (
     Integer,
     MetaData,
     String,
+    Text,
     UniqueConstraint,
     Uuid,
     false,
@@ -33,8 +34,7 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 ESTADOS_HABILITACION = ("PENDIENTE", "OBSERVADA", "APROBADA", "SUSPENDIDA", "RECHAZADA")
 ESTADOS_CONDUCTOR = ("DESCONECTADO", "CONECTADO", "DISPONIBLE", "OCUPADO")
-ESTADOS_SOLICITUD = ("PENDIENTE", "ACEPTADO", "RECHAZADO", "VENCIDA")
-RESPUESTAS_SOLICITUD = ("ACEPTADO", "RECHAZADO")
+ESTADOS_SOLICITUD = ("PENDIENTE", "VENCIDA")
 TIPOS_VEHICULO = ("AUTO", "MOTO")
 TIPOS_SERVICIO = ("PASAJEROS", "ENVIOS")
 ACCIONES_HABILITACION = ("ALTA", "APROBAR", "OBSERVAR", "SUSPENDER", "RECHAZAR")
@@ -44,7 +44,6 @@ TIPOS_DOCUMENTO_VEHICULO = ("SEGURO", "CEDULA_VERDE", "VTV")
 _ESTADOS_SQL = ", ".join(f"'{estado}'" for estado in ESTADOS_HABILITACION)
 _ESTADOS_CONDUCTOR_SQL = ", ".join(f"'{estado}'" for estado in ESTADOS_CONDUCTOR)
 _ESTADOS_SOLICITUD_SQL = ", ".join(f"'{estado}'" for estado in ESTADOS_SOLICITUD)
-_RESPUESTAS_SOLICITUD_SQL = ", ".join(f"'{respuesta}'" for respuesta in RESPUESTAS_SOLICITUD)
 _TIPOS_DOCUMENTO_CONDUCTOR_SQL = ", ".join(f"'{tipo}'" for tipo in TIPOS_DOCUMENTO_CONDUCTOR)
 _TIPOS_DOCUMENTO_VEHICULO_SQL = ", ".join(f"'{tipo}'" for tipo in TIPOS_DOCUMENTO_VEHICULO)
 _TIPOS_VEHICULO_SQL = ", ".join(f"'{tipo}'" for tipo in TIPOS_VEHICULO)
@@ -155,17 +154,27 @@ class Conductor(Base):
     vehiculos: Mapped[list[Vehiculo]] = relationship(
         back_populates="conductor",
         cascade="all, delete-orphan",
-        order_by="Vehiculo.id_vehiculo",
+        order_by="Vehiculo.fecha_alta",
         foreign_keys="Vehiculo.id_conductor",
     )
     solicitudes: Mapped[list[Solicitud]] = relationship(
         back_populates="conductor",
-        order_by="Solicitud.id_solicitud",
+        order_by="Solicitud.fecha_alta",
         passive_deletes=True,
     )
     eventos_habilitacion: Mapped[list[HabilitacionEventoConductor]] = relationship(
         back_populates="conductor",
         order_by="HabilitacionEventoConductor.fecha",
+        passive_deletes=True,
+    )
+    calificaciones_recibidas: Mapped[list[Calificacion]] = relationship(
+        back_populates="conductor",
+        order_by="Calificacion.fecha",
+        passive_deletes=True,
+    )
+    calificaciones_cliente: Mapped[list[CalificacionCliente]] = relationship(
+        back_populates="conductor",
+        order_by="CalificacionCliente.fecha",
         passive_deletes=True,
     )
 
@@ -222,7 +231,7 @@ class Vehiculo(Base):
     )
     documentos: Mapped[list[VehiculoDocumento]] = relationship(
         back_populates="vehiculo",
-        order_by="VehiculoDocumento.fecha_registro, VehiculoDocumento.id_documento",
+        order_by="VehiculoDocumento.fecha_registro",
         passive_deletes=True,
     )
     eventos_habilitacion: Mapped[list[HabilitacionEventoVehiculo]] = relationship(
@@ -302,29 +311,22 @@ class Solicitud(Base):
     __tablename__ = "solicitud"
     __table_args__ = (
         CheckConstraint(f"estado IN ({_ESTADOS_SOLICITUD_SQL})", name="estado"),
+        CheckConstraint("tipo_vehiculo IN ('AUTO', 'MOTO')", name="tipo_vehiculo"),
         CheckConstraint(
-            f"respuesta IS NULL OR respuesta IN ({_RESPUESTAS_SOLICITUD_SQL})",
-            name="respuesta",
+            "origen_latitud BETWEEN -90 AND 90 AND origen_longitud BETWEEN -180 AND 180",
+            name="origen_rango",
         ),
         CheckConstraint(
-            "(respuesta IS NULL AND hora_rta IS NULL) OR "
-            "(respuesta IS NOT NULL AND hora_rta IS NOT NULL)",
-            name="respuesta_y_hora_juntas",
-        ),
-        CheckConstraint(
-            "respuesta IS NULL OR estado = respuesta",
-            name="estado_coincide_con_respuesta",
-        ),
-        CheckConstraint(
-            f"(estado IN ({_RESPUESTAS_SOLICITUD_SQL})) = (respuesta IS NOT NULL)",
-            name="respuesta_obligatoria",
+            "destino_latitud BETWEEN -90 AND 90 AND destino_longitud BETWEEN -180 AND 180",
+            name="destino_rango",
         ),
         Index("ix_solicitud_id_conductor_estado", "id_conductor", "estado"),
     )
 
-    id_solicitud: Mapped[UUID] = mapped_column(
+    oferta_id: Mapped[UUID] = mapped_column(
         Uuid, primary_key=True, server_default=text("gen_random_uuid()")
     )
+    solicitud_id: Mapped[UUID] = mapped_column(Uuid, nullable=False)
     id_conductor: Mapped[UUID] = mapped_column(
         Uuid,
         ForeignKey(
@@ -334,13 +336,15 @@ class Solicitud(Base):
         ),
         nullable=False,
     )
-    id_viaje: Mapped[UUID | None] = mapped_column(Uuid, nullable=True)
+    tipo_vehiculo: Mapped[str] = mapped_column(String(10), nullable=False)
+    origen_latitud: Mapped[float] = mapped_column(Float, nullable=False)
+    origen_longitud: Mapped[float] = mapped_column(Float, nullable=False)
+    destino_latitud: Mapped[float] = mapped_column(Float, nullable=False)
+    destino_longitud: Mapped[float] = mapped_column(Float, nullable=False)
     estado: Mapped[str] = mapped_column(
         String(20), nullable=False, server_default=text("'PENDIENTE'"), default="PENDIENTE"
     )
     vence_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
-    respuesta: Mapped[str | None] = mapped_column(String(20), nullable=True)
-    hora_rta: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     fecha_alta: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
@@ -398,6 +402,7 @@ class HabilitacionEventoConductor(Base):
     id_evento: Mapped[UUID] = mapped_column(
         Uuid, primary_key=True, server_default=text("gen_random_uuid()")
     )
+    secuencia: Mapped[int] = mapped_column(BigInteger, Identity(always=True), nullable=False)
     id_conductor: Mapped[UUID] = mapped_column(
         Uuid,
         ForeignKey(
@@ -407,7 +412,6 @@ class HabilitacionEventoConductor(Base):
         ),
         nullable=False,
     )
-    secuencia: Mapped[int] = mapped_column(BigInteger, Identity(always=True), nullable=False)
     estado_anterior: Mapped[str | None] = mapped_column(String(20), nullable=True)
     estado_nuevo: Mapped[str] = mapped_column(String(20), nullable=False)
     accion: Mapped[str] = mapped_column(String(20), nullable=False)
@@ -436,6 +440,7 @@ class HabilitacionEventoVehiculo(Base):
     id_evento: Mapped[UUID] = mapped_column(
         Uuid, primary_key=True, server_default=text("gen_random_uuid()")
     )
+    secuencia: Mapped[int] = mapped_column(BigInteger, Identity(always=True), nullable=False)
     id_vehiculo: Mapped[UUID] = mapped_column(
         Uuid,
         ForeignKey(
@@ -445,7 +450,6 @@ class HabilitacionEventoVehiculo(Base):
         ),
         nullable=False,
     )
-    secuencia: Mapped[int] = mapped_column(BigInteger, Identity(always=True), nullable=False)
     estado_anterior: Mapped[str | None] = mapped_column(String(20), nullable=True)
     estado_nuevo: Mapped[str] = mapped_column(String(20), nullable=False)
     accion: Mapped[str] = mapped_column(String(20), nullable=False)
@@ -456,3 +460,65 @@ class HabilitacionEventoVehiculo(Base):
     )
 
     vehiculo: Mapped[Vehiculo] = relationship(back_populates="eventos_habilitacion")
+
+
+class Calificacion(Base):
+    __tablename__ = "calificacion"
+    __table_args__ = (
+        CheckConstraint("puntaje BETWEEN 1 AND 5", name="puntaje"),
+        UniqueConstraint("id_viaje", name="uq_calificacion_id_viaje"),
+        Index("ix_calificacion_id_conductor", "id_conductor"),
+    )
+
+    id: Mapped[UUID] = mapped_column(
+        Uuid, primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    id_conductor: Mapped[UUID] = mapped_column(
+        Uuid,
+        ForeignKey("conductor.id_conductor", ondelete="CASCADE", name="fk_calificacion_conductor"),
+        nullable=False,
+    )
+    id_viaje: Mapped[UUID] = mapped_column(Uuid, nullable=False)
+    puntaje: Mapped[int] = mapped_column(Integer, nullable=False)
+    fecha: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+    conductor: Mapped[Conductor] = relationship(back_populates="calificaciones_recibidas")
+
+
+class CalificacionCliente(Base):
+    __tablename__ = "calificacion_cliente"
+    __table_args__ = (
+        CheckConstraint("puntaje_cli BETWEEN 1 AND 5", name="puntaje_cli"),
+        CheckConstraint(
+            "comentario_cli IS NULL OR char_length(comentario_cli) <= 500",
+            name="comentario_cli_longitud",
+        ),
+        UniqueConstraint(
+            "id_conductor", "id_viaje", name="uq_calificacion_cliente_conductor_viaje"
+        ),
+        Index("ix_calificacion_cliente_id_conductor", "id_conductor"),
+    )
+
+    id_calificacion_cliente: Mapped[UUID] = mapped_column(
+        Uuid, primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    id_conductor: Mapped[UUID] = mapped_column(
+        Uuid,
+        ForeignKey(
+            "conductor.id_conductor",
+            ondelete="CASCADE",
+            name="fk_calificacion_cliente_conductor",
+        ),
+        nullable=False,
+    )
+    id_viaje: Mapped[UUID] = mapped_column(Uuid, nullable=False)
+    id_cliente: Mapped[UUID] = mapped_column(Uuid, nullable=False)
+    puntaje_cli: Mapped[int] = mapped_column(Integer, nullable=False)
+    comentario_cli: Mapped[str | None] = mapped_column(Text, nullable=True)
+    fecha: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+    conductor: Mapped[Conductor] = relationship(back_populates="calificaciones_cliente")
