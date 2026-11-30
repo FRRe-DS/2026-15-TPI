@@ -2,7 +2,8 @@
 
 **Repo M1:** [`lucasbarbagallo/2026-TPI-M1`](https://github.com/lucasbarbagallo/2026-TPI-M1)
 **Realm:** `ds-2026-realm`
-**Imagen:** `ghcr.io/lucasbarbagallo/2026-tpi-m1/keycloak:latest` (o el tag `sha-<commit>` que publique M1).
+**Imagen:** usar un tag inmutable `ghcr.io/lucasbarbagallo/2026-tpi-m1/keycloak:sha-<commit>`.
+No usar `latest`: M1 puede republicar la imagen con otro realm, claves o roles.
 
 M1 publica una imagen de Keycloak con el realm ya importado. Todos los módulos tienen que validar contra **una única instancia** (mismo `issuer` y mismo JWKS): una copia por módulo genera claves distintas.
 
@@ -28,16 +29,14 @@ El realm trae un cliente por grupo. Para el repo `2026-15-TPI` corresponde **`gr
 En `.env`:
 
 ```env
-KEYCLOAK_REALM=ds-2026-realm
-KEYCLOAK_URL=http://m1-keycloak:8080
-KEYCLOAK_PUBLIC_URL=http://localhost:8082
-
-M1_KEYCLOAK_IMAGE=ghcr.io/lucasbarbagallo/2026-tpi-m1/keycloak:latest
+M1_KEYCLOAK_IMAGE=ghcr.io/lucasbarbagallo/2026-tpi-m1/keycloak:sha-<commit>
 M1_KEYCLOAK_PORT=8082
 M1_KEYCLOAK_PUBLIC_URL=http://localhost:8082
 M1_KEYCLOAK_ADMIN=admin
 M1_KEYCLOAK_ADMIN_PASSWORD=<clave>
 ```
+
+No hace falta cambiar `KEYCLOAK_REALM`, `KEYCLOAK_URL` ni `KEYCLOAK_PUBLIC_URL` en el `.env` global: el compose de integración aplica esos valores **solo al servicio `api`**. El frontend sigue usando el realm local `m3`.
 
 Levantar la integración:
 
@@ -112,6 +111,24 @@ curl -s -X POST \
 
 Un token de `clientes-be` contra el lote de ofertas, o de `solicitud-be` contra calificaciones, debe responder `403 SIN_PERMISOS`.
 
+## Smoke con tokens reales
+
+`scripts/smoke_m1.py` hace la prueba de punta a punta contra el Keycloak de M1:
+
+```bash
+export M1_GRUPO_14_SECRET=<secreto-de-grupo-14>   # M4
+export M1_GRUPO_13_SECRET=<secreto-de-grupo-13>   # M5
+export M1_GRUPO_17_SECRET=<secreto-de-grupo-17>   # M2
+export M1_GRUPO_15_SECRET=<secreto-de-grupo-15>   # M3
+python scripts/smoke_m1.py
+```
+
+El script pide tokens `client_credentials`, verifica `realm_access.roles` y prueba:
+
+- M4 lee listado, detalle, estado y ubicación; recibe `403` en habilitación y vehículos.
+- M5 puede enviar un lote; M2 no.
+- M2 puede calificar al conductor; M5 no.
+
 ## App del conductor
 
 El realm de M1 **todavía no tiene** roles de usuario `conductor`/`operador` ni los claims `id_conductor`/`id_operador`. Hasta que M1 los agregue:
@@ -138,5 +155,6 @@ El repo M1 tiene `contratos/m3_conductores/openapi.yml` en **1.2.0**. Hay que ac
 ## Notas
 
 - No usar los secretos de prueba del realm público fuera de la demo.
-- Si M1 cambia el realm, hay que reconstruir la imagen y avisar a todos los módulos.
-- Si la instancia no corre en `localhost`, `KC_HOSTNAME` y `KEYCLOAK_PUBLIC_URL` tienen que apuntar al mismo hostname público.
+- Si M1 cambia el realm, hay que reconstruir la imagen, publicar un tag `sha-<commit>` nuevo y avisar a todos los módulos.
+- Si la instancia no corre en `localhost`, `KC_HOSTNAME` y `M1_KEYCLOAK_PUBLIC_URL` tienen que apuntar al mismo hostname público.
+- El frontend no se redirige a M1 en este compose: sigue en `m3` hasta que M1 agregue roles/claims de app.

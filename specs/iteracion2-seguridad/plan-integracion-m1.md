@@ -2,6 +2,7 @@
 
 **Fecha:** 2026-11-30
 **Base:** `dev` `55cfcbe` (contrato 3.0.1) y repo M1 [`lucasbarbagallo/2026-TPI-M1`](https://github.com/lucasbarbagallo/2026-TPI-M1) (`main` `a560d09`).
+**Estado (2026-11-30):** fases 2 y 3 implementadas en la PR #145; las fases 1, 4, 5 y 6 dependen del repo M1 o de un acuerdo con M1.
 **Área:** identidad, contratos e integración. No toca Frontend.
 
 ## 1. Qué es el repo M1
@@ -66,7 +67,7 @@ Esto, además, resuelve la duda P2 del issue #135: M1 ya separa por módulo; M3 
 
 ### 5.1 Configuración
 
-En el entorno de integración:
+El compose de integración aplica estos valores **solo al servicio `api`**; no se cambia el `.env` global para no romper el frontend local:
 
 ```env
 KEYCLOAK_REALM=ds-2026-realm
@@ -74,18 +75,24 @@ KEYCLOAK_URL=http://m1-keycloak:8080        # JWKS interno
 KEYCLOAK_PUBLIC_URL=http://localhost:8082   # issuer público (o el host compartido)
 ```
 
-`KC_HOSTNAME` de la instancia M1 debe ser exactamente `KEYCLOAK_PUBLIC_URL`. Si M1 corre en otro puerto/host, los dos valores cambian juntos.
+`KC_HOSTNAME` de la instancia M1 debe ser exactamente `KEYCLOAK_PUBLIC_URL`. Si M1 corre en otro puerto/host, los dos valores cambian juntos. El frontend sigue apuntando al realm local `m3` hasta que M1 agregue los roles/claims de app.
 
 ### 5.2 Roles
 
 Agregar en `backend/app/aplicacion/politicas/acceso.py`:
 
 ```python
-ROL_M1_M2 = "clientes-be"
-ROL_M1_M4 = "ubicacion-be"
-ROL_M1_M5 = "solicitud-be"
-ROL_M1_M3 = "conductores-be"  # rol propio, para llamadas salientes
+ROL_M1_CLIENTES = "clientes-be"
+ROL_M1_UBICACION = "ubicacion-be"
+ROL_M1_SOLICITUD = "solicitud-be"
+ROL_M1_CONDUCTORES = "conductores-be"  # rol propio, para llamadas salientes
 ```
+
+Y separar las lecturas:
+
+- `ROLES_LECTURA_CONDUCTOR` = `operador`, `conductor`, `servicio` (habilitación, vehículos y tipos de servicio).
+- `ROLES_LECTURA_CONDUCTOR_M4` = la anterior + `ubicacion-be` (detalle, estado y ubicación).
+- `ROLES_LISTAR_CONDUCTORES` incluye `ubicacion-be` (listado).
 
 Y mapear:
 
@@ -105,7 +112,7 @@ Agregar `docker-compose.integracion.yml` con el Keycloak de M1:
 ```yaml
 services:
   m1-keycloak:
-    image: ${M1_KEYCLOAK_IMAGE:-ghcr.io/lucasbarbagallo/2026-tpi-m1/keycloak:latest}
+    image: ${M1_KEYCLOAK_IMAGE:?M1_KEYCLOAK_IMAGE debe estar configurada con un tag inmutable}
     environment:
       KEYCLOAK_ADMIN: ${M1_KEYCLOAK_ADMIN:-admin}
       KEYCLOAK_ADMIN_PASSWORD: ${M1_KEYCLOAK_ADMIN_PASSWORD:?M1_KEYCLOAK_ADMIN_PASSWORD debe estar configurada}
@@ -116,9 +123,18 @@ services:
       - "${M1_KEYCLOAK_PORT:-8082}:8080"
     networks:
       - m3
+
+  api:
+    environment:
+      KEYCLOAK_URL: http://m1-keycloak:8080
+      KEYCLOAK_PUBLIC_URL: ${M1_KEYCLOAK_PUBLIC_URL:-http://localhost:8082}
+      KEYCLOAK_REALM: ds-2026-realm
+    depends_on:
+      m1-keycloak:
+        condition: service_started
 ```
 
-Se usa un archivo separado (no un perfil) para que el compose base y el CI no exijan `M1_KEYCLOAK_ADMIN_PASSWORD`. Y en la API, con las variables de `.env`, apuntar `KEYCLOAK_*` a `m1-keycloak`. Evitar el choque con el Keycloak local (`8081`) y con la API (`8080`).
+Se usa un archivo separado (no un perfil) para que el compose base y el CI no exijan `M1_KEYCLOAK_ADMIN_PASSWORD` ni la imagen. El override de `api` evita cambiar el `.env` global y mantiene el frontend en `m3`. Evitar el choque con el Keycloak local (`8081`) y con la API (`8080`).
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.integracion.yml up -d
@@ -170,11 +186,12 @@ Mientras eso no esté, la app sigue usando el realm local `m3`. La convivencia s
 ## 9. Runbook rápido
 
 ```bash
-# 1. Levantar el Keycloak de M1 (imagen publicada)
+# 1. Levantar el Keycloak de M1 (tag inmutable; no usar latest)
 docker run --rm -p 8082:8080 \
-  -e KEYCLOAK_ADMIN=admin -e KEYCLOAK_ADMIN_PASSWORD=admin \
+  -e KEYCLOAK_ADMIN="${M1_KEYCLOAK_ADMIN:-admin}" \
+  -e KEYCLOAK_ADMIN_PASSWORD="${M1_KEYCLOAK_ADMIN_PASSWORD:?}" \
   -e KC_HOSTNAME=http://localhost:8082 \
-  ghcr.io/lucasbarbagallo/2026-tpi-m1/keycloak:latest
+  "${M1_KEYCLOAK_IMAGE:?}"
 
 # 2. Token de M3 (nuestro grupo)
 TOKEN=$(curl -s -X POST \
@@ -195,14 +212,14 @@ PY
 
 ## 10. Fases y backlog
 
-| Fase | Qué | Depende de |
-|---|---|---|
-| 1 | Actualizar `contratos/m3_conductores/openapi.yml` a 3.0.1 (PR a M1) | — |
-| 2 | Agregar `docker-compose.integracion.yml` con Keycloak M1 + env `ds-2026-realm` | — |
-| 3 | Mapear roles `clientes-be`/`solicitud-be`/`ubicacion-be` en M3 + tests | 2 |
-| 4 | Pedir a M1 roles/claims/usuarios de app (`conductor`, `operador`, `id_conductor`, `id_operador`) | M1 |
-| 5 | Migrar la app del conductor a M1 y retirar el realm local del entorno de integración | 4 |
-| 6 | Runbook conjunto con M2/M4/M5/M6 y CI de contrato contra M1 | 1–5 |
+| Fase | Qué | Depende de | Estado |
+|---|---|---|---|
+| 1 | Actualizar `contratos/m3_conductores/openapi.yml` a 3.0.1 (PR a M1) | — | Pendiente (repo M1) |
+| 2 | Agregar `docker-compose.integracion.yml` con Keycloak M1 + override de la API | — | Implementado en #145 |
+| 3 | Mapear roles `clientes-be`/`solicitud-be`/`ubicacion-be` en M3 + tests | 2 | Implementado en #145 |
+| 4 | Pedir a M1 roles/claims/usuarios de app (`conductor`, `operador`, `id_conductor`, `id_operador`) | M1 | Pendiente (M1) |
+| 5 | Migrar la app del conductor a M1 y retirar el realm local del entorno de integración | 4 | Pendiente (M1) |
+| 6 | Runbook conjunto con M2/M4/M5/M6 y CI de contrato contra M1 | 1–5 | Pendiente |
 
 ## 11. Riesgos
 

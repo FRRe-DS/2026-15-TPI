@@ -3,11 +3,12 @@
 # Uso:
 #   docker compose -f docker-compose.yml -f docker-compose.integracion.yml up -d
 #
-# Requiere M1_KEYCLOAK_ADMIN_PASSWORD en el .env. El issuer público es
-# M1_KEYCLOAK_PUBLIC_URL y la API lo consume con KEYCLOAK_PUBLIC_URL.
+# Requiere M1_KEYCLOAK_IMAGE (tag inmutable sha-<commit>) y
+# M1_KEYCLOAK_ADMIN_PASSWORD en el .env. El issuer público es
+# M1_KEYCLOAK_PUBLIC_URL. El override de `api` mantiene el frontend en m3.
 services:
   m1-keycloak:
-    image: ${M1_KEYCLOAK_IMAGE:-ghcr.io/lucasbarbagallo/2026-tpi-m1/keycloak:latest}
+    image: ${M1_KEYCLOAK_IMAGE:?M1_KEYCLOAK_IMAGE debe estar configurada con un tag inmutable}
     environment:
       KEYCLOAK_ADMIN: ${M1_KEYCLOAK_ADMIN:-admin}
       KEYCLOAK_ADMIN_PASSWORD: ${M1_KEYCLOAK_ADMIN_PASSWORD:?M1_KEYCLOAK_ADMIN_PASSWORD debe estar configurada}
@@ -20,3 +21,12 @@ services:
     restart: unless-stopped
     networks:
       - m3
+
+  api:
+    environment:
+      KEYCLOAK_URL: http://m1-keycloak:8080
+      KEYCLOAK_PUBLIC_URL: ${M1_KEYCLOAK_PUBLIC_URL:-http://localhost:8082}
+      KEYCLOAK_REALM: ds-2026-realm
+    depends_on:
+      m1-keycloak:
+        condition: service_started

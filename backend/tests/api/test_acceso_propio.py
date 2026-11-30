@@ -120,13 +120,13 @@ def test_el_servicio_solo_lee(
 # --- Operación 1: alta de conductor ------------------------------------------
 
 
-@pytest.mark.parametrize(("metodo", "ruta", "cuerpo", "caso", "lee"), OPERACIONES_POR_CONDUCTOR)
-def test_m4_con_rol_ubicacion_be_solo_lee(
-    client, casos, headers_m1, metodo, ruta, cuerpo, caso, lee
+@pytest.mark.parametrize(("metodo", "ruta", "cuerpo", "caso", "_lee"), OPERACIONES_POR_CONDUCTOR)
+def test_m4_con_rol_ubicacion_be_solo_accede_al_detalle(
+    client, casos, headers_m1, metodo, ruta, cuerpo, caso, _lee
 ) -> None:
     respuesta = _pedir(client, metodo, ruta.format(id=uid(99)), cuerpo, headers_m1("ubicacion-be"))
 
-    if lee:
+    if caso == "obtener_conductor":
         assert respuesta.status_code == 200
         assert len(casos[caso].llamadas) == 1
     else:

@@ -27,7 +27,8 @@ from app.dominio.errores import AccesoProhibido, RolNoAutorizado
 
 from tests.ids import uid
 
-LECTURA_CONDUCTOR = frozenset({"operador", "conductor", "servicio", "ubicacion-be"})
+LECTURA_CONDUCTOR = frozenset({"operador", "conductor", "servicio"})
+LECTURA_CONDUCTOR_M4 = LECTURA_CONDUCTOR | {"ubicacion-be"}
 ESCRITURA_CONDUCTOR = frozenset({"operador", "conductor"})
 
 
@@ -76,8 +77,11 @@ def test_el_servicio_pasa_solo_si_la_operacion_lo_admite():
         verificar_acceso(identidad("servicio"), uid(7), ESCRITURA_CONDUCTOR)
 
 
-def test_m4_pasa_sin_id_conductor_solo_en_lectura():
-    verificar_acceso(identidad(ROL_M1_UBICACION), uid(7), LECTURA_CONDUCTOR)
+def test_m4_pasa_solo_en_las_lecturas_que_le_corresponden():
+    verificar_acceso(identidad(ROL_M1_UBICACION), uid(7), LECTURA_CONDUCTOR_M4)
+
+    with pytest.raises(RolNoAutorizado):
+        verificar_acceso(identidad(ROL_M1_UBICACION), uid(7), LECTURA_CONDUCTOR)
 
     with pytest.raises(RolNoAutorizado):
         verificar_acceso(identidad(ROL_M1_UBICACION), uid(7), ESCRITURA_CONDUCTOR)

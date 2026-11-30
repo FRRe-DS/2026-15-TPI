@@ -26,6 +26,7 @@ from app.aplicacion.politicas.acceso import (
     ROLES_CALIFICAR_CONDUCTOR,
     ROLES_ESCRITURA_CONDUCTOR,
     ROLES_LECTURA_CONDUCTOR,
+    ROLES_LECTURA_CONDUCTOR_M4,
     ROLES_LISTAR_CONDUCTORES,
     ROLES_M1,
     ROLES_RECIBIR_OFERTAS,
@@ -239,8 +240,21 @@ def requerir_conductor_propio_operador_o_servicio(
     id_conductor: Annotated[UUID, Path()],
     identidad: Annotated[Identidad, Depends(requerir_identidad)],
 ) -> Identidad:
-    """Lecturas sobre un conductor: operador, servicio o el propio conductor."""
+    """Lecturas generales: operador, servicio o el propio conductor.
+
+    No incluye a M4 (`ubicacion-be`): habilitación, vehículos y tipos de servicio
+    quedan fuera de su alcance.
+    """
     verificar_acceso(identidad, id_conductor, ROLES_LECTURA_CONDUCTOR)
+    return identidad
+
+
+def requerir_conductor_propio_operador_servicio_o_m4(
+    id_conductor: Annotated[UUID, Path()],
+    identidad: Annotated[Identidad, Depends(requerir_identidad)],
+) -> Identidad:
+    """Lecturas que también puede hacer M4: detalle, estado y ubicación."""
+    verificar_acceso(identidad, id_conductor, ROLES_LECTURA_CONDUCTOR_M4)
     return identidad
 
 
