@@ -194,6 +194,43 @@ variable "min_replicas" {
   }
 }
 
+variable "m3_otel_enabled" {
+  description = "Habilita la exportación de telemetría OpenTelemetry desde el backend."
+  type        = bool
+  default     = false
+}
+
+variable "otel_service_name" {
+  description = "Nombre del servicio reportado a OpenTelemetry."
+  type        = string
+  default     = "m3-conductores-grupo15"
+}
+
+variable "otel_exporter_otlp_endpoint" {
+  description = "Endpoint OTLP de destino (ej. Grafana Cloud OTLP gateway)."
+  type        = string
+  default     = ""
+}
+
+variable "otel_exporter_otlp_protocol" {
+  description = "Protocolo de exportación OTLP (ej. http/protobuf)."
+  type        = string
+  default     = "http/protobuf"
+}
+
+variable "otel_exporter_otlp_headers" {
+  description = "Headers de autenticación OTLP en formato URL-encoded (ej. Authorization=Basic%20<CODIGO_BASE64>)."
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
+variable "otel_semconv_stability_opt_in" {
+  description = "Opt-in de convenciones semánticas de OpenTelemetry."
+  type        = string
+  default     = "http"
+}
+
 variable "tags" {
   description = "Etiquetas comunes aplicadas a todos los recursos de Azure."
   type        = map(string)

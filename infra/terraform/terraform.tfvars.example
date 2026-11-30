@@ -33,3 +33,11 @@ run_seed_on_start = true
 
 # 1 evita cold start; cambiar a 0 para minimizar consumo de créditos en Azure for Students
 min_replicas = 1
+
+# Observabilidad OpenTelemetry (Grafana Cloud OTLP)
+m3_otel_enabled               = false
+otel_service_name             = "m3-conductores-grupo15"
+otel_exporter_otlp_endpoint   = "https://otlp-gateway-prod-sa-east-1.grafana.net/otlp"
+otel_exporter_otlp_protocol   = "http/protobuf"
+otel_exporter_otlp_headers    = "" # ej. "Authorization=Basic%20<CODIGO_BASE64>"
+otel_semconv_stability_opt_in = "http"
