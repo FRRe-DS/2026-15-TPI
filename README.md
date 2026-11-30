@@ -7,6 +7,17 @@ Módulo **M3** de la plataforma distribuida de movilidad.
 |---|---|---|---|
 | **M3** | **Conductores y Vehículos** | Perfil, habilitación, vehículos, documentación y estado operativo. | M1, M4, M5, M6. |
 
+### URLs desplegadas en Azure (Container Apps)
+
+| Servicio | URL pública (HTTPS) |
+|---|---|
+| **Frontend (Web M3)** | https://ca-m3equipo15-prod-web.redpond-316e9ab8.chilecentral.azurecontainerapps.io |
+| **Backend (API M3)** | https://ca-m3equipo15-prod-api.redpond-316e9ab8.chilecentral.azurecontainerapps.io |
+| **Healthcheck API** | https://ca-m3equipo15-prod-api.redpond-316e9ab8.chilecentral.azurecontainerapps.io/salud |
+| **Keycloak (M1 · Realm `m3`)** | https://ca-m3equipo15-prod-keycloak.redpond-316e9ab8.chilecentral.azurecontainerapps.io |
+
+> Infraestructura como código (Terraform + Azure) y despliegue continuo (GitHub Actions OIDC): ver [`infra/terraform/README.md`](./infra/terraform/README.md).
+
 > Este README es la documentación del módulo y se va completando a medida que avanza el trabajo. Todo lo que figura acá sale del contrato [`openapi.yaml`](./docs/contract/openapi.yaml) y del documento de planificación de la Iteración 1. Lo que todavía no está definido está marcado como **Pendiente**.
 
 ---
