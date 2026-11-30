@@ -44,7 +44,7 @@ Levantar la integración:
 docker compose -f docker-compose.yml -f docker-compose.integracion.yml up -d
 ```
 
-El Keycloak local (`keycloak`, puerto `8081`) también arranca porque el compose base lo necesita para el entorno local; en modo integración la API usa `m1-keycloak` y el local queda ocioso.
+El Keycloak local (`keycloak`, puerto `8081`) también arranca porque el compose base lo necesita para el entorno local; en modo integración la API usa `m1-keycloak` y el local queda ocioso. El servicio `m1-keycloak` tiene un healthcheck contra el endpoint del realm en `8080`, y la API espera `service_healthy` antes de arrancar.
 
 ## Obtener tokens
 
@@ -123,11 +123,13 @@ export M1_GRUPO_15_SECRET=<secreto-de-grupo-15>   # M3
 python scripts/smoke_m1.py
 ```
 
-El script pide tokens `client_credentials`, verifica `realm_access.roles` y prueba:
+Requiere el seed cargado y el conductor `a1f3c5d7-2b4e-4f60-8a91-3c5e7d9f0001`. El script pide tokens `client_credentials`, verifica `realm_access.roles` y prueba:
 
 - M4 lee listado, detalle, estado y ubicación; recibe `403` en habilitación y vehículos.
-- M5 puede enviar un lote; M2 no.
-- M2 puede calificar al conductor; M5 no.
+- M5 envía un lote y recibe `200`; M2 no puede enviarlo (`403`).
+- M2 califica al conductor y recibe `201`; M5 no puede calificarlo (`403`).
+
+Si M5 o M2 devuelven `404`/`422`, el smoke falla y muestra el código: hay que revisar el seed o el cuerpo, no alcanza con que no sea `403`.
 
 ## App del conductor
 

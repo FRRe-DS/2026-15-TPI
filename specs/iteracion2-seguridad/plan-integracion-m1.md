@@ -121,6 +121,18 @@ services:
       KC_HTTP_ENABLED: "true"
     ports:
       - "${M1_KEYCLOAK_PORT:-8082}:8080"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "bash",
+          "-c",
+          "{ printf 'GET /realms/ds-2026-realm/.well-known/openid-configuration HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&0; grep -E 'HTTP/1[.][01] 200'; } 0<>/dev/tcp/localhost/8080",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 40s
     networks:
       - m3
 
@@ -131,10 +143,10 @@ services:
       KEYCLOAK_REALM: ds-2026-realm
     depends_on:
       m1-keycloak:
-        condition: service_started
+        condition: service_healthy
 ```
 
-Se usa un archivo separado (no un perfil) para que el compose base y el CI no exijan `M1_KEYCLOAK_ADMIN_PASSWORD` ni la imagen. El override de `api` evita cambiar el `.env` global y mantiene el frontend en `m3`. Evitar el choque con el Keycloak local (`8081`) y con la API (`8080`).
+El healthcheck pega contra el endpoint del realm en `8080`, que es el que consumen la API y el smoke; no depende del puerto de management. Se usa un archivo separado (no un perfil) para que el compose base y el CI no exijan `M1_KEYCLOAK_ADMIN_PASSWORD` ni la imagen. El override de `api` evita cambiar el `.env` global y mantiene el frontend en `m3`. Evitar el choque con el Keycloak local (`8081`) y con la API (`8080`).
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.integracion.yml up -d
@@ -144,6 +156,7 @@ docker compose -f docker-compose.yml -f docker-compose.integracion.yml up -d
 
 - Obtener un token de `grupo-15` con `client_credentials` y verificar `realm_access.roles = ["conductores-be"]`.
 - Con tokens de `grupo-14` (M4), `grupo-13` (M5) y `grupo-17` (M2), probar las operaciones correspondientes.
+- `scripts/smoke_m1.py`: M5 debe recibir `200` al enviar el lote y M2 `201` al calificar; `404`/`422` son fallos, no "autorizado sin datos". Requiere el seed cargado.
 - Test de integración que levante M1 Keycloak y M3, y recorra: M5 manda lote → M4 lee → M2 califica.
 - Negativos: token de `clientes-be` en `POST /solicitudes/ofertas/lotes` → `403`; token de `solicitud-be` en calificaciones → `403`.
 

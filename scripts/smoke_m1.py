@@ -240,7 +240,7 @@ def main() -> int:
             metodo="POST",
             url=f"{base}/solicitudes/ofertas/lotes",
             headers=m5,
-            esperado=(200, 404, 422),
+            esperado=200,
             cuerpo=lote,
         )
 
@@ -252,7 +252,7 @@ def main() -> int:
             metodo="POST",
             url=f"{base}/conductores/{id_conductor}/calificaciones",
             headers=m2,
-            esperado=(201, 404),
+            esperado=201,
             cuerpo={"id_viaje": str(uuid4()), "puntaje": 5},
         )
 

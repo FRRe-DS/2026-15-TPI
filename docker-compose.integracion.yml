@@ -18,6 +18,18 @@ services:
       KC_HEALTH_ENABLED: "true"
     ports:
       - "${M1_KEYCLOAK_PORT:-8082}:8080"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "bash",
+          "-c",
+          "{ printf 'GET /realms/ds-2026-realm/.well-known/openid-configuration HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&0; grep -E 'HTTP/1[.][01] 200'; } 0<>/dev/tcp/localhost/8080",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 40s
     restart: unless-stopped
     networks:
       - m3
@@ -29,4 +41,4 @@ services:
       KEYCLOAK_REALM: ds-2026-realm
     depends_on:
       m1-keycloak:
-        condition: service_started
+        condition: service_healthy
