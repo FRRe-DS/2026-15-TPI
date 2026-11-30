@@ -90,7 +90,11 @@ def _probar(
 ) -> None:
     respuesta = cliente.request(metodo, url, headers=headers, json=cuerpo)
     aceptados = esperado if isinstance(esperado, tuple) else (esperado,)
-    detalle = f"{respuesta.status_code} {respuesta.text[:160]}"
+    detalle = str(respuesta.status_code)
+    if respuesta.headers.get("content-type", "").startswith("application/json"):
+        codigo = respuesta.json().get("codigo")
+        if codigo:
+            detalle = f"{detalle} {codigo}"
     resultados.append(Resultado(nombre, respuesta.status_code in aceptados, detalle))
 
 
@@ -113,22 +117,24 @@ def main() -> int:
     parser.add_argument("--timeout", type=float, default=15.0)
     args = parser.parse_args()
 
-    secretos = {
-        "M4": os.environ.get("M1_GRUPO_14_SECRET"),
-        "M5": os.environ.get("M1_GRUPO_13_SECRET"),
-        "M2": os.environ.get("M1_GRUPO_17_SECRET"),
-        "M3": os.environ.get("M1_GRUPO_15_SECRET"),
+    variables_secretos = {
+        "M4": "M1_GRUPO_14_SECRET",
+        "M5": "M1_GRUPO_13_SECRET",
+        "M2": "M1_GRUPO_17_SECRET",
+        "M3": "M1_GRUPO_15_SECRET",
     }
-    faltantes = [nombre for nombre, valor in secretos.items() if not valor]
-    if faltantes:
+    if any(not os.environ.get(variable) for variable in variables_secretos.values()):
         print(
-            "Faltan secretos para: "
-            + ", ".join(faltantes)
-            + ". Definí M1_GRUPO_14_SECRET (M4), M1_GRUPO_13_SECRET (M5), "
-            "M1_GRUPO_17_SECRET (M2) y M1_GRUPO_15_SECRET (M3).",
+            "Faltan secretos de M1. Definí M1_GRUPO_14_SECRET (M4), "
+            "M1_GRUPO_13_SECRET (M5), M1_GRUPO_17_SECRET (M2) y "
+            "M1_GRUPO_15_SECRET (M3).",
             file=sys.stderr,
         )
         return 2
+    secretos = {
+        nombre: os.environ.get(variable) or ""
+        for nombre, variable in variables_secretos.items()
+    }
 
     ids = {
         "M4": os.environ.get("M1_GRUPO_14_CLIENT_ID", "grupo-14"),
@@ -151,17 +157,20 @@ def main() -> int:
                 )
             except httpx.HTTPError as error:
                 print(
-                    f"No se pudo obtener el token de {nombre}: {error}", file=sys.stderr
+                    f"No se pudo obtener el token de {nombre}: {type(error).__name__}",
+                    file=sys.stderr,
                 )
                 return 1
 
         for nombre, token in tokens.items():
             roles = _decodificar(token).get("realm_access", {}).get("roles", [])
+            esperado = ROLES[nombre]
+            presente = esperado in roles
             resultados.append(
                 Resultado(
-                    f"token {nombre} trae {ROLES[nombre]}",
-                    ROLES[nombre] in roles,
-                    f"roles={roles}",
+                    f"token {nombre} trae {esperado}",
+                    presente,
+                    "rol presente" if presente else "rol ausente",
                 )
             )
 
