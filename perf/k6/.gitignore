@@ -1,0 +1,5 @@
+.env.k6
+.env.k6.*
+!.env.k6.example
+resultados/*
+!resultados/.gitkeep
