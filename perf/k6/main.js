@@ -2,7 +2,7 @@ import { sleep } from "k6";
 import { textSummary } from "https://jslib.k6.io/k6-summary/0.1.0/index.js";
 import { cargarConfiguracion } from "./config.js";
 import { obtenerToken } from "./auth.js";
-import { ejecutarFlujoM3 } from "./api-m3.js";
+import { crearPoolSintetico, ejecutarFlujoM3 } from "./api-m3.js";
 
 const cfg = cargarConfiguracion();
 
@@ -26,15 +26,17 @@ export function setup() {
   const token = obtenerToken(cfg);
   // Desplazamiento pseudo-unico por corrida para evitar colisiones de DNI entre ejecuciones.
   const dniOffset = (Math.floor(Date.now() / 1000) % 70000) * 1000;
+  const poolConductores = crearPoolSintetico(cfg, token, dniOffset, 20);
   return {
     token,
     dniOffset,
+    poolConductores,
     inicioIso: new Date().toISOString(),
   };
 }
 
 export default function (data) {
-  ejecutarFlujoM3(cfg, data.token, data.dniOffset);
+  ejecutarFlujoM3(cfg, data.token, data.dniOffset, data.poolConductores);
   if (cfg.pausaSegundos > 0) {
     sleep(cfg.pausaSegundos);
   }
@@ -57,6 +59,11 @@ function construirMarkdown(data) {
     : "N/D";
   const err429 = m.m3_http_429_rate_limit?.values?.count ?? 0;
   const err5xx = m.m3_http_5xx_servidor?.values?.count ?? 0;
+  const opsGet = m.m3_ops_get?.values?.count ?? 0;
+  const opsPatch = m.m3_ops_patch?.values?.count ?? 0;
+  const opsPost = m.m3_ops_post?.values?.count ?? 0;
+  const totalOps = opsGet + opsPatch + opsPost;
+  const pct = (n) => (totalOps > 0 ? ((n / totalOps) * 100).toFixed(1) : "0.0");
   const duracionPruebaSec = data.state?.testRunDurationMs
     ? (data.state.testRunDurationMs / 1000).toFixed(1)
     : "N/D";
@@ -68,6 +75,7 @@ function construirMarkdown(data) {
     `- **API evaluada:** \`${cfg.apiBaseUrl}\``,
     `- **Duracion total:** ${duracionPruebaSec} s`,
     `- **Solicitudes totales:** ${totalReqs} (${reqPorSeg} req/s)`,
+    `- **Mix observado (objetivo 70/20/10):** GET ${opsGet} (${pct(opsGet)} %) · PATCH ${opsPatch} (${pct(opsPatch)} %) · POST ${opsPost} (${pct(opsPost)} %)`,
     `- **Tasa de error HTTP:** ${tasaError} % (429 Rate Limit: ${err429} | 5xx/Red: ${err5xx})`,
     ``,
     `## Latencias globales (\`http_req_duration\`, ms)`,
@@ -83,11 +91,11 @@ function construirMarkdown(data) {
   ];
 
   const ops = [
-    ["GET /conductores", "m3_listar_duration"],
+    ["GET /conductores?estado=DISPONIBLE&habilitado=true", "m3_listar_duration"],
     ["GET /conductores/{id}/estado", "m3_consultar_estado_duration"],
-    ["POST /conductores (alta)", "m3_alta_conductor_duration"],
-    ["PATCH /conductores/{id}/estado", "m3_actualizar_estado_duration"],
     ["GET /conductores/{id}", "m3_obtener_conductor_duration"],
+    ["PATCH /conductores/{id}/estado", "m3_actualizar_estado_duration"],
+    ["POST /conductores (alta)", "m3_alta_conductor_duration"],
   ];
 
   for (const [etiqueta, clave] of ops) {
