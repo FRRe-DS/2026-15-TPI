@@ -12,7 +12,7 @@ services:
     environment:
       KEYCLOAK_ADMIN: ${M1_KEYCLOAK_ADMIN:-admin}
       KEYCLOAK_ADMIN_PASSWORD: ${M1_KEYCLOAK_ADMIN_PASSWORD:?M1_KEYCLOAK_ADMIN_PASSWORD debe estar configurada}
-      KC_HOSTNAME: ${M1_KEYCLOAK_PUBLIC_URL:-http://localhost:8082}
+      KC_HOSTNAME_URL: ${M1_KEYCLOAK_PUBLIC_URL:-http://localhost:8082}
       KC_HOSTNAME_STRICT: "false"
       KC_HTTP_ENABLED: "true"
       KC_HEALTH_ENABLED: "true"

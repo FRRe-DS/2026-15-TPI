@@ -88,10 +88,11 @@ def _limitar_autenticacion_invalida(
 
 
 # El realm compartido de M1 define los roles de usuario en mayúscula; M3 los usa en minúscula.
+# `SERVICIO` no se mapea: M2 y M5 lo traen junto a su rol `*-be` y no deben recibir el acceso
+# del `servicio` local (que puede enviar ofertas y calificar a la vez).
 ALIAS_DE_ROLES_DEL_REALM = {
     "CONDUCTOR": ROL_CONDUCTOR,
     "OPERADOR": ROL_OPERADOR,
-    "SERVICIO": ROL_SERVICIO,
 }
 
 
@@ -153,7 +154,9 @@ def requerir_usuario(
             signing_key.key,
             algorithms=["RS256"],
             issuer=emisor,
-            options={"require": ["exp", "iss"]},
+            # El realm de M1 agrega `aud` según los scopes de cada grupo (p. ej. M5 lleva
+            # `m2-clientes`); la autorización se decide por rol, no por audiencia.
+            options={"require": ["exp", "iss"], "verify_aud": False},
         )
     except (jwt.PyJWTError, PyJWKClientError, ValueError, TypeError):
         _limitar_autenticacion_invalida(rate_limiter, settings, identidad_ip)

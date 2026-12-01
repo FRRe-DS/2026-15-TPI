@@ -81,9 +81,9 @@ def test_token_de_usuario_con_realm_access_sigue_reconociendose(
 
 @pytest.mark.parametrize(
     ("rol_del_realm", "rol_de_m3"),
-    [("CONDUCTOR", "conductor"), ("OPERADOR", "operador"), ("SERVICIO", "servicio")],
+    [("CONDUCTOR", "conductor"), ("OPERADOR", "operador")],
 )
-def test_roles_en_mayuscula_del_realm_se_normalizan(
+def test_roles_de_usuario_en_mayuscula_del_realm_se_normalizan(
     cliente_identidad: TestClient, token_con, rol_del_realm: str, rol_de_m3: str
 ) -> None:
     headers = token_con(realm_access={"roles": [rol_del_realm]})
@@ -92,6 +92,30 @@ def test_roles_en_mayuscula_del_realm_se_normalizan(
 
     assert respuesta.status_code == 200, respuesta.text
     assert respuesta.json()["roles"] == [rol_de_m3]
+
+
+def test_el_rol_servicio_del_realm_no_equivale_al_servicio_local(
+    cliente_identidad: TestClient, token_con
+) -> None:
+    """M2 y M5 traen `SERVICIO` junto a su rol `*-be`; no debe darles el acceso del servicio."""
+    headers = token_con(roles=["SERVICIO", "clientes-be"])
+
+    respuesta = cliente_identidad.get(URL_IDENTIDAD, headers=headers)
+
+    assert respuesta.status_code == 200, respuesta.text
+    assert respuesta.json()["roles"] == ["clientes-be"]
+
+
+def test_un_token_con_audiencia_de_otro_modulo_se_acepta(
+    cliente_identidad: TestClient, token_con
+) -> None:
+    """El realm agrega `aud` según los scopes de cada grupo (p. ej. `m2-clientes` en M5)."""
+    headers = token_con(roles=["solicitud-be"], aud="m2-clientes")
+
+    respuesta = cliente_identidad.get(URL_IDENTIDAD, headers=headers)
+
+    assert respuesta.status_code == 200, respuesta.text
+    assert respuesta.json()["roles"] == ["solicitud-be"]
 
 
 def test_se_combinan_los_roles_de_ambos_claims(cliente_identidad: TestClient, token_con) -> None:

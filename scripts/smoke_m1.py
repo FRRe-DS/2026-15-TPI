@@ -92,7 +92,8 @@ def _probar(
     aceptados = esperado if isinstance(esperado, tuple) else (esperado,)
     detalle = str(respuesta.status_code)
     if respuesta.headers.get("content-type", "").startswith("application/json"):
-        codigo = respuesta.json().get("codigo")
+        cuerpo_json = respuesta.json()
+        codigo = cuerpo_json.get("codigo") if isinstance(cuerpo_json, dict) else None
         if codigo:
             detalle = f"{detalle} {codigo}"
     resultados.append(Resultado(nombre, respuesta.status_code in aceptados, detalle))

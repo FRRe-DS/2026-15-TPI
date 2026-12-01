@@ -139,7 +139,7 @@ Formatos de token que M3 acepta:
 
 - **Módulos** (`client_credentials`, clientes `grupo-NN`): roles `*-be` en el claim `roles` de primer nivel.
 - **Usuarios** (scope `m3-token`): roles en `realm_access.roles`, más `id_conductor` o `id_operador`.
-- Los roles `CONDUCTOR`, `OPERADOR` y `SERVICIO` del realm se leen como `conductor`, `operador` y `servicio`. El resto de los roles se compara tal cual.
+- Los roles `CONDUCTOR` y `OPERADOR` del realm se leen como `conductor` y `operador`. `SERVICIO` no se mapea: M2 y M5 lo traen junto a su rol `*-be` y no equivale al `servicio` local. M3 no valida `aud`, porque el realm lo agrega según los scopes de cada grupo.
 
 Pendiente: cambiar el frontend para que inicie sesión contra M1 (`m3-front`); por ahora sigue en el realm local `m3`.
 
