@@ -5,6 +5,7 @@ from app.aplicacion.casos_de_uso.encontrado import exigir_conductor, exigir_vehi
 from app.aplicacion.casos_de_uso.resultados import EstadoDelConductor
 from app.aplicacion.puertos.reloj import Reloj
 from app.aplicacion.puertos.unidad_de_trabajo import UnidadDeTrabajo
+from app.dominio.aviso_m4 import aviso_de_estado_operativo, aviso_de_ubicacion
 from app.dominio.conductor import Conductor, EstadoConductor
 from app.dominio.disponibilidad import NO_INFORMADO, aplicar_cambio_estado
 from app.dominio.errores import DatosInvalidos
@@ -19,6 +20,7 @@ class ActualizarEstadoConductor:
         *,
         latitud_simulada: float,
         longitud_simulada: float,
+        avisar_a_m4: bool = False,
     ) -> None:
         if latitud_simulada == 0 and longitud_simulada == 0:
             raise ValueError("La ubicacion simulada no puede ser la coordenada 0, 0")
@@ -26,6 +28,7 @@ class ActualizarEstadoConductor:
         self._reloj = reloj
         self._latitud_simulada = latitud_simulada
         self._longitud_simulada = longitud_simulada
+        self._avisar_a_m4 = avisar_a_m4
 
     def ejecutar(
         self,
@@ -41,7 +44,9 @@ class ActualizarEstadoConductor:
             conductor = exigir_conductor(self._uow.bloquear_conductor(id_conductor), id_conductor)
             vehiculo_activo = self._buscar_vehiculo_activo(conductor, id_vehiculo_activo)
             ahora = self._reloj.ahora()
-            estaba_desconectado = conductor.estado is EstadoConductor.DESCONECTADO
+            estado_anterior = conductor.estado
+            estaba_desconectado = estado_anterior is EstadoConductor.DESCONECTADO
+            ubicacion_anterior = conductor.fecha_act_ubic
 
             aplicar_cambio_estado(
                 conductor,
@@ -55,9 +60,24 @@ class ActualizarEstadoConductor:
             elif estaba_desconectado and _salio_de_desconectado(conductor):
                 self._asignar_ubicacion_simulada(conductor, ahora)
 
+            if self._avisar_a_m4:
+                self._encolar_avisos(conductor, estado_anterior, ubicacion_anterior, ahora)
             self._uow.conductores.guardar(conductor)
             self._uow.commit()
             return EstadoDelConductor.desde_conductor(conductor)
+
+    def _encolar_avisos(
+        self,
+        conductor: Conductor,
+        estado_anterior: EstadoConductor,
+        ubicacion_anterior: datetime | None,
+        ahora: datetime,
+    ) -> None:
+        """Deja en el outbox lo que M4 debe saber; se confirma junto con el cambio."""
+        if conductor.estado is not estado_anterior:
+            self._uow.avisos_m4.encolar(aviso_de_estado_operativo(conductor, ahora))
+        if conductor.fecha_act_ubic is not None and conductor.fecha_act_ubic != ubicacion_anterior:
+            self._uow.avisos_m4.encolar(aviso_de_ubicacion(conductor))
 
     def _buscar_vehiculo_activo(
         self, conductor: Conductor, id_vehiculo_informado: UUID | None
