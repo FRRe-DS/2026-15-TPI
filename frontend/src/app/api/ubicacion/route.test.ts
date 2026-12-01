@@ -105,4 +105,54 @@ describe("POST /api/ubicacion", () => {
     expect(respuesta.status).toBe(502);
     expect((await respuesta.json()).codigo).toBe("ERROR_API");
   });
+
+  it("rechaza un token vencido sin llamar a la API", async () => {
+    const tokenVencido = crearToken({
+      exp: Math.floor(Date.now() / 1000) - 60,
+    });
+
+    const respuesta = await POST(
+      pedido({ latitud: -34.6037, longitud: -58.3816 }, tokenVencido)
+    );
+
+    expect(respuesta.status).toBe(401);
+    expect((await respuesta.json()).codigo).toBe("SIN_SESION");
+    expect(api.actualizarEstado).not.toHaveBeenCalled();
+  });
+
+  it.each(["timestamp", "timestamp_ubicacion", "fecha_act_ubic"])(
+    "rechaza %s porque M3 3.0.1 fija la fecha en el servidor",
+    async (campo) => {
+      const respuesta = await POST(
+        pedido({
+          latitud: -34.6037,
+          longitud: -58.3816,
+          [campo]: "2026-11-10T18:50:00Z",
+        })
+      );
+
+      expect(respuesta.status).toBe(400);
+      expect((await respuesta.json()).codigo).toBe("TIMESTAMP_NO_SOPORTADO");
+      expect(api.actualizarEstado).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each([429, 503])(
+    "propaga el estado %i de M3 sin convertirlo en éxito",
+    async (status) => {
+      vi.mocked(api.actualizarEstado).mockRejectedValue(
+        new api.ErrorApi(status, `Error ${status} de M3`, `CODIGO_${status}`)
+      );
+
+      const respuesta = await POST(
+        pedido({ latitud: -34.6037, longitud: -58.3816 })
+      );
+
+      expect(respuesta.status).toBe(status);
+      expect(await respuesta.json()).toEqual({
+        codigo: `CODIGO_${status}`,
+        mensaje: `Error ${status} de M3`,
+      });
+    }
+  );
 });

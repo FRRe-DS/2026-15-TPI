@@ -23,17 +23,19 @@ Las variables se leen en el servidor de Next. No llegan al navegador y no deben 
 
 | Variable | Descripción |
 |---|---|
-| `USE_MOCK` | `true` usa datos simulados; `false` llama a la API real. |
+| `USE_MOCK` | `true` usa datos simulados deterministas; `false` intenta llamadas reales a M3. |
 | `API_URL` | URL base de la API de M3. Por defecto `http://localhost:8080/api/v1`. |
 | `KEYCLOAK_URL` | URL de Keycloak. Por defecto `http://localhost:8081`. |
 | `KEYCLOAK_REALM` | Realm de Keycloak. Por defecto `m3`. |
 | `KEYCLOAK_CLIENT_ID` | Cliente confidencial de la API. Por defecto `m3-api`. |
 | `KEYCLOAK_CLIENT_SECRET` | Secreto del cliente `m3-api`. |
 | `TEST_USER` / `TEST_PASSWORD` | Usuario de servicio u operador que usa el listado de conductores (`GET /conductores`). No es el login del conductor. |
+| `M5_API_URL` | **Server-only (BFF).** URL base de M5 para responder ofertas. **Bloqueado para producción** hasta T002. |
+| `M6_API_URL` | **Server-only (BFF).** URL base de M6 para ciclo de vida de viajes. **Bloqueado para producción** hasta T001/T003/T005. |
 
 ## Modo demo (`USE_MOCK=true`)
 
-Permite iniciar sesión con Keycloak y probar el flujo del conductor con datos simulados, sin depender de las operaciones del backend. En `.env.local`:
+Permite probar el flujo del conductor con datos simulados deterministas, sin depender de servicios reales M3/M5/M6. En `.env.local`:
 
 ```env
 USE_MOCK=true
@@ -45,12 +47,13 @@ Luego iniciá el servidor de desarrollo:
 npm run dev
 ```
 
-Abrí `http://localhost:3000/login` e iniciá sesión con las credenciales de demo. En este modo:
+Abrí `http://localhost:3000/login`. En este modo:
 
 - El listado de `/` usa `src/mocks/conductores.mock.ts`.
 - `/estado`, `/solicitudes` y `/viaje` usan `src/mocks/conductor.mock.ts`.
+- Fixtures deterministas cubren casos de éxito/error para M3/M5/M6 en tests/mocks (`MOCK_M3_RESPUESTAS`, `MOCK_M5_RESPUESTAS`, `MOCK_M6_RESPUESTAS`).
 - Los cambios son simulados y no se guardan en ninguna API.
-- Las pantallas del conductor no muestran el menú de secciones: al quedar `DISPONIBLE` se abren las solicitudes, y al aceptar una oferta se abre el viaje correspondiente con la ubicación actual.
+- **No prueba autorización real** de M5/M6 ni resuelve gates externos.
 
 > `USE_MOCK=true` es solo para desarrollo y pruebas. No lo uses en producción.
 
@@ -64,7 +67,7 @@ cp .env.example .env
 docker compose up --build
 ```
 
-Después configurá `.env.local` para apuntar a esos servicios:
+Configurá `.env.local` para apuntar a esos servicios (valores server-only, sin `NEXT_PUBLIC_*`):
 
 ```env
 USE_MOCK=false
@@ -75,6 +78,9 @@ KEYCLOAK_CLIENT_ID=m3-api
 KEYCLOAK_CLIENT_SECRET=<mismo valor que KEYCLOAK_M3_CLIENT_SECRET>
 TEST_USER=operador.m3
 TEST_PASSWORD=<mismo valor que M3_OPERADOR_PASSWORD>
+# M5/M6: dejar vacío/placeholders mientras T001-T005 sigan abiertos
+M5_API_URL=
+M6_API_URL=
 ```
 
 Iniciá el frontend:
@@ -83,9 +89,26 @@ Iniciá el frontend:
 npm run dev
 ```
 
-Abrí `http://localhost:3000/login` e ingresá con el conductor de prueba (`conductor.m3` y la clave `M3_CONDUCTOR_PASSWORD` del `.env` de la raíz). El formulario envía las credenciales al route handler `/api/sesion`; ese handler pide el token a Keycloak y lo guarda en una cookie `httpOnly`. El navegador nunca recibe el token ni el secreto del cliente.
+Abrí `http://localhost:3000/login`. El formulario envía credenciales al route handler `/api/sesion`; ese handler pide el token a Keycloak y lo guarda en una cookie `httpOnly`. El navegador nunca recibe el token ni secretos de servicio.
 
-El modo real necesita que la API exponga las operaciones del contrato 3.0.0 que consume la app: `GET` y `PATCH /conductores/{id}/estado`, `GET /conductores/{id}/ubicacion` y `GET /conductores/{id}/solicitudes`. Responder una oferta (`POST /solicitudes/{id}`) se retiró del contrato: se hace en M5 y la pantalla de solicitudes está pendiente de ajustar. Si todavía no están disponibles en tu entorno, usá el modo mock.
+### Estado real vs bloqueado
+
+| Integración | Estado | Notas |
+|---|---|---|
+| M3 estado/ubicación/solicitudes (contrato 3.0.1) | Parcial según backend disponible | La app consume M3 por BFF; no llama M4/M2 desde navegador. |
+| M5 responder oferta | **Bloqueado (T002)** | El conductor responde; falta confirmar ruta/credencial desplegada y verificación de pertenencia con M5. |
+| M6 ciclo de viaje | **Bloqueado (T001, T003, T005)** | Requiere token M1 `DRIVER` aprobado, correlación oferta→tripId exacta, y flujo real de `verificationToken`/`distanceKm`. |
+| M4 consulta estado/ubicación en M3 | **Contrato M4 pendiente de actualizar (T004)** | El flujo confirmado es M4→M3; M4 1.0.0 está desactualizado. La app actualiza M3 y no llama M4. |
+
+## Gates pendientes (no resueltos)
+
+Las decisiones T001-T005 están registradas en `specs/frontend-integraciones-modulos/research.md` y **no se inventan** en código/UI:
+
+- **T001**: emisor, audience, claims y fuente server-side del token M6 `DRIVER`.
+- **T002**: ruta y credencial/rol/scope de M5 para la respuesta del conductor, más verificación de que la oferta le pertenece.
+- **T003**: camino autorizado para obtener el `tripId` M6 exacto de la oferta aceptada.
+- **T004**: el equipo M4 debe actualizar su contrato 1.0.0 para reflejar que consulta estado/ubicación desde M3.
+- **T005**: flujo UI real para `verificationToken` y `distanceKm` (no usar valores demo como reales).
 
 ## Recorrido de pantallas
 

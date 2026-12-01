@@ -2,6 +2,7 @@ import React from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import {
+  ErrorApi,
   actualizarEstado,
   listarSolicitudes,
   obtenerUbicacion,
@@ -33,6 +34,25 @@ async function finalizarViajeMock(
   };
 }
 
+interface ConfirmacionCierreM6 {
+  estado: "COMPLETED" | "CANCELLED";
+}
+
+function exigirCierreConfirmado(
+  confirmacion: ConfirmacionCierreM6 | null,
+): void {
+  if (
+    confirmacion?.estado !== "COMPLETED" &&
+    confirmacion?.estado !== "CANCELLED"
+  ) {
+    throw new ErrorApi(
+      409,
+      "El cierre del viaje debe confirmarse en M6 antes de volver a DISPONIBLE.",
+      "VIAJE_NO_CONFIRMADO",
+    );
+  }
+}
+
 async function finalizarViajeAction(
   cambios?: EstadoConductorRequest,
 ): Promise<void> {
@@ -49,9 +69,14 @@ async function finalizarViajeAction(
     redirect("/login");
   }
 
+  // M6 todavía no está integrado (gates T001/T003/T005). No se acepta una
+  // confirmación enviada por el navegador: la acción server-side de M6 deberá
+  // aportar el resultado real COMPLETED/CANCELLED.
+  exigirCierreConfirmado(null);
+
   await actualizarEstado(
     sesion.idConductor,
-    { estado: "DISPONIBLE", ...cambios },
+    { ...cambios, estado: "DISPONIBLE" },
     { token },
   );
 }

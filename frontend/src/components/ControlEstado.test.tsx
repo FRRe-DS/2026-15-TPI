@@ -18,6 +18,56 @@ afterEach(() => {
 });
 
 describe("ControlEstado (T723)", () => {
+  describe("Resumen del puntaje", () => {
+    it("muestra el promedio y la cantidad de calificaciones", () => {
+      render(
+        <ControlEstado
+          estado="CONECTADO"
+          puntajePromedio={4.8}
+          cantidadCalificaciones={42}
+        />
+      );
+
+      expect(screen.getByRole("region", { name: /puntaje del conductor/i })).toHaveTextContent(
+        "4.8"
+      );
+      expect(screen.getByRole("region", { name: /puntaje del conductor/i })).toHaveTextContent(
+        "42"
+      );
+    });
+
+    it("indica que aún no hay calificaciones", () => {
+      render(
+        <ControlEstado
+          estado="CONECTADO"
+          puntajePromedio={null}
+          cantidadCalificaciones={0}
+        />
+      );
+
+      expect(
+        screen.getByRole("region", { name: /puntaje del conductor/i })
+      ).toHaveTextContent(/sin calificaciones/i);
+    });
+
+    it("muestra el error de puntaje sin ocultar el estado ni sus acciones", () => {
+      render(
+        <ControlEstado
+          estado="CONECTADO"
+          errorPuntaje="No se pudo consultar M3."
+        />
+      );
+
+      expect(screen.getByTestId("estado-actual")).toHaveTextContent("CONECTADO");
+      expect(
+        screen.getByRole("button", { name: "DISPONIBLE" })
+      ).toBeInTheDocument();
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "No se pudo cargar el puntaje: No se pudo consultar M3."
+      );
+    });
+  });
+
   describe("Botones de estado operativo", () => {
     it("ofrece botones interactivos para DESCONECTADO, CONECTADO y DISPONIBLE", () => {
       render(<ControlEstado estado="CONECTADO" />);

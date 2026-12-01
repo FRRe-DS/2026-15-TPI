@@ -17,10 +17,10 @@ El frontend Next.js, Vitest, ESLint y sus convenciones ya existen. No se requier
 **Purpose**: Resolve decisions that block production integrations. Record decisions and owners in `specs/frontend-integraciones-modulos/research.md`; do not infer missing authorization or data.
 
 - [ ] T001 [P] Confirm with M1/M6 the issuer, audience, required claims and server-side source of the M6 `DRIVER` token; record the approved flow in `specs/frontend-integraciones-modulos/research.md`.
-- [ ] T002 [P] Confirm with M5 whether offer responses accept a driver token or require M3 service identity, and how the server verifies offer ownership; record the approved flow in `specs/frontend-integraciones-modulos/research.md`.
+- [ ] T002 [P] The conductor is the confirmed actor who responds to an offer. Confirm with M5 the deployed route, driver credential/role or scope, and server-side offer-ownership check; record the approved flow in `specs/frontend-integraciones-modulos/research.md`.
 - [ ] T003 [P] Confirm an authorized way to resolve the exact M6 `tripId` for an accepted M5 offer; request a contract change from the owning module if no current path is allowed, and record the outcome in `specs/frontend-integraciones-modulos/research.md`.
-- [ ] T004 [P] Confirm with M3/backend whether it forwards driver state and location to M4, including ordering and authentication; record the backend owner or blocker in `specs/frontend-integraciones-modulos/research.md`.
-- [ ] T005 [P] Confirm how the web app receives the real M6 `verificationToken` and `distanceKm`; document the UI flow in `specs/frontend-integraciones-modulos/research.md`.
+- [ ] T004 [P] Ask the M4 team to align its outdated 1.0.0 contract with the confirmed flow in which M4 queries driver state/location from M3; record the updated contract or owning-module issue in `specs/frontend-integraciones-modulos/research.md`.
+- [ ] T005 [P] Confirm with M6/product how the web app obtains and submits a real `verificationToken` (QR) and `distanceKm`; document the approved UI/data flow in `specs/frontend-integraciones-modulos/research.md`.
 
 **Checkpoint**: Mock/client tests may proceed independently; real M5/M6/M4 integrations must not bypass unresolved gates.
 
@@ -32,16 +32,16 @@ El frontend Next.js, Vitest, ESLint y sus convenciones ya existen. No se requier
 
 ### Tests for User Story 1
 
-- [ ] T006 [P] [US1] Add M5 client tests for request URL, payload, authorized headers and 200/400/401/403/404/409/410/429/503 responses in `frontend/src/lib/api.m5.test.ts`.
-- [ ] T007 [P] [US1] Update offer-list tests for M3 3.0.1 fields, pending/expired states, expiry and disabled actions in `frontend/src/components/ListadoSolicitudes.test.tsx`.
-- [ ] T008 [P] [US1] Add server-action tests for M5 confirmation, double-submit prevention, status transition ordering, M3 update failure after M5 acceptance and visible recovery in `frontend/src/app/solicitudes/page.test.tsx`.
+- [x] T006 [P] [US1] Add M5 client tests for request URL, payload, authorized headers and 200/400/401/403/404/409/410/429/503 responses in `frontend/src/lib/api.m5.test.ts`.
+- [x] T007 [P] [US1] Update offer-list tests for M3 3.0.1 fields, pending/expired states, expiry and disabled actions in `frontend/src/components/ListadoSolicitudes.test.tsx`.
+- [x] T008 [P] [US1] Add server-action tests for M5 confirmation, double-submit prevention, status transition ordering, M3 update failure after M5 acceptance and visible recovery in `frontend/src/app/solicitudes/page.test.tsx`.
 
 ### Implementation for User Story 1
 
 - [ ] T009 [US1] Implement the server-only M5 response client with validated offer IDs and the authorization from T002 in `frontend/src/lib/api.m5.ts`.
-- [ ] T010 [US1] Update offer types and M3 request/response mapping to `oferta_id`, `solicitud_id`, `id_conductor`, `PENDIENTE` and `VENCIDA` in `frontend/src/lib/tipos.ts` and `frontend/src/lib/api.ts`.
+- [x] T010 [US1] Update offer types and M3 request/response mapping to `oferta_id`, `solicitud_id`, `id_conductor`, `PENDIENTE` and `VENCIDA` in `frontend/src/lib/tipos.ts` and `frontend/src/lib/api.ts`.
 - [ ] T011 [US1] Connect the offer page/server action to the M5 client and update M3 to `OCUPADO` only after M5 confirms acceptance; preserve the assignment and expose safe recovery if the M3 update fails in `frontend/src/app/solicitudes/page.tsx`.
-- [ ] T012 [US1] Update the offer UI and fixtures to reject expired/non-pending offers and preserve M5 errors in `frontend/src/components/ListadoSolicitudes.tsx` and `frontend/src/mocks/conductor.mock.ts`.
+- [x] T012 [US1] Update the offer UI and fixtures to reject expired/non-pending offers and preserve M5 errors in `frontend/src/components/ListadoSolicitudes.tsx` and `frontend/src/mocks/conductor.mock.ts`.
 
 **Checkpoint**: US1 works independently with deterministic M3/M5 stubs; production response remains blocked until T002 is approved.
 
@@ -53,7 +53,7 @@ El frontend Next.js, Vitest, ESLint y sus convenciones ya existen. No se requier
 
 ### Tests for User Story 2
 
-- [ ] T013 [P] [US2] Add M6 client tests for trip reads, `arrived`, `start`, `complete` and `cancel`, including payloads, `Idempotency-Key`, `ETag`/`If-Match` and problem responses in `frontend/src/lib/api.m6.test.ts`.
+- [x] T013 [P] [US2] Add M6 client tests for trip reads, `arrived`, `start`, `complete` and `cancel`, including payloads, `Idempotency-Key`, `ETag`/`If-Match` and problem responses in `frontend/src/lib/api.m6.test.ts`.
 - [ ] T014 [P] [US2] Add trip-page tests for the M6 state machine, correlated trip selection, required QR token/distance/reason and visible errors in `frontend/src/app/viaje/page.test.tsx`.
 - [ ] T015 [US2] Add tests for stable, serializable results across server-action boundaries when M3/M5/M6 return errors, including M3 state-update failure after M6 confirms trip closure, in `frontend/src/app/viaje/page.test.tsx` and `frontend/src/app/solicitudes/page.test.tsx`.
 - [ ] T016 [P] [US2] Add component tests for arrival, start, complete and cancel controls and their pending/error/complete states in `frontend/src/components/ViajeEnCurso.test.tsx`.
@@ -70,24 +70,24 @@ El frontend Next.js, Vitest, ESLint y sus convenciones ya existen. No se requier
 
 ## Phase 5: User Story 3 — mantener disponibilidad y ubicación (Priority: P1)
 
-**Goal**: Send state and coordinates to M3, rely on its server-side M4 bridge, and stop location updates when the trip ends.
+**Goal**: Send state and coordinates to M3 for M4 to query there, and stop location updates when the trip ends.
 
-**Independent Test**: Stub M3 and verify paired coordinates, UTC timestamp handling where supported, update failures, and simulator start/stop behavior. Verify M4 only through M3 backend integration evidence.
+**Independent Test**: Stub M3 and verify paired coordinates, M3-managed location timestamp, update failures, and simulator start/stop behavior. Verify M4 only through evidence that it queries M3.
 
 ### Tests for User Story 3
 
-- [ ] T022 [P] [US3] Add M3 contract tests for paired coordinates, state transitions and the 3.0.1 request/response fields in `frontend/src/lib/api.conductor.test.ts`.
-- [ ] T023 [P] [US3] Test location route authentication, validation, M3 errors and timestamp handling in `frontend/src/app/api/ubicacion/route.test.ts`.
-- [ ] T024 [P] [US3] Test location simulation start/stop, active-trip lifecycle and surfaced failures in `frontend/src/lib/simuladorUbicacion.test.ts`.
+- [x] T022 [P] [US3] Add M3 contract tests for paired coordinates, state transitions and the 3.0.1 request/response fields in `frontend/src/lib/api.conductor.test.ts`.
+- [x] T023 [P] [US3] Test location route authentication, validation, M3 errors and timestamp handling in `frontend/src/app/api/ubicacion/route.test.ts`.
+- [x] T024 [P] [US3] Test location simulation start/stop, active-trip lifecycle and surfaced failures in `frontend/src/lib/simuladorUbicacion.test.ts`.
 
 ### Implementation for User Story 3
 
-- [ ] T025 [US3] Update M3 conductor, state and location types and API parsing to contract 3.0.1 in `frontend/src/lib/tipos.ts` and `frontend/src/lib/api.ts`.
-- [ ] T026 [US3] Connect the active-trip location simulator to the M3 route, include the contract-supported UTC timestamp and surface failed updates in `frontend/src/lib/simuladorUbicacion.ts` and `frontend/src/app/api/ubicacion/route.ts`.
-- [ ] T027 [US3] Keep state transitions consistent with confirmed M5/M6 outcomes and prevent an early return to `DISPONIBLE` in `frontend/src/app/estado/page.tsx` and `frontend/src/app/viaje/page.tsx`.
-- [ ] T028 [US3] Verify M3-to-M4 state/location propagation in the integration environment and record evidence or an owning-backend issue in `specs/frontend-integraciones-modulos/research.md`; do not add a browser-to-M4 client.
+- [x] T025 [US3] Update M3 conductor, state and location types and API parsing to contract 3.0.1 in `frontend/src/lib/tipos.ts` and `frontend/src/lib/api.ts`.
+- [x] T026 [US3] Connect the active-trip location simulator to the M3 route, send only fields supported by M3 3.0.1 (M3 records the update timestamp), and surface failed updates in `frontend/src/lib/simuladorUbicacion.ts` and `frontend/src/app/api/ubicacion/route.ts`.
+- [x] T027 [US3] Keep state transitions consistent with confirmed M5/M6 outcomes and prevent an early return to `DISPONIBLE` in `frontend/src/app/estado/page.tsx` and `frontend/src/app/viaje/page.tsx`.
+- [ ] T028 [US3] Verify in the integration environment that M4 queries M3's state/location GET endpoints and record route/auth evidence or an owning-module issue in `specs/frontend-integraciones-modulos/research.md`; do not add a browser-to-M4 client or infer a M3 push.
 
-**Checkpoint**: The app uses M3 only; T004 and T028 determine whether M4 interoperability can be declared complete.
+**Checkpoint**: The app uses M3 only. The M4→M3 query direction is confirmed; T004 tracks correction of M4's outdated contract, and T028 tracks integration evidence.
 
 ## Phase 6: User Story 4 — consultar puntaje y calificar (Priority: P2)
 
@@ -97,13 +97,13 @@ El frontend Next.js, Vitest, ESLint y sus convenciones ya existen. No se requier
 
 ### Tests for User Story 4
 
-- [ ] T029 [US4] Test M3 profile rating fields, client-rating validation, idempotent identical retry and conflicting repeat in `frontend/src/lib/api.conductor.test.ts`.
+- [x] T029 [US4] Test M3 profile rating fields, client-rating validation, idempotent identical retry and conflicting repeat in `frontend/src/lib/api.conductor.test.ts`.
 - [ ] T030 [US4] Test rating summary and post-trip rating form states in `frontend/src/components/ControlEstado.test.tsx` and `frontend/src/components/ViajeEnCurso.test.tsx`.
 
 ### Implementation for User Story 4
 
-- [ ] T031 [US4] Add typed M3 profile lookup and client-rating methods matching contract 3.0.1 in `frontend/src/lib/api.ts` and `frontend/src/lib/tipos.ts`.
-- [ ] T032 [US4] Show the driver's M3 rating summary in the existing state-control screen without adding a new route in `frontend/src/components/ControlEstado.tsx`.
+- [x] T031 [US4] Add typed M3 profile lookup and client-rating methods matching contract 3.0.1 in `frontend/src/lib/api.ts` and `frontend/src/lib/tipos.ts`.
+- [x] T032 [US4] Show the driver's M3 rating summary in the existing state-control screen without adding a new route in `frontend/src/components/ControlEstado.tsx`.
 - [ ] T033 [US4] Offer client rating after a confirmed completed trip and submit the M6 trip ID and client ID to M3 in `frontend/src/components/ViajeEnCurso.tsx`.
 
 **Checkpoint**: The app reads and writes ratings only through M3; it does not call M2.
@@ -116,14 +116,14 @@ El frontend Next.js, Vitest, ESLint y sus convenciones ya existen. No se requier
 
 ### Tests for User Story 5
 
-- [ ] T034 [P] [US5] Add a mock-flow integration test covering login, availability, offer response, trip actions, location and ratings in `frontend/src/lib/flujoConductor.mock.test.ts`.
-- [ ] T035 [P] [US5] Test mock modules for independent M3/M5/M6 success and failure outcomes in `frontend/src/mocks/conductor.mock.test.ts`.
+- [x] T034 [P] [US5] Add a mock-flow integration test covering login, availability, offer response, trip actions, location and ratings in `frontend/src/lib/flujoConductor.mock.test.ts`.
+- [x] T035 [P] [US5] Test mock modules for independent M3/M5/M6 success and failure outcomes in `frontend/src/mocks/conductor.mock.test.ts`.
 
 ### Implementation for User Story 5
 
-- [ ] T036 [US5] Extend deterministic fixtures for M3/M5/M6 success and error cases without claiming to test real authorization in `frontend/src/mocks/conductor.mock.ts`.
-- [ ] T037 [US5] Document server-only M5/M6 configuration, demo-vs-real behavior and unresolved gates in `frontend/.env.example` and `frontend/README.md`.
-- [ ] T038 [US5] Run `npm test`, `npm run lint` and `npm run build` in `frontend/`; record real-service integration evidence and remaining blockers in `specs/frontend-integraciones-modulos/research.md`.
+- [x] T036 [US5] Extend deterministic fixtures for M3/M5/M6 success and error cases without claiming to test real authorization in `frontend/src/mocks/conductor.mock.ts`.
+- [x] T037 [US5] Document server-only M5/M6 configuration, demo-vs-real behavior and unresolved gates in `frontend/.env.example` and `frontend/README.md`.
+- [ ] T038 [US5] Run `npm test`, `npm run lint` and `npm run build` in `frontend/`; record real-service integration evidence and remaining blockers in `specs/frontend-integraciones-modulos/research.md`. Current build is blocked by Next.js `SecurityFatalError`; see the latest validation result in `research.md`.
 
 ## Dependencies & Execution Order
 
@@ -159,7 +159,7 @@ Deliver US1 offer response with deterministic M3/M5 tests first. Enable producti
 
 1. Complete US1 with mocks and confirmed M5 authorization.
 2. Complete US2 with exact trip correlation and confirmed M6 credentials/input flow.
-3. Complete US3 and verify the backend M3-to-M4 bridge.
+3. Complete US3 and verify that M4 queries M3 for state and location.
 4. Complete US4 profile and client rating.
 5. Complete US5 integration evidence, configuration and regression checks.
 

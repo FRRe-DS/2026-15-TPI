@@ -6,11 +6,11 @@
 
 **Contrato M3**: `docs/contract/openapi.yaml` 3.0.1
 
-**Contratos externos revisados**: M4 1.0.0, M5 1.5.0 y M6 1.0.0; resumen en [operaciones.md](./contracts/operaciones.md).
+**Contratos externos revisados**: M4 1.0.0, M5 1.5.0 y M6 1.0.0; resumen y discrepancias en [operaciones.md](./contracts/operaciones.md).
 
 ## Contexto
 
-El frontend ya tiene login, estado, ofertas, viaje, ubicación y mocks. La integración pendiente no es conectar cada pantalla directamente a cada módulo: debe respetar la propiedad y autenticación definidas en los contratos. La app usa M3 para estado, perfil, ubicación y calificación al cliente; M5 para aceptar o rechazar ofertas; y M6 para operar viajes. M4 recibe estado y ubicación de M3, no directamente del navegador. M2 califica al conductor en M3; la app solo lee desde M3 el puntaje resultante.
+El frontend ya tiene login, estado, ofertas, viaje, ubicación y mocks. La integración pendiente no es conectar cada pantalla directamente a cada módulo: debe respetar la propiedad y autenticación definidas en los contratos. La app informa estado y ubicación a M3; según el contrato M3 3.0.1, M4 consulta esos datos a M3 mediante GET. La app usa además M3 para perfil y calificación al cliente, M5 para aceptar o rechazar ofertas y M6 para operar viajes. M2 califica al conductor en M3; la app solo lee desde M3 el puntaje resultante.
 
 Esta funcionalidad completa el flujo desde iniciar sesión hasta cerrar un viaje real, conserva el modo demo y valida las dependencias entre módulos. No reemplaza las APIs ni cambia contratos por decisión unilateral del frontend.
 
@@ -43,14 +43,14 @@ Como conductor quiero registrar llegada, inicio, finalización o cancelación en
 
 ### US3 — Ubicación y disponibilidad interoperables (P1)
 
-Como conductor quiero que mis cambios de disponibilidad y ubicación lleguen al sistema que usa M4 para encontrar conductores, sin exponer credenciales de servicio al navegador.
+Como conductor quiero informar mi disponibilidad y ubicación a M3 para que M4 pueda consultarlas desde el backend de M3, sin exponer credenciales de servicio al navegador.
 
 **Criterios de aceptación**
 
 1. La app informa estados y coordenadas a M3 con el contrato 3.0.1.
-2. La comunicación con M4 ocurre del lado servidor como identidad autorizada de M3, conforme a `openapi_m4.yml`; el navegador no invoca M4 ni recibe su token de servicio.
-3. Durante el viaje, el frontend informa coordenadas a M3 en el intervalo acordado; el puente backend M3→M4 publica coordenadas y timestamp UTC. El frontend solo envía timestamp si lo admite el contrato M3 vigente. El envío termina al completar/cancelar o al perder el viaje activo.
-4. Errores de sincronización con M4 no se ocultan ni convierten en una actualización exitosa.
+2. El frontend informa estado y coordenadas a M3 mediante sus operaciones de conductor; M4 consulta el estado y la última ubicación a M3 mediante GET, con la identidad autorizada por el contrato M3. El navegador no invoca M4 ni recibe credenciales de servicio.
+3. Durante el viaje, el frontend informa coordenadas a M3 en el intervalo acordado. M3 registra la fecha de actualización según su contrato; el frontend no inventa ni envía timestamps no admitidos. El envío termina al completar/cancelar o al perder el viaje activo.
+4. Los errores al actualizar M3 se muestran y no se presentan como una ubicación sincronizada. La disponibilidad de las consultas de M4 debe verificarse en el entorno de integración.
 
 ### US4 — Perfil y calificación al cliente (P2)
 
@@ -81,7 +81,7 @@ Como equipo quiero repetir el flujo en modo demo y distinguirlo de las dependenc
 - **FR-004**: Una aceptación, transición de estado o acción M6 no se considera exitosa hasta recibir confirmación del módulo propietario.
 - **FR-005**: Reintentos de acciones mutables usan claves estables de idempotencia cuando el contrato las admite.
 - **FR-006**: El modo mock simula los límites de M3/M5/M6; no cambia el comportamiento del modo real ni pretende probar autorización externa.
-- **FR-007**: La interfaz no realiza llamadas directas a M4. M3 es responsable de trasladar su estado y ubicación a M4 con identidad de servicio.
+- **FR-007**: La interfaz informa estado y ubicación a M3 y no realiza llamadas directas a M4. Según M3 3.0.1, M4 consume esos datos consultando M3; no se presupone una publicación/push M3→M4.
 - **FR-008**: Si no existe un identificador de viaje correlacionable de forma segura, el flujo se detiene con un estado explícito; nunca se elige “el viaje más reciente” sin validar su relación con la oferta.
 
 ## Fuera de alcance
@@ -94,9 +94,9 @@ Como equipo quiero repetir el flujo en modo demo y distinguirlo de las dependenc
 ## Dependencias que bloquean la integración real
 
 1. **Token M6**: M6 exige JWT emitido por M1 y rol `DRIVER`; confirmar que el login actual de M3 puede producir un token aceptado o acordar el intercambio seguro.
-2. **Respuesta en M5**: el contrato describe un servicio M3 autenticado como emisor; confirmar si el BFF de Next puede usar una identidad de servicio de M3 validando primero que la oferta pertenece al conductor, o si M5 aceptará el token de conductor.
+2. **Respuesta en M5**: el conductor es quien responde a la oferta. El contrato revisado describe M3 autenticado y el repo de M5 evidencia diferencias de ruta/autorización; confirmar con M5 cómo se autentica esa acción del conductor y cómo se valida la pertenencia a la oferta.
 3. **Correlación del viaje**: M5 responde `{repetida}` al responder; su lectura de solicitud permite `viaje_id` a cliente/operador/servicio y M6 resume viajes sin `requestId`. Confirmar un camino autorizado para recuperar el `tripId` exacto.
-4. **M4**: su contrato define a M3 como consumidor de `PUT /conductores/{id}/ubicacion` y `PUT /conductores/{id}/estado-operativo`. Confirmar que el backend de M3 realiza ese puente y sus requisitos de token/orden antes de dar por integrado el flujo de ubicación.
+4. **M4**: el contrato M4 1.0.0 está desactualizado respecto del flujo confirmado por el equipo: M4 consulta estado y ubicación desde M3; M3 3.0.1 refleja ese sentido mediante GET de M4 a M3. No implementar un push desde M3 ni desde el navegador.
 5. **Datos para M6**: confirmar cómo la interfaz obtiene `verificationToken` y `distanceKm` en la app web. No inventar códigos ni presentar valores de demo como datos reales.
 
 ## Criterios de éxito

@@ -29,13 +29,38 @@ export type EstadoOperativo =
   | "DISPONIBLE"
   | "OCUPADO";
 
-/** Estados que el conductor puede pedir en PATCH /conductores/{id}/estado (no incluye OCUPADO). */
-export type EstadoOperativoPedible = Exclude<EstadoOperativo, "OCUPADO">;
+/** Estados que el contrato 3.0.1 admite en PATCH /conductores/{id}/estado. La UI solo ofrece un subconjunto. */
+export type EstadoOperativoPedible = EstadoOperativo;
 
-/** Pendiente de confirmar con M5 (TODO en el contrato). */
-export type EstadoSolicitud = "PENDIENTE" | "ACEPTADO" | "RECHAZADO" | "VENCIDA";
+/** Estados que M3 3.0.1 expone para una oferta. */
+export type EstadoOfertaM3 = "PENDIENTE" | "VENCIDA";
 
-export type RespuestaSolicitud = "ACEPTADO" | "RECHAZADO";
+/**
+ * Estados locales que la app usa después de responder en M5 o de actualizar M3.
+ * No forman parte de `GET /conductores/{id}/solicitudes`: M3 nunca registra la
+ * respuesta. Se conservan mientras T011 siga pendiente.
+ */
+export type EstadoOfertaLocal = "ACEPTADO" | "RECHAZADO" | "OCUPADO";
+
+export type EstadoSolicitud = EstadoOfertaM3 | EstadoOfertaLocal;
+
+/** Respuesta aceptada por M5 1.5.0 (enum en minúscula). */
+export type RespuestaOferta = "aceptado" | "rechazado";
+
+/** Se mantienen los valores en mayúscula para el cliente heredado del demo. */
+export type RespuestaSolicitud = RespuestaOferta | "ACEPTADO" | "RECHAZADO";
+
+/**
+ * Cuerpo de `POST /ofertas/{oferta_id}/responder` (M5 1.5.0) tal como lo
+ * consumen los stubs de T008. `id_conductor` es el nombre que devuelve M3;
+ * T009 deberá traducirlo a `conductor_id` cuando se conecte el cliente real.
+ */
+export interface RespuestaOfertaRequest {
+  solicitud_id: string;
+  oferta_id: string;
+  id_conductor: string;
+  respuesta: RespuestaOferta;
+}
 
 export interface DocumentoConductor {
   id_conductor: string;
@@ -80,6 +105,23 @@ export interface ConductorConUbicacion extends Conductor {
   fecha_act_ubic?: string | null;
 }
 
+export interface CalificacionClienteRequest {
+  id_viaje: string;
+  id_cliente: string;
+  puntaje_cli: number;
+  comentario_cli?: string;
+}
+
+export interface CalificacionCliente {
+  id: string;
+  id_viaje: string;
+  id_conductor: string;
+  id_cliente: string;
+  puntaje_cli: number;
+  comentario_cli?: string | null;
+  fecha: string;
+}
+
 /**
  * Cuerpo de PATCH /conductores/{id}/estado.
  * Hay que mandar al menos un campo, y latitud y longitud van juntas.
@@ -106,15 +148,41 @@ export interface UbicacionConductor {
   fecha_act_ubic: string | null;
 }
 
+/** Coordenadas que acepta el PATCH 3.0.1. M3 fija `fecha_act_ubic` con la hora del servidor. */
+export interface UbicacionConductorRequest {
+  latitud: number;
+  longitud: number;
+}
+
+/** Oferta devuelta por `GET /conductores/{id_conductor}/solicitudes` (M3 3.0.1). */
 export interface Solicitud {
-  id: string;
+  oferta_id: string;
+  solicitud_id: string;
   id_conductor: string;
-  id_viaje?: string | null;
+  tipo_vehiculo: TipoVehiculo;
+  origen_latitud: number;
+  origen_longitud: number;
+  destino_latitud: number;
+  destino_longitud: number;
   estado: EstadoSolicitud;
   vence_en: string;
+
+  /** Campos 2.0.0 conservados para las pantallas demo/viaje heredadas. */
+  id?: string;
+  id_viaje?: string | null;
   respuesta?: RespuestaSolicitud | null;
   hora_rta?: string | null;
+
+  /**
+   * M5 ya confirmó la aceptación pero el PATCH a M3 falló. La app mantiene la
+   * asignación y ofrece reintentar solo el cambio de estado.
+   */
+  error_estado?: string | null;
 }
+
+/** Resultado mínimo del server action; la UI lo fusiona con la oferta original. */
+export type ResultadoResponderOferta = Partial<Solicitud> &
+  Pick<Solicitud, "estado">;
 
 export interface RespuestaSolicitudRequest {
   respuesta: RespuestaSolicitud;

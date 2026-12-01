@@ -1,15 +1,23 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import {
+  obtenerConductor,
   obtenerEstado,
   actualizarEstado,
   obtenerUbicacion,
   listarSolicitudes,
   responderSolicitud,
+  calificarCliente,
 } from "./api";
 import { uid } from "../mocks/ids.mock";
 
 const API = "http://api.test/api/v1";
 const opciones = { apiUrl: API, token: "token-de-prueba" };
+const calificacionCliente = {
+  id_viaje: uid(500),
+  id_cliente: uid(501),
+  puntaje_cli: 4,
+  comentario_cli: "Puntual y amable.",
+};
 
 function simularRespuesta(status: number, cuerpo: unknown) {
   const fetchSimulado = vi.fn().mockResolvedValue({
@@ -29,6 +37,38 @@ function primeraLlamada(fetchSimulado: ReturnType<typeof simularRespuesta>) {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+});
+
+describe("obtenerConductor", () => {
+  it("consulta el perfil de M3 e incluye los campos de puntaje", async () => {
+    const perfil = {
+      id: uid(15),
+      puntaje_promedio: 4.8,
+      cantidad_calificaciones: 42,
+    };
+    const fetchSimulado = simularRespuesta(200, perfil);
+
+    const resultado = await obtenerConductor(uid(15), opciones);
+
+    const { url, init } = primeraLlamada(fetchSimulado);
+    expect(url.pathname).toBe(`/api/v1/conductores/${uid(15)}`);
+    expect(init.method).toBe("GET");
+    expect(new Headers(init.headers).get("Authorization")).toBe(
+      "Bearer token-de-prueba"
+    );
+    expect(resultado).toEqual(perfil);
+  });
+
+  it("conserva null y cero cuando el perfil todavía no tiene calificaciones", async () => {
+    const perfil = {
+      id: uid(15),
+      puntaje_promedio: null,
+      cantidad_calificaciones: 0,
+    };
+    simularRespuesta(200, perfil);
+
+    await expect(obtenerConductor(uid(15), opciones)).resolves.toEqual(perfil);
+  });
 });
 
 describe("obtenerEstado", () => {
@@ -73,6 +113,56 @@ describe("actualizarEstado", () => {
     expect(JSON.parse(init.body as string)).toEqual({ latitud: -34.6, longitud: -58.4 });
   });
 
+  it("acepta OCUPADO como permite el contrato 3.0.1 tras una aceptación confirmada", async () => {
+    const fetchSimulado = simularRespuesta(200, {
+      id_conductor: uid(15),
+      estado: "OCUPADO",
+      actualizado: "2026-11-10T18:44:10Z",
+    });
+
+    const resultado = await actualizarEstado(uid(15), { estado: "OCUPADO" }, opciones);
+
+    const { init } = primeraLlamada(fetchSimulado);
+    expect(JSON.parse(init.body as string)).toEqual({ estado: "OCUPADO" });
+    expect(resultado.estado).toBe("OCUPADO");
+  });
+
+  it.each([{ latitud: -34.6 }, { longitud: -58.4 }])(
+    "no llama a la API si falta la coordenada par (%o)",
+    async (cambios) => {
+      const fetchSimulado = simularRespuesta(200, {});
+
+      await expect(
+        actualizarEstado(uid(15), cambios, opciones)
+      ).rejects.toMatchObject({
+        name: "ErrorApi",
+        status: 400,
+        codigo: "COORDENADAS_INCOMPLETAS",
+      });
+      expect(fetchSimulado).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each([
+    { latitud: -91, longitud: -58.4 },
+    { latitud: -34.6, longitud: 181 },
+    { latitud: Number.NaN, longitud: -58.4 },
+  ])(
+    "no llama a la API con coordenadas fuera de rango o no finitas (%o)",
+    async (cambios) => {
+      const fetchSimulado = simularRespuesta(200, {});
+
+      await expect(
+        actualizarEstado(uid(15), cambios, opciones)
+      ).rejects.toMatchObject({
+        name: "ErrorApi",
+        status: 400,
+        codigo: "COORDENADAS_INVALIDAS",
+      });
+      expect(fetchSimulado).not.toHaveBeenCalled();
+    }
+  );
+
   it("lanza ErrorApi con el código CONDUCTOR_NO_HABILITADO ante un 422", async () => {
     simularRespuesta(422, {
       codigo: "CONDUCTOR_NO_HABILITADO",
@@ -99,8 +189,25 @@ describe("obtenerUbicacion", () => {
       expect(init.method).toBe("GET");
       expect(resultado).toEqual(cuerpo);
     });
+
+    it("conserva la fecha UTC devuelta por M3 sin recalcularla", async () => {
+      const cuerpo = {
+        id_conductor: uid(15),
+        latitud: -27.4511,
+        longitud: -58.9867,
+        fecha_act_ubic: "2026-11-02T01:30:00Z",
+      };
+      const fetchSimulado = simularRespuesta(200, cuerpo);
+
+      const resultado = await obtenerUbicacion(uid(15), opciones);
+
+      const { url } = primeraLlamada(fetchSimulado);
+      expect(url.pathname).toBe(`/api/v1/conductores/${uid(15)}/ubicacion`);
+      expect(resultado).toEqual(cuerpo);
+      expect(resultado.fecha_act_ubic).toMatch(/Z$/);
+    });
   });
-  
+
   describe("listarSolicitudes", () => {
     it("hace GET a /conductores/{id}/solicitudes sin filtro", async () => {
       const fetchSimulado = simularRespuesta(200, []);
@@ -144,6 +251,108 @@ describe("obtenerUbicacion", () => {
     });
   });
   
+  describe("calificarCliente", () => {
+    it("envía la calificación al endpoint M3 con el cuerpo del contrato", async () => {
+      const respuesta = {
+        id: uid(502),
+        id_viaje: calificacionCliente.id_viaje,
+        id_conductor: uid(15),
+        id_cliente: calificacionCliente.id_cliente,
+        puntaje_cli: calificacionCliente.puntaje_cli,
+        comentario_cli: calificacionCliente.comentario_cli,
+        fecha: "2026-11-30T12:00:00Z",
+      };
+      const fetchSimulado = simularRespuesta(201, respuesta);
+
+      await expect(
+        calificarCliente(uid(15), calificacionCliente, opciones)
+      ).resolves.toEqual(respuesta);
+
+      const { url, init } = primeraLlamada(fetchSimulado);
+      expect(url.pathname).toBe(
+        `/api/v1/conductores/${uid(15)}/calificaciones-cliente`
+      );
+      expect(init.method).toBe("POST");
+      expect(new Headers(init.headers).get("Authorization")).toBe(
+        "Bearer token-de-prueba"
+      );
+      expect(JSON.parse(init.body as string)).toEqual(calificacionCliente);
+    });
+
+    it("permite reintentar la misma calificación con el mismo cuerpo", async () => {
+      const fetchSimulado = vi
+        .fn()
+        .mockResolvedValue({
+          ok: true,
+          status: 201,
+          statusText: "",
+          json: async () => ({ id: uid(502), ...calificacionCliente }),
+        });
+      vi.stubGlobal("fetch", fetchSimulado);
+
+      await calificarCliente(uid(15), calificacionCliente, opciones);
+      await calificarCliente(uid(15), calificacionCliente, opciones);
+
+      expect(fetchSimulado).toHaveBeenCalledTimes(2);
+      expect(fetchSimulado.mock.calls.map(([, init]) => JSON.parse((init as RequestInit).body as string))).toEqual([
+        calificacionCliente,
+        calificacionCliente,
+      ]);
+    });
+
+    it("expone un conflicto de calificación duplicada sin ocultar el error M3", async () => {
+      simularRespuesta(409, {
+        codigo: "CALIFICACION_DUPLICADA",
+        mensaje: "El viaje ya fue calificado con otros datos.",
+      });
+
+      await expect(
+        calificarCliente(uid(15), calificacionCliente, opciones)
+      ).rejects.toMatchObject({
+        name: "ErrorApi",
+        status: 409,
+        codigo: "CALIFICACION_DUPLICADA",
+      });
+    });
+
+    it.each([0, 6, 2.5])("rechaza localmente un puntaje inválido: %s", async (puntaje_cli) => {
+      const fetchSimulado = simularRespuesta(201, {});
+
+      await expect(
+        calificarCliente(uid(15), { ...calificacionCliente, puntaje_cli }, opciones)
+      ).rejects.toMatchObject({ name: "ErrorApi", status: 400, codigo: "DATOS_INVALIDOS" });
+      expect(fetchSimulado).not.toHaveBeenCalled();
+    });
+
+    it("rechaza un comentario de más de 500 caracteres", async () => {
+      const fetchSimulado = simularRespuesta(201, {});
+
+      await expect(
+        calificarCliente(
+          uid(15),
+          { ...calificacionCliente, comentario_cli: "x".repeat(501) },
+          opciones
+        )
+      ).rejects.toMatchObject({ name: "ErrorApi", status: 400, codigo: "DATOS_INVALIDOS" });
+      expect(fetchSimulado).not.toHaveBeenCalled();
+    });
+
+    it("no hace llamadas si conductor, viaje o cliente no tienen UUID válido", async () => {
+      const fetchSimulado = simularRespuesta(201, {});
+
+      await expect(
+        calificarCliente("15", calificacionCliente, opciones)
+      ).rejects.toMatchObject({ codigo: "ID_INVALIDO" });
+      await expect(
+        calificarCliente(uid(15), { ...calificacionCliente, id_viaje: "viaje" }, opciones)
+      ).rejects.toMatchObject({ codigo: "ID_INVALIDO" });
+      await expect(
+        calificarCliente(uid(15), { ...calificacionCliente, id_cliente: "cliente" }, opciones)
+      ).rejects.toMatchObject({ codigo: "ID_INVALIDO" });
+      expect(fetchSimulado).not.toHaveBeenCalled();
+    });
+  });
+
   describe("ids que no son UUID", () => {
     it.each(["../conductores/x/estado", "340", "a/b", ""])(
       "no llama a la API si el id de la solicitud es %j",

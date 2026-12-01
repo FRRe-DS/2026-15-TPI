@@ -82,3 +82,48 @@ describe("ubicación simulada", () => {
     expect(MOCK_UBICACION_DESCONOCIDA.fecha_act_ubic).toBeNull();
   });
 });
+
+describe("fixtures mock M3/M5/M6 independientes (T035/T036)", () => {
+  it("expone respuestas M3 de éxito y error deterministas", async () => {
+    const mod = await import("./conductor.mock");
+
+    expect(mod.MOCK_M3_RESPUESTAS.estado.ok).toBe(true);
+    expect(mod.MOCK_M3_RESPUESTAS.estado.datos.estado).toBeTruthy();
+    expect(mod.MOCK_M3_RESPUESTAS.error422).toMatchObject({
+      ok: false,
+      status: 422,
+      codigo: "CONDUCTOR_NO_HABILITADO",
+    });
+  });
+
+  it("expone respuestas M5 simuladas sin afirmar autorización real", async () => {
+    const mod = await import("./conductor.mock");
+
+    expect(mod.MOCK_M5_RESPUESTAS.aceptar).toMatchObject({
+      ok: true,
+      status: 200,
+    });
+    expect(typeof mod.MOCK_M5_RESPUESTAS.aceptar.datos.repetida).toBe("boolean");
+    for (const status of [401, 403, 409, 410, 429, 503] as const) {
+      expect(mod.MOCK_M5_RESPUESTAS.errores[status]).toMatchObject({
+        ok: false,
+        status,
+      });
+    }
+  });
+
+  it("expone respuestas M6 simuladas sin afirmar autorización real", async () => {
+    const mod = await import("./conductor.mock");
+
+    expect(mod.MOCK_M6_RESPUESTAS.arrived.datos.state).toBe("DRIVER_ARRIVED");
+    expect(mod.MOCK_M6_RESPUESTAS.start.datos.state).toBe("IN_PROGRESS");
+    expect(mod.MOCK_M6_RESPUESTAS.complete.datos.state).toBe("COMPLETED");
+    expect(mod.MOCK_M6_RESPUESTAS.cancel.datos.state).toBe("CANCELLED");
+    for (const status of [401, 403, 404, 409, 412, 503] as const) {
+      expect(mod.MOCK_M6_RESPUESTAS.errores[status]).toMatchObject({
+        ok: false,
+        status,
+      });
+    }
+  });
+});

@@ -1,10 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import Page from "./page";
 import * as apiModule from "../../lib/api";
 import { NOMBRE_COOKIE_SESION } from "../../lib/sesion";
 import type { Solicitud } from "../../lib/tipos";
-import { MOCK_UBICACION } from "../../mocks/conductor.mock";
+import {
+  MOCK_ESTADOS_CONDUCTOR,
+  MOCK_UBICACION,
+} from "../../mocks/conductor.mock";
 import { uid } from "../../mocks/ids.mock";
 
 const { cookiesMock, getCookieMock, redirectMock, pushMock } = vi.hoisted(
@@ -112,9 +116,16 @@ describe("Página de Viaje (Server Component)", () => {
 
     const solicitudesMock: Solicitud[] = [
       {
+        oferta_id: uid(101),
+        solicitud_id: uid(201),
         id: uid(101),
         id_viaje: uid(7777),
         id_conductor: uid(1),
+        tipo_vehiculo: "AUTO",
+        origen_latitud: -34.6037,
+        origen_longitud: -58.3816,
+        destino_latitud: -34.6083,
+        destino_longitud: -58.3712,
         estado: "ACEPTADO",
         vence_en: "2026-11-13T12:00:00Z",
         respuesta: "ACEPTADO",
@@ -154,5 +165,48 @@ describe("Página de Viaje (Server Component)", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(
       /Error de prueba al conectar con la API/i,
     );
+  });
+
+  it("no vuelve a DISPONIBLE si M6 todavía no confirmó el cierre del viaje", async () => {
+    process.env.USE_MOCK = "false";
+    simularCookie(tokenVigente());
+
+    const solicitudesMock: Solicitud[] = [
+      {
+        oferta_id: uid(101),
+        solicitud_id: uid(201),
+        id: uid(101),
+        id_viaje: uid(7777),
+        id_conductor: uid(1),
+        tipo_vehiculo: "AUTO",
+        origen_latitud: -34.6037,
+        origen_longitud: -58.3816,
+        destino_latitud: -34.6083,
+        destino_longitud: -58.3712,
+        estado: "ACEPTADO",
+        vence_en: "2026-11-13T12:00:00Z",
+        respuesta: "ACEPTADO",
+        hora_rta: "2026-11-13T11:59:00Z",
+      },
+    ];
+
+    vi.spyOn(apiModule, "listarSolicitudes").mockResolvedValue(solicitudesMock);
+    vi.spyOn(apiModule, "obtenerUbicacion").mockResolvedValue(MOCK_UBICACION);
+    const actualizarEstado = vi
+      .spyOn(apiModule, "actualizarEstado")
+      .mockResolvedValue(MOCK_ESTADOS_CONDUCTOR.DISPONIBLE);
+
+    const user = userEvent.setup();
+    render(await Page());
+
+    await user.click(screen.getByRole("button", { name: /pasajero subió/i }));
+    await user.click(
+      screen.getByRole("button", { name: /finalizar viaje/i })
+    );
+
+    const alerta = await screen.findByRole("alert");
+    expect(alerta).toHaveTextContent(/M6|confirm/i);
+    expect(actualizarEstado).not.toHaveBeenCalled();
+    expect(pushMock).not.toHaveBeenCalled();
   });
 });

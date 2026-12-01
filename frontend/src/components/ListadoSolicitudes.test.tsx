@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, afterEach } from "vitest";
+import { beforeEach, describe, it, expect, vi, afterEach } from "vitest";
 import {
   act,
   fireEvent,
@@ -9,7 +9,7 @@ import {
 } from "@testing-library/react";
 import { ListadoSolicitudes, type ResponderSolicitud } from "./ListadoSolicitudes";
 import { ErrorApi } from "../lib/api";
-import type { EstadoSolicitud, Solicitud } from "../lib/tipos";
+import type { Solicitud, TipoVehiculo } from "../lib/tipos";
 import { uid } from "../mocks/ids.mock";
 
 const { pushMock } = vi.hoisted(() => ({
@@ -20,33 +20,35 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: pushMock }),
 }));
 
-function enSegundos(segundos: number): string {
-  return new Date(Date.now() + segundos * 1000).toISOString();
-}
-
-function crearSolicitud(
-  id: string,
-  estado: EstadoSolicitud,
+/** Oferta M3 3.0.1; el cast desaparece cuando T010 actualiza `Solicitud`. */
+function crearOferta(
+  numero: number,
+  estado: "PENDIENTE" | "VENCIDA",
   venceEn: string,
+  tipo: TipoVehiculo = "AUTO",
 ): Solicitud {
   return {
-    id,
+    oferta_id: uid(numero),
+    solicitud_id: uid(400 + numero),
     id_conductor: uid(1),
-    id_viaje: uid(5000 + Number.parseInt(id.slice(-8), 10)),
+    tipo_vehiculo: tipo,
+    origen_latitud: -34.6037,
+    origen_longitud: -58.3816,
+    destino_latitud: -34.6083,
+    destino_longitud: -58.3712,
     estado,
     vence_en: venceEn,
-    respuesta:
-      estado === "ACEPTADO" || estado === "RECHAZADO" ? estado : null,
-    hora_rta:
-      estado === "ACEPTADO" || estado === "RECHAZADO"
-        ? "2026-11-13T11:59:00Z"
-        : null,
-  };
+  } as unknown as Solicitud;
 }
 
 function crearResponder(): ReturnType<typeof vi.fn<ResponderSolicitud>> {
   return vi.fn<ResponderSolicitud>();
 }
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2026-11-13T12:00:00Z"));
+});
 
 afterEach(() => {
   vi.useRealTimers();
@@ -54,48 +56,66 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("ListadoSolicitudes", () => {
-  it("muestra aceptar y rechazar solo en las solicitudes PENDIENTE", () => {
-    const solicitudes = [
-      crearSolicitud(uid(341), "PENDIENTE", enSegundos(120)),
-      crearSolicitud(uid(342), "ACEPTADO", "2026-11-13T11:00:00Z"),
-      crearSolicitud(uid(343), "RECHAZADO", "2026-11-13T10:00:00Z"),
-      crearSolicitud(uid(344), "VENCIDA", "2026-11-13T09:00:00Z"),
+describe("ListadoSolicitudes con ofertas M3 3.0.1", () => {
+  it("muestra los campos de la oferta y solo permite responder la PENDIENTE vigente", () => {
+    const ofertas = [
+      crearOferta(341, "PENDIENTE", "2026-11-13T12:00:30Z"),
+      crearOferta(342, "VENCIDA", "2026-11-13T11:59:00Z", "MOTO"),
     ];
 
     render(
       <ListadoSolicitudes
-        solicitudes={solicitudes}
+        solicitudes={ofertas}
         responder={crearResponder()}
       />,
     );
 
-    const pendiente = screen.getByRole("listitem", {
-      name: /solicitud 00000341/i,
-    });
-    expect(within(pendiente).getByText("Viaje #00005341")).toBeInTheDocument();
+    const pendiente = screen.getAllByRole("listitem").find((item) =>
+      item.textContent?.includes(uid(341).slice(-8)),
+    );
+    expect(pendiente).toBeDefined();
+    expect(pendiente).toHaveTextContent(uid(341).slice(-8));
+    expect(pendiente).toHaveTextContent(uid(741).slice(-8));
+    expect(pendiente).toHaveTextContent("AUTO");
     expect(
-      within(pendiente).getByRole("button", { name: /aceptar/i }),
-    ).toBeInTheDocument();
+      within(pendiente!).getByRole("button", { name: /aceptar/i }),
+    ).toBeEnabled();
     expect(
-      within(pendiente).getByRole("button", { name: /rechazar/i }),
-    ).toBeInTheDocument();
+      within(pendiente!).getByRole("button", { name: /rechazar/i }),
+    ).toBeEnabled();
+
+    const vencida = screen.getAllByRole("listitem").find((item) =>
+      item.textContent?.includes(uid(342).slice(-8)),
+    );
+    expect(vencida).toBeDefined();
+    expect(vencida).toHaveTextContent("VENCIDA");
+    expect(vencida).toHaveTextContent("MOTO");
+    expect(within(vencida!).queryByRole("button", { name: /aceptar/i })).toBeNull();
+    expect(within(vencida!).queryByRole("button", { name: /rechazar/i })).toBeNull();
 
     expect(screen.getAllByRole("button", { name: /aceptar/i })).toHaveLength(1);
     expect(screen.getAllByRole("button", { name: /rechazar/i })).toHaveLength(1);
-    expect(screen.getByText("ACEPTADO")).toBeInTheDocument();
-    expect(screen.getByText("RECHAZADO")).toBeInTheDocument();
-    expect(screen.getByText("VENCIDA")).toBeInTheDocument();
   });
 
-  it("hace la cuenta regresiva con vence_en y deshabilita los botones al vencer", () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-11-13T12:00:00Z"));
-
+  it("muestra PENDIENTE solo mientras la oferta no venció", () => {
     render(
       <ListadoSolicitudes
         solicitudes={[
-          crearSolicitud(uid(341), "PENDIENTE", "2026-11-13T12:00:30Z"),
+          crearOferta(341, "PENDIENTE", "2026-11-13T12:00:30Z"),
+        ]}
+        responder={crearResponder()}
+      />,
+    );
+
+    expect(screen.getByText("PENDIENTE")).toBeInTheDocument();
+    expect(screen.getByText("Vence en 30 s")).toBeInTheDocument();
+  });
+
+  it("hace la cuenta regresiva y deshabilita las acciones al vencer", () => {
+    render(
+      <ListadoSolicitudes
+        solicitudes={[
+          crearOferta(341, "PENDIENTE", "2026-11-13T12:00:30Z"),
         ]}
         responder={crearResponder()}
       />,
@@ -117,62 +137,85 @@ describe("ListadoSolicitudes", () => {
     expect(screen.getByRole("button", { name: /rechazar/i })).toBeDisabled();
   });
 
-  it.each([
-    ["Aceptar", "ACEPTADO"],
-    ["Rechazar", "RECHAZADO"],
-  ] as const)(
-    "al pulsar %s envía respuesta %s y hora_rta en el cuerpo",
-    async (boton, respuesta) => {
-      const responder = crearResponder().mockImplementation(
-        async (id, cuerpo) => ({
-          ...crearSolicitud(id, cuerpo.respuesta, enSegundos(120)),
-          respuesta: cuerpo.respuesta,
-          hora_rta: cuerpo.hora_rta,
-        }),
-      );
+  it("no habilita acciones para una oferta VENCIDA aunque su fecha sea futura", () => {
+    render(
+      <ListadoSolicitudes
+        solicitudes={[
+          crearOferta(343, "VENCIDA", "2026-11-13T12:05:00Z"),
+        ]}
+        responder={crearResponder()}
+      />,
+    );
 
-      render(
-        <ListadoSolicitudes
-          solicitudes={[
-            crearSolicitud(uid(341), "PENDIENTE", enSegundos(120)),
-          ]}
-          responder={responder}
-        />,
-      );
-
-      fireEvent.click(screen.getByRole("button", { name: new RegExp(boton, "i") }));
-
-      await waitFor(() => expect(responder).toHaveBeenCalledTimes(1));
-
-      const [id, cuerpo] = responder.mock.calls[0];
-      expect(id).toBe(uid(341));
-      expect(cuerpo.respuesta).toBe(respuesta);
-      expect(typeof cuerpo.hora_rta).toBe("string");
-      expect(new Date(cuerpo.hora_rta).toISOString()).toBe(cuerpo.hora_rta);
-      if (respuesta === "ACEPTADO") {
-        expect(pushMock).toHaveBeenCalledWith(`/viaje?oferta=${uid(341)}`);
-      } else {
-        expect(pushMock).not.toHaveBeenCalled();
-      }
-    },
-  );
-
-  it("muestra «No hay solicitudes» cuando la lista está vacía", () => {
-    render(<ListadoSolicitudes solicitudes={[]} />);
-
-    expect(screen.getByText("No hay solicitudes")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /aceptar/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /rechazar/i })).toBeNull();
+    expect(screen.getByText("VENCIDA")).toBeInTheDocument();
   });
 
-  it("muestra «oferta vencida» cuando la API responde 410", async () => {
+  it("envía la respuesta con los ids de M5 y navega solo cuando M5 acepta", async () => {
+    const responder = crearResponder().mockImplementation(async (oferta_id, cuerpo) => {
+      const datos = cuerpo as unknown as Record<string, unknown>;
+      return {
+        ...crearOferta(341, "PENDIENTE", "2026-11-13T12:00:30Z"),
+        oferta_id,
+        estado: datos.respuesta === "aceptado" ? "ACEPTADO" : "RECHAZADO",
+      } as unknown as Solicitud;
+    });
+
+    render(
+      <ListadoSolicitudes
+        solicitudes={[crearOferta(341, "PENDIENTE", "2026-11-13T12:00:30Z")]}
+        responder={responder}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /aceptar/i }));
+
+    await waitFor(() => expect(responder).toHaveBeenCalledTimes(1));
+
+    const [oferta_id, cuerpo] = responder.mock.calls[0];
+    const datos = cuerpo as unknown as Record<string, unknown>;
+    expect(oferta_id).toBe(uid(341));
+    expect(datos.oferta_id).toBe(uid(341));
+    expect(datos.solicitud_id).toBe(uid(741));
+    expect(datos.id_conductor).toBe(uid(1));
+    expect(datos.respuesta).toBe("aceptado");
+    expect(pushMock).toHaveBeenCalledWith(`/viaje?oferta=${uid(341)}`);
+  });
+
+  it("mantiene el estado PENDIENTE y el error cuando M5 responde 503", async () => {
+    const responder = crearResponder().mockRejectedValue(
+      new ErrorApi(503, "M5 no disponible", "SERVICIO_NO_DISPONIBLE"),
+    );
+
+    render(
+      <ListadoSolicitudes
+        solicitudes={[crearOferta(341, "PENDIENTE", "2026-11-13T12:00:30Z")]}
+        responder={responder}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /rechazar/i }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/M5 no disponible/i);
+    expect(screen.getByText("PENDIENTE")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /aceptar/i })).toBeEnabled();
+  });
+
+  it("muestra «No hay ofertas» cuando la lista está vacía", () => {
+    render(<ListadoSolicitudes solicitudes={[]} />);
+
+    expect(screen.getByText("No hay ofertas")).toBeInTheDocument();
+  });
+
+  it("muestra «oferta vencida» cuando M5 responde 410", async () => {
     const responder = crearResponder().mockRejectedValue(
       new ErrorApi(410, "La oferta ya venció", "OFERTA_VENCIDA"),
     );
 
     render(
       <ListadoSolicitudes
-        solicitudes={[
-          crearSolicitud(uid(341), "PENDIENTE", enSegundos(120)),
-        ]}
+        solicitudes={[crearOferta(341, "PENDIENTE", "2026-11-13T12:00:30Z")]}
         responder={responder}
       />,
     );
@@ -182,16 +225,14 @@ describe("ListadoSolicitudes", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(/oferta vencida/i);
   });
 
-  it("muestra el conflicto cuando la API responde 409", async () => {
+  it("muestra el conflicto cuando M5 responde 409", async () => {
     const responder = crearResponder().mockRejectedValue(
-      new ErrorApi(409, "La solicitud ya fue respondida", "SOLICITUD_YA_RESPONDIDA"),
+      new ErrorApi(409, "La oferta ya tiene respuesta", "OFERTA_CONFLICTO"),
     );
 
     render(
       <ListadoSolicitudes
-        solicitudes={[
-          crearSolicitud(uid(341), "PENDIENTE", enSegundos(120)),
-        ]}
+        solicitudes={[crearOferta(341, "PENDIENTE", "2026-11-13T12:00:30Z")]}
         responder={responder}
       />,
     );
@@ -205,17 +246,17 @@ describe("ListadoSolicitudes", () => {
     render(<ListadoSolicitudes cargando />);
 
     expect(screen.getByRole("status")).toHaveTextContent(
-      "Cargando solicitudes...",
+      "Cargando ofertas...",
     );
   });
 
   it("muestra el estado de error", () => {
     render(
-      <ListadoSolicitudes error="No se pudo conectar con la API de solicitudes" />,
+      <ListadoSolicitudes error="No se pudo conectar con la API de ofertas" />,
     );
 
     expect(screen.getByRole("alert")).toHaveTextContent(
-      /No se pudo conectar con la API de solicitudes/,
+      /No se pudo conectar con la API de ofertas/,
     );
   });
 });
