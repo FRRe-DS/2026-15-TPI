@@ -9,12 +9,13 @@ import {
 } from "../../lib/api";
 import { NOMBRE_COOKIE_SESION, leerSesion } from "../../lib/sesion";
 import {
-  MOCK_ESTADOS_CONDUCTOR,
   MOCK_SOLICITUDES,
   MOCK_UBICACION,
   MOCK_VIAJES,
 } from "../../mocks/conductor.mock";
 import { ViajeEnCurso, type ViajeDetalle } from "../../components/ViajeEnCurso";
+import { PantallaConductor } from "../../components/PantallaConductor";
+import { guardarEstadoDemo, leerEstadoDemo } from "../../lib/estado-demo";
 import type {
   CalificacionClienteRequest,
   EstadoConductorRequest,
@@ -30,10 +31,25 @@ function usaMocks(): boolean {
 async function finalizarViajeMock(
   _cambios?: EstadoConductorRequest,
 ): Promise<void> {
-  MOCK_ESTADOS_CONDUCTOR.DISPONIBLE = {
-    ...MOCK_ESTADOS_CONDUCTOR.DISPONIBLE,
-    actualizado: new Date().toISOString(),
-  };
+  const estadoDemo = await leerEstadoDemo();
+  await guardarEstadoDemo({
+    ...estadoDemo,
+    estado: "DISPONIBLE",
+    etapaViaje: "completado",
+  });
+}
+
+async function limpiarViajeDemo(): Promise<void> {
+  "use server";
+
+  if (!usaMocks()) return;
+
+  const estadoDemo = await leerEstadoDemo();
+  await guardarEstadoDemo({
+    ...estadoDemo,
+    ofertaActiva: null,
+    etapaViaje: null,
+  });
 }
 
 interface ConfirmacionCierreM6 {
@@ -100,7 +116,9 @@ async function calificarClienteAction(
 ): Promise<void> {
   "use server";
 
-  if (usaMocks()) return;
+  if (usaMocks()) {
+    return limpiarViajeDemo();
+  }
 
   const token = (await cookies()).get(NOMBRE_COOKIE_SESION)?.value;
   const sesion = leerSesion(token);
@@ -129,18 +147,40 @@ export default async function Page({
   let etapaDemo: keyof typeof MOCK_VIAJES | undefined;
 
   if (usaMocks()) {
-    const solicitudAceptada = oferta
-      ? MOCK_SOLICITUDES.find(
-          (s) => s.oferta_id === oferta && s.estado === "ACEPTADO",
-        )
-      : MOCK_SOLICITUDES.find((s) => s.estado === "ACEPTADO");
-    const viajeMock = solicitudAceptada
+    const estadoDemo = await leerEstadoDemo();
+    const ofertaActiva = oferta ?? estadoDemo.ofertaActiva;
+    const solicitudAceptada = ofertaActiva
+      ? MOCK_SOLICITUDES.find((solicitud) => {
+          if (solicitud.oferta_id !== ofertaActiva) return false;
+          if (estadoDemo.ofertaActiva === ofertaActiva) {
+            return estadoDemo.respuestas[ofertaActiva] === "ACEPTADO";
+          }
+          return (
+            !estadoDemo.persistido &&
+            solicitud.estado === "ACEPTADO"
+          );
+        })
+      : !estadoDemo.persistido
+        ? MOCK_SOLICITUDES.find((solicitud) => solicitud.estado === "ACEPTADO")
+        : undefined;
+    const viajeFixture = solicitudAceptada
       ? Object.values(MOCK_VIAJES).find(
           (mock) =>
             mock.etapa === "aceptado" &&
             mock.oferta_id === solicitudAceptada.oferta_id &&
             mock.id_viaje === solicitudAceptada.id_viaje,
         )
+      : undefined;
+    const viajeMock = solicitudAceptada
+      ? viajeFixture ??
+        (estadoDemo.ofertaActiva === solicitudAceptada.oferta_id
+          ? {
+              ...MOCK_VIAJES.aceptado,
+              oferta_id: solicitudAceptada.oferta_id,
+              id_viaje: solicitudAceptada.id_viaje ?? null,
+              etapa: "aceptado" as const,
+            }
+          : undefined)
       : undefined;
     if (solicitudAceptada && viajeMock) {
       viaje = {
@@ -154,7 +194,7 @@ export default async function Page({
         destino: "Maipú 850",
         tarifa: "4.250",
       };
-      etapaDemo = viajeMock.etapa;
+      etapaDemo = estadoDemo.etapaViaje ?? viajeMock.etapa;
       ubicacion = MOCK_UBICACION;
     }
   } else {
@@ -187,26 +227,24 @@ export default async function Page({
   }
 
   return (
-    <main style={{ padding: "2rem", fontFamily: "sans-serif" }}>
-      <header style={{ marginBottom: "2rem" }}>
-        <h1 style={{ fontSize: "1.75rem", fontWeight: "bold" }}>
-          Viaje en curso
-        </h1>
-        <p style={{ color: "#666" }}>
-          {usaMocks()
-            ? "Recorrido simulado de llegada, inicio y cierre del viaje"
-            : "El viaje real requiere una asignación M6 correlacionada"}
-        </p>
-      </header>
+    <PantallaConductor
+      titulo="Viaje en curso"
+      descripcion={
+        usaMocks()
+          ? "Recorrido simulado de llegada, inicio y cierre del viaje."
+          : "El viaje real requiere una asignación M6 correlacionada."
+      }
+    >
       <ViajeEnCurso
         viaje={viaje}
         error={error}
         ubicacion={ubicacion}
         finalizarViaje={finalizarViajeAction}
         calificarCliente={calificarClienteAction}
+        cerrarViaje={limpiarViajeDemo}
         modoSimulado={usaMocks()}
         etapaInicial={etapaDemo}
       />
-    </main>
+    </PantallaConductor>
   );
 }

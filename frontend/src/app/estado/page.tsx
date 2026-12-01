@@ -11,6 +11,8 @@ import { NOMBRE_COOKIE_SESION, leerSesion } from "../../lib/sesion";
 import { MOCK_ESTADOS_CONDUCTOR } from "../../mocks/conductor.mock";
 import { MOCK_CONDUCTORES } from "../../mocks/conductores.mock";
 import { ControlEstado } from "../../components/ControlEstado";
+import { PantallaConductor } from "../../components/PantallaConductor";
+import { guardarEstadoDemo, leerEstadoDemo } from "../../lib/estado-demo";
 import type {
   ConductorConUbicacion,
   EstadoConductor,
@@ -23,23 +25,26 @@ function usaMocks(): boolean {
   return process.env.USE_MOCK === "true";
 }
 
-let mockEstadoActual: EstadoConductor = {
-  ...MOCK_ESTADOS_CONDUCTOR.CONECTADO,
-};
-
 async function cambiarEstadoMock(
   nuevoEstado: EstadoOperativoPedible
 ): Promise<EstadoConductor> {
-  if (mockEstadoActual.estado === "OCUPADO" && nuevoEstado === "DISPONIBLE") {
+  const estadoDemo = await leerEstadoDemo();
+  if (estadoDemo.estado === "OCUPADO" && nuevoEstado === "DISPONIBLE") {
     throw transicionOcupadoADisponible();
   }
 
-  mockEstadoActual = {
-    ...mockEstadoActual,
+  const actualizado = {
+    ...MOCK_ESTADOS_CONDUCTOR[nuevoEstado],
     estado: nuevoEstado,
     actualizado: new Date().toISOString(),
   };
-  return mockEstadoActual;
+  await guardarEstadoDemo({
+    estado: actualizado.estado,
+    respuestas: estadoDemo.respuestas,
+    ofertaActiva: estadoDemo.ofertaActiva,
+    etapaViaje: estadoDemo.etapaViaje,
+  });
+  return actualizado;
 }
 
 function transicionOcupadoADisponible(): ErrorApi {
@@ -88,10 +93,11 @@ export default async function Page() {
   let errorPuntaje: string | null = null;
 
   if (usaMocks()) {
-    estado = mockEstadoActual;
+    const estadoDemo = await leerEstadoDemo();
+    estado = { ...MOCK_ESTADOS_CONDUCTOR[estadoDemo.estado] };
     perfil =
       MOCK_CONDUCTORES.find(
-        (conductor) => conductor.id === mockEstadoActual.id_conductor
+        (conductor) => conductor.id === estado?.id_conductor
       ) ?? null;
   } else {
     const cookieStore = await cookies();
@@ -116,34 +122,10 @@ export default async function Page() {
   }
 
   return (
-    <main
-      style={{
-        padding: "2rem",
-        fontFamily: "system-ui, -apple-system, sans-serif",
-        maxWidth: "600px",
-        margin: "0 auto",
-      }}
+    <PantallaConductor
+      titulo="Estado del Conductor"
+      descripcion="Conectate para empezar a recibir viajes."
     >
-      <header style={{ marginBottom: "2rem" }}>
-        <h1
-          style={{
-            fontSize: "1.75rem",
-            fontWeight: "bold",
-            margin: "0 0 0.5rem 0",
-            color: "var(--color-text-primary, #0f172a)",
-          }}
-        >
-          Estado del Conductor
-        </h1>
-        <p
-          style={{
-            color: "var(--color-text-secondary, #64748b)",
-            margin: 0,
-          }}
-        >
-          Controlá tu disponibilidad operativa para recibir viajes
-        </p>
-      </header>
       <ControlEstado
         estado={estado}
         error={error}
@@ -151,7 +133,8 @@ export default async function Page() {
         cantidadCalificaciones={perfil?.cantidad_calificaciones}
         errorPuntaje={errorPuntaje}
         cambiarEstado={cambiarEstado}
+        modoFlujoConductor
       />
-    </main>
+    </PantallaConductor>
   );
 }

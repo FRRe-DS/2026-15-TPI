@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { FormularioLogin } from "../../components/FormularioLogin";
 import { NOMBRE_COOKIE_SESION, leerSesion } from "../../lib/sesion";
+import styles from "./login.module.css";
 
 export const dynamic = "force-dynamic";
 
@@ -12,18 +13,15 @@ export default async function Page() {
   if (leerSesion(token)) redirect("/estado");
 
   return (
-    <main
-      style={{
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        minHeight: "100vh",
-        padding: "2rem",
-        boxSizing: "border-box",
-        backgroundColor: "var(--color-bg-canvas, #f8fafc)",
-      }}
-    >
-      <FormularioLogin />
+    <main className={styles.escena}>
+      <div className={styles.fondoMapa} aria-hidden="true" />
+      <div className={styles.contenido}>
+        <div className={styles.marca} aria-hidden="true">
+          M3
+        </div>
+        <p className={styles.etiqueta}>Plataforma de movilidad</p>
+        <FormularioLogin modoDemo={process.env.USE_MOCK === "true"} />
+      </div>
     </main>
   );
 }

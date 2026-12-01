@@ -50,6 +50,8 @@ describe("Página de Viaje (Server Component)", () => {
 
   beforeEach(() => {
     vi.restoreAllMocks();
+    getCookieMock.mockReturnValue(undefined);
+    cookiesMock.mockResolvedValue({ get: getCookieMock });
   });
 
   afterEach(() => {

@@ -15,6 +15,10 @@ interface RespuestaError {
   mensaje?: unknown;
 }
 
+interface FormularioLoginProps {
+  modoDemo?: boolean;
+}
+
 async function leerMensajeDeError(respuesta: Response): Promise<string> {
   try {
     const datos = (await respuesta.json()) as RespuestaError;
@@ -26,14 +30,14 @@ async function leerMensajeDeError(respuesta: Response): Promise<string> {
   }
 }
 
-export function FormularioLogin() {
+export function FormularioLogin({ modoDemo = false }: FormularioLoginProps) {
   const router = useRouter();
   const idBase = useId();
   const idUsuario = `${idBase}-usuario`;
   const idPassword = `${idBase}-password`;
 
-  const [usuario, setUsuario] = useState("");
-  const [password, setPassword] = useState("");
+  const [usuario, setUsuario] = useState(modoDemo ? "conductor.demo" : "");
+  const [password, setPassword] = useState(modoDemo ? "demo" : "");
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -51,7 +55,10 @@ export function FormularioLogin() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "same-origin",
-        body: JSON.stringify({ usuario, password }),
+        body: JSON.stringify({
+          usuario: usuario || (modoDemo ? "conductor.demo" : ""),
+          password: password || (modoDemo ? "demo" : ""),
+        }),
       });
 
       if (!respuesta.ok) {
@@ -82,6 +89,11 @@ export function FormularioLogin() {
       </header>
 
       <form className={styles.formulario} onSubmit={enviar} noValidate>
+        {modoDemo && (
+          <p className={styles.avisoDemo}>
+            Acceso de prueba: no se validan credenciales reales.
+          </p>
+        )}
         {error ? (
           <p className={styles.error} role="alert">
             {error}
@@ -130,7 +142,11 @@ export function FormularioLogin() {
           disabled={enviando}
           aria-busy={enviando}
         >
-          {enviando ? "Verificando credenciales..." : "Iniciar sesión"}
+          {enviando
+            ? "Verificando credenciales..."
+            : modoDemo
+              ? "Entrar al modo demo"
+              : "Iniciar sesión"}
         </button>
       </form>
     </section>

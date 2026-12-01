@@ -19,8 +19,14 @@ function pedido(cuerpo: unknown) {
 }
 
 const SESION = { accessToken: "token-secreto", expiresIn: 300, idConductor: uid(1) };
+const originalUseMock = process.env.USE_MOCK;
 
 afterEach(() => {
+  if (originalUseMock === undefined) {
+    delete process.env.USE_MOCK;
+  } else {
+    process.env.USE_MOCK = originalUseMock;
+  }
   vi.mocked(sesion.iniciarSesion).mockReset();
 });
 
@@ -47,6 +53,19 @@ describe("POST /api/sesion", () => {
     expect(texto).not.toContain("token-secreto");
     expect(texto).not.toContain("clave-secreta-123");
     expect(JSON.parse(texto)).toEqual({ idConductor: uid(1) });
+  });
+
+  it("crea una sesión simulada sin llamar a Keycloak en modo demo", async () => {
+    process.env.USE_MOCK = "true";
+
+    const respuesta = await POST(
+      pedido({ usuario: "conductor.demo", password: "demo" }),
+    );
+
+    expect(respuesta.status).toBe(200);
+    expect(await respuesta.json()).toEqual({ idConductor: uid(1) });
+    expect(respuesta.headers.get("set-cookie")).toMatch(/sesion_m3=.*httponly/i);
+    expect(sesion.iniciarSesion).not.toHaveBeenCalled();
   });
 
   it("con credenciales inválidas responde 401 y no crea la cookie", async () => {

@@ -63,7 +63,7 @@ describe("Página de Estado (Server Component)", () => {
     vi.resetAllMocks();
   });
 
-  it("no permite volver a DISPONIBLE desde OCUPADO sin un cierre confirmado", async () => {
+  it("desde OCUPADO ofrece volver al viaje en vez de cambiar el estado", async () => {
     process.env.USE_MOCK = "false";
     simularCookie(tokenVigente());
     vi.spyOn(apiModule, "obtenerEstado").mockResolvedValue(
@@ -79,12 +79,10 @@ describe("Página de Estado (Server Component)", () => {
     const user = userEvent.setup();
     render(await Page());
 
-    await user.click(screen.getByRole("button", { name: "DISPONIBLE" }));
+    await user.click(screen.getByRole("button", { name: "Ver viaje en curso" }));
 
-    const alerta = await screen.findByRole("alert");
-    expect(alerta).toHaveTextContent(/TRANSICION_INVALIDA|M6/i);
+    expect(pushMock).toHaveBeenCalledWith("/viaje");
     expect(actualizarEstado).not.toHaveBeenCalled();
-    expect(pushMock).not.toHaveBeenCalled();
     expect(screen.getByTestId("estado-actual")).toHaveTextContent("OCUPADO");
   });
 });

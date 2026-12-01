@@ -24,6 +24,7 @@ export interface ControlEstadoProps {
   cantidadCalificaciones?: number;
   errorPuntaje?: string | null;
   cambiarEstado?: CambiarEstado;
+  modoFlujoConductor?: boolean;
 }
 
 const ESTADOS_DISPONIBLES_A_PEDIR: EstadoOperativoPedible[] = [
@@ -74,6 +75,7 @@ export function ControlEstado({
   cantidadCalificaciones,
   errorPuntaje = null,
   cambiarEstado,
+  modoFlujoConductor = false,
 }: ControlEstadoProps) {
   const router = useRouter();
   const estadoDeProp = extraerEstado(estado ?? estadoInicial);
@@ -143,6 +145,13 @@ export function ControlEstado({
   const claseBadge = estadoActual
     ? styles[estadoActual.toLowerCase()] || ""
     : "";
+  const opcionesEstado = modoFlujoConductor
+    ? estadoActual === "DISPONIBLE"
+      ? ["DESCONECTADO"] as EstadoOperativoPedible[]
+      : estadoActual === "OCUPADO"
+        ? []
+        : ["DISPONIBLE"] as EstadoOperativoPedible[]
+    : ESTADOS_DISPONIBLES_A_PEDIR;
 
   return (
     <div className={styles.tarjeta}>
@@ -205,13 +214,34 @@ export function ControlEstado({
         </div>
       )}
 
-      <div
-        className={styles.grupoBotones}
-        role="group"
-        aria-label="Acciones de cambio de estado"
-      >
-        {ESTADOS_DISPONIBLES_A_PEDIR.map((opcion) => {
+      {(opcionesEstado.length > 0 ||
+        (modoFlujoConductor && estadoActual === "OCUPADO")) && (
+        <div
+          className={`${styles.grupoBotones} ${
+            modoFlujoConductor ? styles.grupoFlujo : ""
+          }`}
+          role="group"
+          aria-label={
+            modoFlujoConductor
+              ? "Siguiente paso del viaje"
+              : "Acciones de cambio de estado"
+          }
+        >
+          {modoFlujoConductor && estadoActual === "OCUPADO" ? (
+            <button
+              type="button"
+              className={`${styles.botonEstado} ${styles.botonDisponible}`}
+              onClick={() => router.push("/viaje")}
+            >
+              Ver viaje en curso
+            </button>
+          ) : opcionesEstado.map((opcion) => {
           const esActual = estadoActual === opcion;
+          const etiqueta = modoFlujoConductor
+            ? opcion === "DISPONIBLE"
+              ? "Conectarme"
+              : "Desconectarme"
+            : opcion;
           return (
             <button
               key={opcion}
@@ -222,14 +252,17 @@ export function ControlEstado({
               onClick={() => handleCambiarEstado(opcion)}
               disabled={guardando || cargando}
               aria-pressed={esActual}
-              aria-label={opcion}
+              aria-label={etiqueta}
             >
-              <span className={styles.nombreOpcion}>{opcion}</span>
-              {esActual && <span className={styles.marcaActual}> (Actual)</span>}
+              <span className={styles.nombreOpcion}>{etiqueta}</span>
+              {!modoFlujoConductor && esActual && (
+                <span className={styles.marcaActual}> (Actual)</span>
+              )}
             </button>
           );
-        })}
-      </div>
+          })}
+        </div>
+      )}
     </div>
   );
 }

@@ -53,7 +53,8 @@ export function UbicacionActual({ ubicacion }: UbicacionActualProps) {
             </div>
           </dl>
           <p className={styles.nota}>
-            Coordenada informada por el recorrido simulado. Sin mapa.
+            Se muestran las coordenadas informadas; esta vista no incluye un
+            mapa de navegación.
           </p>
         </>
       )}

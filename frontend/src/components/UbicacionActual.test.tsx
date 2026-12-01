@@ -28,6 +28,9 @@ describe("UbicacionActual", () => {
     expect(screen.getByText("-58.3816")).toBeInTheDocument();
     expect(screen.getByText("Última actualización")).toBeInTheDocument();
     expect(screen.getByText("10/11/2026 18:50:00 UTC")).toBeInTheDocument();
+    expect(
+      screen.getByText(/no incluye un mapa de navegación/i),
+    ).toBeInTheDocument();
   });
 
   it("muestra «desconocida» cuando los tres campos son null", () => {

@@ -324,3 +324,129 @@
   color: #166534;
   font-weight: 600;
 }
+
+.contenedor {
+  gap: 1.1rem;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.encabezado {
+  border-color: #e5ebe4;
+}
+
+.tripId,
+.pasajeroTexto,
+.textoActivo,
+.tituloCalificacion {
+  color: #17241d;
+}
+
+.tarifa,
+.textoDone,
+.textoPendiente,
+.notaInfo {
+  color: #748078;
+}
+
+.badgeOcupado {
+  color: #76521a;
+  background: #fbf3dd;
+  border-color: #f0dfac;
+}
+
+.tarjetaDetalle,
+.calificacion {
+  background: #f5f8f4;
+  border-color: #e3ebe2;
+  border-radius: 0.9rem;
+}
+
+.rutaTexto,
+.grupoPuntaje legend,
+.etiquetaComentario {
+  color: #536258;
+}
+
+.indicadorPaso {
+  color: #216b4b;
+  background: #edf6f0;
+  border-color: #cfe4d5;
+  border-radius: 0.8rem;
+}
+
+.iconoDone,
+.btnFinalizar {
+  background: #216b4b;
+}
+
+.iconoActivo,
+.btnSubio,
+.btnDemo {
+  min-height: 3rem;
+  background: #216b4b;
+}
+
+.btnSubio,
+.btnDemo {
+  border-color: #216b4b;
+  border-radius: 0.8rem;
+}
+
+.btnFinalizar {
+  min-height: 3rem;
+  border-color: #216b4b;
+  border-radius: 0.8rem;
+}
+
+.btnSubio:hover:not(:disabled),
+.btnDemo:hover:not(:disabled),
+.btnFinalizar:hover:not(:disabled) {
+  background: #19553b;
+}
+
+.btnDemo {
+  color: #ffffff;
+}
+
+.iconoActivo {
+  box-shadow: 0 0 0 3px #edf6f0;
+}
+
+.iconoPendiente {
+  background: #e4eae3;
+  color: #748078;
+}
+
+.errorAlert {
+  border-radius: 0.8rem;
+}
+
+.opcionPuntaje {
+  border-radius: 0.65rem;
+}
+
+.opcionPuntaje:has(input:checked) {
+  border-color: #d3b46b;
+  background: #fbf3dd;
+}
+
+.opcionPuntaje input {
+  accent-color: #216b4b;
+}
+
+.etiquetaComentario textarea {
+  border-color: #cfd9cf;
+  border-radius: 0.7rem;
+}
+
+@media (max-width: 440px) {
+  .encabezado {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 0.65rem;
+  }
+}

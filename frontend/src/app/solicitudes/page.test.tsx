@@ -184,7 +184,7 @@ describe("Página de solicitudes", () => {
     expect(screen.queryByText("RECHAZADO")).not.toBeInTheDocument();
     expect(screen.queryByText("VENCIDA")).not.toBeInTheDocument();
     expect(
-      screen.getByRole("link", { name: "cambiá tu estado" }),
+      screen.getByRole("link", { name: "gestioná tu conexión" }),
     ).toHaveAttribute("href", "/estado");
   });
 

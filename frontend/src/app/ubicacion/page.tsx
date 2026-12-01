@@ -5,6 +5,7 @@ import { obtenerUbicacion } from "../../lib/api";
 import { NOMBRE_COOKIE_SESION, leerSesion } from "../../lib/sesion";
 import { MOCK_UBICACION } from "../../mocks/conductor.mock";
 import { UbicacionActual } from "../../components/UbicacionActual";
+import { PantallaConductor } from "../../components/PantallaConductor";
 import type { UbicacionConductor } from "../../lib/tipos";
 
 export const dynamic = "force-dynamic";
@@ -36,39 +37,15 @@ export default async function Page() {
   }
 
   return (
-    <main
-      style={{
-        padding: "2rem",
-        fontFamily: "system-ui, -apple-system, sans-serif",
-        maxWidth: "600px",
-        margin: "0 auto",
-      }}
+    <PantallaConductor
+      titulo="Ubicación del Conductor"
+      descripcion="Consultá la última ubicación informada."
     >
-      <header style={{ marginBottom: "2rem" }}>
-        <h1
-          style={{
-            fontSize: "1.75rem",
-            fontWeight: "bold",
-            margin: "0 0 0.5rem 0",
-            color: "var(--color-text-primary, #0f172a)",
-          }}
-        >
-          Ubicación del Conductor
-        </h1>
-        <p
-          style={{
-            color: "var(--color-text-secondary, #64748b)",
-            margin: 0,
-          }}
-        >
-          Consultá la última ubicación informada
-        </p>
-      </header>
       {error ? (
         <p role="alert">No se pudo cargar la ubicación: {error}</p>
       ) : (
         <UbicacionActual ubicacion={ubicacion} />
       )}
-    </main>
+    </PantallaConductor>
   );
 }

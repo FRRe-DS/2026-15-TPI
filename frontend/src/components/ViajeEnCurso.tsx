@@ -52,6 +52,7 @@ export interface ViajeEnCursoProps {
   ubicacion?: UbicacionConductor | null;
   finalizarViaje?: FinalizarViajeFn;
   calificarCliente?: CalificarClienteFn;
+  cerrarViaje?: () => Promise<unknown> | unknown;
   onFinalizado?: () => void;
   modoSimulado?: boolean;
   etapaInicial?: EtapaViajeDemo;
@@ -64,6 +65,7 @@ export function ViajeEnCurso({
   ubicacion,
   finalizarViaje,
   calificarCliente,
+  cerrarViaje,
   onFinalizado,
   modoSimulado = false,
   etapaInicial = "aceptado",
@@ -76,6 +78,7 @@ export function ViajeEnCurso({
   const [puntaje, setPuntaje] = useState<number | null>(null);
   const [comentario, setComentario] = useState("");
   const [enviandoCalificacion, setEnviandoCalificacion] = useState(false);
+  const [saliendo, setSaliendo] = useState(false);
   const [errorCalificacion, setErrorCalificacion] = useState<string | null>(null);
   const [calificacionEnviada, setCalificacionEnviada] = useState(false);
 
@@ -219,6 +222,22 @@ export function ViajeEnCurso({
       );
     } finally {
       setEnviandoCalificacion(false);
+    }
+  }
+
+  async function handleOmitirCalificacion() {
+    if (saliendo || enviandoCalificacion) return;
+    setSaliendo(true);
+    try {
+      await cerrarViaje?.();
+      router.push("/solicitudes");
+    } catch (err: unknown) {
+      setErrorCalificacion(
+        err instanceof Error
+          ? err.message
+          : "No se pudo volver a las solicitudes.",
+      );
+      setSaliendo(false);
     }
   }
 
@@ -456,10 +475,10 @@ export function ViajeEnCurso({
                     <button
                       type="button"
                       className={styles.btnCancelar}
-                      onClick={() => router.push("/solicitudes")}
-                      disabled={enviandoCalificacion}
+                      onClick={handleOmitirCalificacion}
+                      disabled={enviandoCalificacion || saliendo}
                     >
-                      Ahora no
+                      {saliendo ? "Volviendo..." : "Ahora no"}
                     </button>
                   </div>
                 </form>

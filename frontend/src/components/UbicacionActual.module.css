@@ -1,14 +1,14 @@
 .tarjeta {
-  background-color: #ffffff;
-  border: 1px solid #d1d5db;
-  border-radius: 0.5rem;
-  padding: 1rem;
+  background-color: #f8faf7;
+  border: 1px solid #e2e9e1;
+  border-radius: 1rem;
+  padding: clamp(1rem, 4vw, 1.3rem);
 }
 
 .titulo {
   margin: 0 0 0.75rem;
   font-size: 1.125rem;
-  color: #1f2937;
+  color: #17241d;
 }
 
 .datos {
@@ -20,9 +20,9 @@
 
 .dato {
   padding: 0.75rem;
-  background-color: #f9fafb;
-  border: 1px solid #e5e7eb;
-  border-radius: 0.375rem;
+  background-color: #ffffff;
+  border: 1px solid #e4eae3;
+  border-radius: 0.75rem;
 }
 
 .etiqueta {
@@ -31,7 +31,7 @@
   font-weight: 600;
   letter-spacing: 0.025em;
   text-transform: uppercase;
-  color: #6b7280;
+  color: #748078;
 }
 
 .valor,
@@ -40,7 +40,7 @@
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 1rem;
   font-weight: 700;
-  color: #111827;
+  color: #17241d;
   overflow-wrap: anywhere;
 }
 
@@ -51,14 +51,14 @@
 .desconocida {
   margin: 0;
   padding: 1rem;
-  color: #6b7280;
-  background-color: #f9fafb;
-  border: 1px dashed #d1d5db;
-  border-radius: 0.375rem;
+  color: #6a786e;
+  background-color: #ffffff;
+  border: 1px dashed #cfd9cf;
+  border-radius: 0.75rem;
 }
 
 .nota {
   margin: 0.75rem 0 0;
   font-size: 0.75rem;
-  color: #6b7280;
+  color: #748078;
 }

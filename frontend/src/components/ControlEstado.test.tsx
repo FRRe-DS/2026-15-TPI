@@ -69,6 +69,44 @@ describe("ControlEstado (T723)", () => {
   });
 
   describe("Botones de estado operativo", () => {
+    it("conecta directamente al conductor para que reciba solicitudes", async () => {
+      const cambiarEstado = vi
+        .fn<CambiarEstado>()
+        .mockResolvedValue(MOCK_ESTADOS_CONDUCTOR.DISPONIBLE);
+
+      render(
+        <ControlEstado
+          estado="CONECTADO"
+          cambiarEstado={cambiarEstado}
+          modoFlujoConductor
+        />,
+      );
+
+      fireEvent.click(screen.getByRole("button", { name: "Conectarme" }));
+
+      await waitFor(() => {
+        expect(cambiarEstado).toHaveBeenCalledWith("DISPONIBLE");
+        expect(pushMock).toHaveBeenCalledWith("/solicitudes");
+      });
+      expect(
+        screen.queryByRole("button", { name: "CONECTADO" }),
+      ).not.toBeInTheDocument();
+    });
+
+    it("lleva al viaje activo en lugar de mostrar acciones de estado", () => {
+      render(
+        <ControlEstado
+          estado="OCUPADO"
+          modoFlujoConductor
+        />,
+      );
+
+      fireEvent.click(screen.getByRole("button", { name: "Ver viaje en curso" }));
+
+      expect(pushMock).toHaveBeenCalledWith("/viaje");
+      expect(screen.queryByRole("button", { name: "DISPONIBLE" })).not.toBeInTheDocument();
+    });
+
     it("ofrece botones interactivos para DESCONECTADO, CONECTADO y DISPONIBLE", () => {
       render(<ControlEstado estado="CONECTADO" />);
 

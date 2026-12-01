@@ -5,6 +5,8 @@ import {
   opcionesCookieSesion,
 } from "../../../lib/sesion";
 import { ErrorAutenticacion } from "../../../lib/token";
+import { NOMBRE_COOKIE_ESTADO_DEMO } from "../../../lib/estado-demo";
+import { uid } from "../../../mocks/ids.mock";
 
 const esProduccion = () => process.env.NODE_ENV === "production";
 
@@ -22,6 +24,31 @@ export async function POST(request: Request) {
       { codigo: "SOLICITUD_INVALIDA", mensaje: "Usuario y contraseña son obligatorios." },
       { status: 400 }
     );
+  }
+
+  if (process.env.USE_MOCK === "true") {
+    const parte = (valor: unknown) =>
+      Buffer.from(JSON.stringify(valor)).toString("base64url");
+    const accessToken = `${parte({ alg: "none", typ: "JWT" })}.${parte({
+      id_conductor: uid(1),
+      exp: Math.floor(Date.now() / 1000) + 60 * 60,
+    })}.demo`;
+    const respuesta = NextResponse.json({ idConductor: uid(1) });
+    respuesta.cookies.set(
+      NOMBRE_COOKIE_SESION,
+      accessToken,
+      opcionesCookieSesion(
+        60 * 60,
+        esProduccion() && new URL(request.url).protocol === "https:",
+      ),
+    );
+    respuesta.cookies.set(NOMBRE_COOKIE_ESTADO_DEMO, "", {
+      httpOnly: true,
+      sameSite: "lax",
+      path: "/",
+      maxAge: 0,
+    });
+    return respuesta;
   }
 
   try {
@@ -50,5 +77,11 @@ export async function POST(request: Request) {
 export async function DELETE() {
   const respuesta = NextResponse.json({ cerrada: true });
   respuesta.cookies.set(NOMBRE_COOKIE_SESION, "", opcionesCookieSesion(0, esProduccion()));
+  respuesta.cookies.set(NOMBRE_COOKIE_ESTADO_DEMO, "", {
+    httpOnly: true,
+    sameSite: "lax",
+    path: "/",
+    maxAge: 0,
+  });
   return respuesta;
 }

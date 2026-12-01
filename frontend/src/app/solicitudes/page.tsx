@@ -6,6 +6,8 @@ import { ErrorApi, listarSolicitudes } from "../../lib/api";
 import { NOMBRE_COOKIE_SESION, leerSesion } from "../../lib/sesion";
 import { MOCK_SOLICITUDES } from "../../mocks/conductor.mock";
 import { ListadoSolicitudes } from "../../components/ListadoSolicitudes";
+import { PantallaConductor } from "../../components/PantallaConductor";
+import { guardarEstadoDemo, leerEstadoDemo } from "../../lib/estado-demo";
 import type {
   RespuestaOfertaRequest,
   ResultadoResponderOferta,
@@ -43,13 +45,25 @@ async function responderMock(
   oferta_id: string,
   cuerpo: RespuestaOfertaRequest,
 ): Promise<ResultadoResponderOferta> {
+  const estadoDemo = await leerEstadoDemo();
+  if (estadoDemo.estado !== "DISPONIBLE") {
+    throw new ErrorApi(
+      409,
+      "Tenés que estar DISPONIBLE para aceptar o rechazar ofertas.",
+      "CONDUCTOR_NO_DISPONIBLE",
+    );
+  }
+
   const solicitud = MOCK_SOLICITUDES.find(
     (item) => item.oferta_id === oferta_id || item.id === oferta_id,
   );
   if (!solicitud) {
     throw new ErrorApi(404, "No encontramos la oferta.", "OFERTA_NO_ENCONTRADA");
   }
-  if (solicitud.estado !== "PENDIENTE") {
+  if (
+    solicitud.estado !== "PENDIENTE" ||
+    estadoDemo.respuestas[solicitud.oferta_id]
+  ) {
     throw new ErrorApi(
       409,
       "La oferta ya fue respondida.",
@@ -61,6 +75,18 @@ async function responderMock(
   }
 
   const estado = cuerpo.respuesta === "aceptado" ? "ACEPTADO" : "RECHAZADO";
+  await guardarEstadoDemo({
+    estado: estado === "ACEPTADO" ? "OCUPADO" : estadoDemo.estado,
+    respuestas: {
+      ...estadoDemo.respuestas,
+      [solicitud.oferta_id]: estado,
+    },
+    ofertaActiva:
+      estado === "ACEPTADO" ? solicitud.oferta_id : estadoDemo.ofertaActiva,
+    etapaViaje:
+      estado === "ACEPTADO" ? "aceptado" : estadoDemo.etapaViaje,
+  });
+
   return {
     oferta_id,
     solicitud_id: solicitud.solicitud_id,
@@ -178,10 +204,13 @@ export default async function Page() {
   let error: string | null = null;
 
   if (usaMocks()) {
+    const estadoDemo = await leerEstadoDemo();
     // La UI vuelve a evaluar `vence_en` con su reloj y deshabilita la oferta
     // cuando expires; aquí solo se filtran las no pendientes.
     solicitudes = MOCK_SOLICITUDES.filter(
-      (solicitud) => solicitud.estado === "PENDIENTE",
+      (solicitud) =>
+        solicitud.estado === "PENDIENTE" &&
+        !estadoDemo.respuestas[solicitud.oferta_id],
     );
   } else {
     const token = (await cookies()).get(NOMBRE_COOKIE_SESION)?.value;
@@ -199,34 +228,28 @@ export default async function Page() {
   }
 
   return (
-    <main style={{ padding: "2rem", fontFamily: "sans-serif" }}>
-      <header style={{ marginBottom: "2rem" }}>
-        <h1 style={{ fontSize: "1.75rem", fontWeight: "bold" }}>
-          Pedidos entrantes
-        </h1>
-        <p style={{ color: "#666" }}>
-          Revisá tus solicitudes y aceptá o rechazá las que están pendientes
-        </p>
-        <p style={{ marginTop: "1rem" }}>
-          Para dejar de recibir solicitudes,{" "}
+    <PantallaConductor
+      titulo="Pedidos entrantes"
+      descripcion="Revisá tus solicitudes y aceptá o rechazá las que están pendientes."
+    >
+      <div className="solicitudes-toolbar">
+        <p>
+          Para pausar los pedidos,{" "}
           <Link
             href="/estado"
-            style={{
-              color: "var(--color-primary, #1e3a8a)",
-              fontWeight: 600,
-            }}
+            className="solicitudes-cambiar-estado"
           >
-            cambiá tu estado
+            gestioná tu conexión
           </Link>
           .
         </p>
-      </header>
+      </div>
       <ListadoSolicitudes
         solicitudes={solicitudes}
         error={error}
         responder={responder}
         reintentarActualizacion={reintentarActualizacion}
       />
-    </main>
+    </PantallaConductor>
   );
 }
