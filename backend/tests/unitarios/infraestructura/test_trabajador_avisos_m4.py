@@ -3,6 +3,7 @@
 TrabajadorAvisosM4(caso, *, intervalo_segundos) -> .iniciar(), .detener()
 """
 
+import threading
 from threading import Event
 
 import pytest
@@ -70,6 +71,18 @@ def test_si_hubo_trabajo_sigue_sin_esperar_el_intervalo() -> None:
         trabajador.detener()
 
     assert caso.llamadas >= 4
+
+
+def test_el_hilo_lleva_el_nombre_indicado() -> None:
+    caso = CasoFalso()
+    trabajador = TrabajadorAvisosM4(caso, intervalo_segundos=0.01, nombre="simulacion-ubicacion")
+
+    trabajador.iniciar()
+    try:
+        assert caso.llamado.wait(ESPERA_MAXIMA)
+        assert "simulacion-ubicacion" in {hilo.name for hilo in threading.enumerate()}
+    finally:
+        trabajador.detener()
 
 
 def test_iniciar_dos_veces_no_crea_otro_hilo() -> None:

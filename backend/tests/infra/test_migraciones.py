@@ -1,4 +1,4 @@
-"""Migraciones de M3: esquema completo, revisión 0005 y reversibilidad."""
+"""Migraciones de M3: esquema completo, revisión 0006 y reversibilidad."""
 
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ VERSION_2 = RAIZ / "infra" / "migraciones" / "versions" / "0002_iteracion2.py"
 VERSION_3 = RAIZ / "infra" / "migraciones" / "versions" / "0003_ids_uuid.py"
 VERSION_4 = RAIZ / "infra" / "migraciones" / "versions" / "0004_contrato_3.py"
 VERSION_5 = RAIZ / "infra" / "migraciones" / "versions" / "0005_avisos_m4.py"
+VERSION_6 = RAIZ / "infra" / "migraciones" / "versions" / "0006_destino_del_conductor.py"
 TABLAS = set(Base.metadata.tables)
 
 
@@ -27,6 +28,7 @@ def test_existen_los_archivos_de_migracion() -> None:
     assert VERSION_3.is_file()
     assert VERSION_4.is_file()
     assert VERSION_5.is_file()
+    assert VERSION_6.is_file()
 
 
 def test_alembic_ini_no_versiona_credenciales() -> None:
@@ -54,7 +56,7 @@ def test_upgrade_head_crea_el_esquema(base_temporal: str, migrar: object) -> Non
         assert "alembic_version" in tablas
         with engine.connect() as conexion:
             version = conexion.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-        assert version == "0005"
+        assert version == "0006"
     finally:
         engine.dispose()
 
@@ -423,3 +425,33 @@ def test_el_seed_corre_sobre_una_base_migrada_con_datos_previos(
     finally:
         engine.dispose()
     assert cantidad == 1
+
+
+@pytest.mark.integration
+def test_0006_el_destino_se_guarda_completo_o_no_se_guarda(
+    base_temporal: str, migrar: object
+) -> None:
+    from sqlalchemy.exc import IntegrityError
+
+    migrar(base_temporal, "head")  # type: ignore[operator]
+    engine = create_engine(base_temporal)
+    try:
+        with engine.begin() as conexion:
+            conexion.execute(
+                text(
+                    "INSERT INTO conductor (dni, nombre, apellido, telefono, email, "
+                    "destino_latitud, destino_longitud) "
+                    "VALUES ('20000051', 'Ana', 'Perez', '3624000051', 'a51@m3.local', "
+                    "-27.4, -58.9)"
+                )
+            )
+        with pytest.raises(IntegrityError, match="destino_valido"), engine.begin() as conexion:
+            conexion.execute(
+                text(
+                    "INSERT INTO conductor (dni, nombre, apellido, telefono, email, "
+                    "destino_latitud) "
+                    "VALUES ('20000052', 'Eva', 'Ruiz', '3624000052', 'e52@m3.local', -27.4)"
+                )
+            )
+    finally:
+        engine.dispose()

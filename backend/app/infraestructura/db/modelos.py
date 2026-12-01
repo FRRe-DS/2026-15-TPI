@@ -90,6 +90,12 @@ class Conductor(Base):
             "longitud IS NULL OR (longitud >= -180 AND longitud <= 180)", name="longitud_rango"
         ),
         CheckConstraint(f"estado IN ({_ESTADOS_CONDUCTOR_SQL})", name="estado"),
+        CheckConstraint(
+            "(destino_latitud IS NULL AND destino_longitud IS NULL) OR "
+            "(destino_latitud IS NOT NULL AND destino_longitud IS NOT NULL "
+            "AND destino_latitud BETWEEN -90 AND 90 AND destino_longitud BETWEEN -180 AND 180)",
+            name="destino_valido",
+        ),
         CheckConstraint("suma_puntajes >= 0", name="suma_puntajes_no_negativa"),
         CheckConstraint("cantidad_calificaciones >= 0", name="cantidad_calificaciones_no_negativa"),
         CheckConstraint(
@@ -141,6 +147,8 @@ class Conductor(Base):
     latitud: Mapped[float | None] = mapped_column(Float, nullable=True)
     longitud: Mapped[float | None] = mapped_column(Float, nullable=True)
     fecha_act_ubic: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    destino_latitud: Mapped[float | None] = mapped_column(Float, nullable=True)
+    destino_longitud: Mapped[float | None] = mapped_column(Float, nullable=True)
     fecha_alta: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
