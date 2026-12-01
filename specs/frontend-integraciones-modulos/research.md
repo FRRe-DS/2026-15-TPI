@@ -2,6 +2,8 @@
 
 **Fecha**: 2026-11-30
 
+**Actualizado**: 2026-12-01
+
 ## Estado del repositorio y Spec Kit
 
 - La app actual está en `frontend/`; usa Next.js, sesión de conductor en servidor, cliente M3, `USE_MOCK` y Vitest.
@@ -15,7 +17,12 @@
 
 - M3 3.0.1 indica que M4 consulta mediante GET el estado y la ubicación de M3 con rol `servicio`. El conductor/app actualiza M3 mediante PATCH; M3 genera la fecha de actualización. La aclaración del equipo confirma que M4 obtiene esos datos desde el backend/base de datos de M3; por lo tanto, el OpenAPI M4 1.0.0, que describe PUT de M3 hacia M4 con timestamp UTC y TTL de 30 s, está desactualizado y debe alinearse.
 - M5 Grupo 4 1.5.3 define `POST /ofertas/{oferta_id}/responder`, documentado como enviado por M3 autenticado, con `solicitud_id`, `oferta_id`, `conductor_id` y `respuesta`; la respuesta exitosa es `{repetida}` y M5 valida que el conductor corresponda a la oferta. La usuaria confirma que el conductor es quien responde para aceptar el viaje. Queda por alinear la identidad/ruta técnica con el contrato y el despliegue. El `tripId` se expone en lectura de solicitud para roles distintos del conductor según la descripción actual.
-- M6 1.0.0 define JWT de M1 con rol `DRIVER`, llegada, inicio con `verificationToken`, finalización con `distanceKm` y cancelación con motivo.
+- M6 define JWT de M1 con rol `DRIVER`, llegada, inicio con `verificationToken`, finalización con `distanceKm` y cancelación con motivo. El mecanismo de correlación de T003 se revisó contra M6 v4.0.0.
+- M1 es el repositorio compartido de autenticación. M6 admite `CONDUCTOR`/`DRIVER`. La aclaración de Seguridad/Backend de M3 establece que el identificador canónico es `id_conductor`, no `sub`, y que M3 ya lo usa correctamente; la adaptación de M5/M6 sigue pendiente de confirmación externa.
+- M5 confirmó la URL local `http://localhost:8000` y, desde Docker hacia el host, `http://host.docker.internal:8000`. Exige audiencia `grupo-13` y `SERVICIO` en `realm_access.roles`; la configuración actual de `grupo-02` es incompatible con esos requisitos. La incompatibilidad se detectó a nivel de configuración, sin validación mediante JWT real.
+- M8 genera el QR con un token opaco de un solo uso. La app del conductor envía `verificationToken` a M6; M6 lo valida contra M8. M3 no debe consumir directamente el endpoint de validación de M8.
+- `distanceKm` corresponde a la integración M4–M6. M3 no debe calcular ni inventar la distancia; se espera una actualización del contrato M6.
+- La recuperación ante fallos del PATCH de estado de M3 es un problema de consistencia entre módulos. No hay una estrategia definitiva aprobada.
 - M3 3.0.1 ya documenta que el frontend responde en M5 y que M3 almacena ofertas; el contrato exige las transiciones `OCUPADO` y `DISPONIBLE` desde la app.
 
 Los detalles de rutas, cuerpos y errores están en [contracts/operaciones.md](./contracts/operaciones.md). Los archivos fuente consultados estaban en `~/Downloads`; no se copiaron como contratos canónicos del repo.
@@ -28,17 +35,37 @@ Consultados el 2026-12-01:
 - [Grupo 4 M5, OpenAPI 1.5.3](https://github.com/FRRe-DS/2026-04-TPI/blob/2483841b2029739efdd455d15f18a5fe839ec45d/docs/openapi-m5-actualizado-v1.5.3.yml): especifica que M3 autenticado envía la respuesta, que M5 verifica la pertenencia del conductor y que devuelve `{repetida}`.
 - [Auditoría del contrato vs implementación del Grupo 4](https://github.com/FRRe-DS/2026-04-TPI/blob/2483841b2029739efdd455d15f18a5fe839ec45d/docs/diferencias-openapi-v1.5.3.md) y [router de respuestas](https://github.com/FRRe-DS/2026-04-TPI/blob/2483841b2029739efdd455d15f18a5fe839ec45d/src/respuesta/rutas.js): la auditoría señala una divergencia de autorización. El contrato describe al servicio M3, pero el router exige el scope `m5:offers:respond` (o, en el camino alternativo, rol `CONDUCTOR`) y verifica la identidad contra la oferta. También coexisten rutas/adaptadores con formatos de respuesta distintos.
 
-**Conclusión para T002:** está confirmado por la usuaria que el conductor responde a M5. El OpenAPI 1.5.3, el router publicado y sus adaptadores no coinciden completamente sobre caller, ruta y autorización. Falta que M5 confirme endpoint desplegado, token/rol o scope y cómo se vincula la sesión del conductor con la oferta; no implementar hasta resolverlo.
+**Conclusión para T002:** M5 confirmó la URL local y los requisitos de audiencia/rol, pero la configuración actual de `grupo-02` no satisface `aud: grupo-13` ni `SERVICIO` en `realm_access.roles`. La incompatibilidad se detectó a nivel de configuración, sin validación mediante JWT real; no se pudo generar ese JWT porque Keycloak no está disponible. La integración real sigue bloqueada; no se modifica Keycloak ni la configuración de M1.
 
 ## Resultado de T001–T005
 
 | Tarea | Evidencia y decisión actual | Qué falta para cerrarla |
 |---|---|---|
-| T001 — credencial M6 | M6 requiere JWT de M1 con rol `DRIVER`. El frontend solo tiene la sesión/cookie actual de M3; `api.m6.ts` recibe un token explícito y no resuelve su origen. | M1/M6 deben confirmar issuer, audience, claims y el flujo server-side para obtener/renovar ese token. |
-| T002 — responder oferta M5 | La usuaria confirmó que el conductor responde. El OpenAPI M5 Grupo 4 1.5.3 describe M3 autenticado; el repo también registra diferencias de ruta/scope/rol entre contrato y router. | M5 debe confirmar ruta desplegada, credencial/rol/scope y verificación de pertenencia. |
-| T003 — correlación oferta-viaje | La respuesta M5 solo devuelve `{repetida}`; su GET de solicitud no lista al conductor como rol permitido y `TripSummary` de M6 no incluye `requestId`. No hay correlación exacta autorizada en la evidencia revisada. | M5/M6 deben exponer o aprobar una consulta que vincule la oferta aceptada con un único `tripId` para el conductor. |
+| T001 — credencial M6 | M1 es el repositorio compartido de autenticación. M6 admite `CONDUCTOR`/`DRIVER`. El identificador canónico es `id_conductor`, no `sub`, y M3 ya lo usa correctamente; la adaptación de M5/M6 sigue pendiente de confirmación externa. El frontend solo tiene la sesión/cookie actual de M3; `api.m6.ts` recibe un token explícito y no resuelve su origen. | Confirmar la adaptación de M5/M6 al identificador canónico y verificar el JWT real antes de usar la credencial desde el BFF. |
+| T002 — responder oferta M5 | M5 confirmó `http://localhost:8000` y, desde Docker hacia el host, `http://host.docker.internal:8000`. Exige `aud: grupo-13` y `SERVICIO` en `realm_access.roles`; `grupo-02` no cumple. La incompatibilidad se detectó a nivel de configuración, sin validación mediante JWT real. | Mantener la integración real bloqueada hasta resolver la configuración/credencial y validar la respuesta del conductor. |
+| T003 — correlación oferta-viaje | El mecanismo está identificado contractualmente en M6 v4.0.0: listar viajes activos, paginar, consultar el detalle, comparar `requestId` con `solicitud_id` y usar solo la coincidencia exacta, contemplando la demora de M5. No está validado en integración. | Validar el mecanismo contra M6/M5 y la autorización real; no seleccionar el primer viaje ni inventar identificadores. |
 | T004 — ubicación M4 | La usuaria confirmó que M4 consulta ubicación en backend/base de datos M3; coincide con M3 3.0.1. El OpenAPI M4 1.0.0 está desactualizado porque describe PUT desde M3 a M4. | M4 debe alinear/publicar su contrato. La app sigue enviando ubicación solo a M3. |
-| T005 — datos para M6 | M6 exige `verificationToken` al iniciar y `distanceKm` al completar. No existe en la app real un flujo que obtenga esos datos; los mocks no sirven como valores de producción. | M6/equipo de producto debe definir cómo se obtiene/verifica el QR y cómo se registra la distancia en la app web. |
+| T005 — datos para M6 | M8 genera el QR con un token opaco de un solo uso; la app envía `verificationToken` a M6 y M6 lo valida contra M8. M3 no debe consumir directamente el endpoint de validación de M8. `distanceKm` corresponde a la integración M4–M6; M3 no debe calcular ni inventar la distancia. Falta definir la modalidad de lectura del QR y se espera una actualización del contrato M6. | Definir y validar la lectura del QR y la integración M4–M6 para `distanceKm` antes de habilitar M6 en modo real. |
+
+## Mecanismo de correlación T003 (M6 v4.0.0)
+
+El contrato M6 v4.0.0 permite resolver la oferta aceptada contra un viaje con este flujo:
+
+1. Consultar `GET /api/v1/trips` con los estados activos `PENDING_ARRIVAL`, `DRIVER_ARRIVED` e `IN_PROGRESS`.
+2. Contemplar la paginación de la respuesta.
+3. Obtener el detalle de cada viaje candidato mediante `GET /api/v1/trips/{tripId}`.
+4. Comparar `requestId` con el `solicitud_id` de la oferta aceptada.
+5. Usar exclusivamente el `tripId` que corresponda a esa coincidencia exacta.
+6. Contemplar que M5 puede demorar la creación del viaje.
+
+Este mecanismo está **identificado contractualmente**, no validado todavía contra una integración real. No se debe seleccionar arbitrariamente el primer viaje ni inventar identificadores. La correlación de T018 puede cubrirse con tests unitarios del cliente, pero el flujo real no debe habilitarse hasta validar la integración.
+
+## Aclaraciones de Seguridad y Backend de M3 (2026-12-01)
+
+- El identificador canónico es `id_conductor`, no `sub`. M3 ya utiliza correctamente `id_conductor`; la adaptación de M5/M6 para alinear el claim sigue pendiente de confirmación externa.
+- `distanceKm` corresponde a la integración M4–M6. M3 no debe calcular ni inventar la distancia; se espera una actualización del contrato M6.
+- La recuperación ante fallos del PATCH de estado es un problema de consistencia entre módulos. No hay una estrategia definitiva aprobada.
+- La incompatibilidad de `grupo-02` con M5 se detectó a nivel de configuración, sin validación mediante un JWT real.
 
 ## Decisiones para el diseño
 
@@ -46,12 +73,12 @@ Consultados el 2026-12-01:
 2. El navegador informa estado y ubicación a M3; M4 los consulta en M3 según el flujo confirmado por el equipo y M3 3.0.1. No se invoca M4 desde el navegador ni se presupone un push M3→M4.
 3. M2 no es un destino directo de la app; el perfil/calificación se consume por M3.
 4. No se inicia trabajo real de M6 hasta acordar la credencial M1.
-5. No se abre un viaje con un ID arbitrario ni con “el más reciente” cuando no puede demostrarse la relación con la oferta aceptada.
+5. No se abre un viaje con un ID arbitrario ni con “el más reciente”: solo se usa un `tripId` cuyo `requestId` coincida exactamente con el `solicitud_id` de la oferta aceptada, según el mecanismo de T003.
 6. La UI web necesita definir entrada de QR y fuente de distancia antes de poder cumplir las operaciones M6 en modo real.
 
 ## No resuelto
 
-Solicitar confirmación de M1/M3/M5/M6 sobre identidad, permiso de respuesta, correlación de viaje y datos para M6. La dirección M4→M3 está aclarada por el equipo; queda pendiente que el equipo M4 actualice el OpenAPI 1.0.0 desactualizado para que refleje ese flujo. El usuario indicó que Brisa sugirió consultar a Santi; el repositorio permite identificar al colaborador GitHub `SantDella`, pero no se dispone de una conversación/app-session asociada para enviarle una pregunta privada. No publicar una pregunta en un issue sin decisión del usuario.
+Quedan pendientes de validación efectiva: confirmar la adaptación de M5/M6 al identificador canónico `id_conductor` y verificar el JWT real (T001); validar la configuración de `grupo-02` con un JWT real para M5 (T002); validar en integración la correlación `requestId`/`solicitud_id` de M6 v4.0.0 (T003); y definir la lectura del QR y la integración M4–M6 para `distanceKm`, sin que M3 calcule la distancia (T005). Tampoco hay una estrategia aprobada para la recuperación ante fallos del PATCH de estado. La dirección M4→M3 está aclarada por el equipo; queda pendiente que el equipo M4 actualice el OpenAPI 1.0.0 desactualizado para que refleje ese flujo. No se propone contactar a M1 como equipo ni modificar su configuración. No publicar una pregunta en un issue sin decisión del usuario.
 
 ## Validación integrada del frontend
 

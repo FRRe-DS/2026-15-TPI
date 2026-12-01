@@ -1,12 +1,13 @@
 import { esUuid } from "./ids";
 
 /**
- * Cliente HTTP aislado de M6 1.0.0, para usar solo desde el BFF (servidor).
+ * Cliente HTTP aislado de M6, para usar solo desde el BFF (servidor).
  *
- * El token JWT de M1 con rol DRIVER lo recibe explícitamente el llamador:
- * T001 (emisor, claims y obtención de la credencial) sigue pendiente y no se
- * resuelve aquí. Tampoco se decide en este módulo qué llamador está autorizado
- * a invocar estas operaciones ni cómo se correlaciona el viaje con una oferta.
+ * Las acciones de T017 y la correlación de T018-A reciben explícitamente el
+ * token JWT de M1 con rol DRIVER: T001 (emisor, claims y obtención de la
+ * credencial) sigue pendiente y no se resuelve aquí. La correlación solo usa
+ * una coincidencia exacta entre requestId y solicitud_id; no elige viajes
+ * arbitrariamente.
  */
 export interface OpcionesM6 {
   token: string;
@@ -23,6 +24,42 @@ export interface OpcionesAccionM6 extends OpcionesM6 {
 export interface ResultadoM6<T> {
   datos: T;
   etag?: string;
+}
+
+export type EstadoViajeM6 =
+  | "PENDING_ARRIVAL"
+  | "DRIVER_ARRIVED"
+  | "IN_PROGRESS"
+  | "COMPLETED"
+  | "CANCELLED";
+
+/** TripSummary del contrato: no incluye `requestId`, por eso la correlación consulta el detalle. */
+export interface ViajeResumenM6 {
+  id: string;
+  state: EstadoViajeM6;
+}
+
+export interface PaginaViajesM6 {
+  items: ViajeResumenM6[];
+  page: number;
+  pageSize: number;
+  total: number;
+}
+
+export interface ViajeM6 {
+  id: string;
+  requestId: string;
+  state: EstadoViajeM6;
+  clientId: string;
+  driverId: string;
+  originAddress?: string;
+  destinationAddress?: string;
+}
+
+export interface OpcionesListarViajesM6 extends OpcionesM6 {
+  estados?: readonly EstadoViajeM6[];
+  page?: number;
+  pageSize?: number;
 }
 
 export interface DatosInicioM6 {
@@ -80,6 +117,15 @@ function exigirUuidTrip(tripId: string): string {
     });
   }
   return tripId;
+}
+
+function exigirUuidSolicitud(solicitudId: string): string {
+  if (!esUuid(solicitudId)) {
+    throw new ErrorM6(400, "El id de la solicitud no es un UUID válido.", {
+      codigo: "ID_INVALIDO",
+    });
+  }
+  return solicitudId;
 }
 
 function headersDeAccion(
@@ -149,12 +195,174 @@ async function pedir<T>(
   };
 }
 
-export async function listarViajes(opciones: OpcionesM6) {
-  return await pedir<unknown[]>("/trips", "GET", opciones);
+const ESTADOS_ACTIVOS_M6: readonly EstadoViajeM6[] = [
+  "PENDING_ARRIVAL",
+  "DRIVER_ARRIVED",
+  "IN_PROGRESS",
+];
+
+const PAGE_SIZE_CORRELACION_M6 = 100;
+const MAX_PAGINAS_CORRELACION_M6 = 100;
+
+function errorPaginacionInconsistente(mensaje: string): ErrorM6 {
+  return new ErrorM6(
+    502,
+    `M6 devolvió una página inconsistente: ${mensaje}`,
+    { codigo: "PAGINACION_INCONSISTENTE" }
+  );
 }
 
-export async function obtenerViaje(tripId: string, opciones: OpcionesM6) {
-  return await pedir<unknown>(`/trips/${exigirUuidTrip(tripId)}`, "GET", opciones);
+function errorRespuestaInconsistente(mensaje: string): ErrorM6 {
+  return new ErrorM6(
+    502,
+    `M6 devolvió una respuesta inconsistente: ${mensaje}`,
+    { codigo: "RESPUESTA_INCONSISTENTE" }
+  );
+}
+
+function validarPaginaM6(
+  datos: PaginaViajesM6,
+  paginaSolicitada: number,
+  revisados: number
+): void {
+  if (!datos || typeof datos !== "object") {
+    throw errorPaginacionInconsistente("no es un objeto paginado.");
+  }
+
+  const { items, page, pageSize, total } = datos;
+  if (!Array.isArray(items)) {
+    throw errorPaginacionInconsistente("`items` no es un arreglo.");
+  }
+  if (!Number.isInteger(page) || page !== paginaSolicitada) {
+    throw errorPaginacionInconsistente(
+      `se solicitó la página ${paginaSolicitada} y llegó ${String(page)}.`
+    );
+  }
+  if (!Number.isInteger(pageSize) || pageSize < 1) {
+    throw errorPaginacionInconsistente("`pageSize` no es un entero positivo.");
+  }
+  if (!Number.isInteger(total) || total < 0) {
+    throw errorPaginacionInconsistente("`total` no es un entero no negativo.");
+  }
+  if (items.length > pageSize) {
+    throw errorPaginacionInconsistente(
+      `llegaron ${items.length} viajes para un pageSize de ${pageSize}.`
+    );
+  }
+  if (total < revisados + items.length) {
+    throw errorPaginacionInconsistente(
+      `el total ${total} es menor que los viajes ya revisados.`
+    );
+  }
+}
+
+function rutaListarViajes(opciones: OpcionesListarViajesM6): string {
+  const params = new URLSearchParams();
+  if (opciones.estados && opciones.estados.length > 0) {
+    params.set("state", opciones.estados.join(","));
+  }
+  if (opciones.page !== undefined) params.set("page", String(opciones.page));
+  if (opciones.pageSize !== undefined) {
+    params.set("pageSize", String(opciones.pageSize));
+  }
+  const query = params.toString();
+  return query ? `/trips?${query}` : "/trips";
+}
+
+export async function listarViajes(
+  opciones: OpcionesListarViajesM6
+): Promise<ResultadoM6<PaginaViajesM6>> {
+  return await pedir<PaginaViajesM6>(rutaListarViajes(opciones), "GET", opciones);
+}
+
+export async function obtenerViaje(
+  tripId: string,
+  opciones: OpcionesM6
+): Promise<ResultadoM6<ViajeM6>> {
+  return await pedir<ViajeM6>(`/trips/${exigirUuidTrip(tripId)}`, "GET", opciones);
+}
+
+/**
+ * Busca el viaje de M6 cuya `requestId` coincide exactamente con el
+ * `solicitud_id` de la oferta aceptada.
+ *
+ * `TripSummary` no expone `requestId`, así que se consulta el detalle de cada
+ * viaje activo. Solo se acepta el detalle si sigue en un estado activo.
+ * Devuelve `null` si M5 todavía no creó el viaje. Si hay más de una
+ * coincidencia activa distinta, falla de forma cerrada con
+ * `CORRELACION_AMBIGUA` en vez de elegir el primer resultado. También falla si
+ * la paginación se repite o llega inconsistente.
+ */
+export async function buscarViajePorSolicitud(
+  solicitudId: string,
+  opciones: OpcionesM6
+): Promise<ResultadoM6<ViajeM6> | null> {
+  const idBuscado = exigirUuidSolicitud(solicitudId);
+  const idsVistos = new Set<string>();
+  let pagina = 1;
+  let revisados = 0;
+  let coincidencia: ResultadoM6<ViajeM6> | null = null;
+
+  while (true) {
+    if (pagina > MAX_PAGINAS_CORRELACION_M6) {
+      throw errorPaginacionInconsistente(
+        `se superó el máximo de ${MAX_PAGINAS_CORRELACION_M6} páginas.`
+      );
+    }
+
+    const listado = await listarViajes({
+      ...opciones,
+      estados: ESTADOS_ACTIVOS_M6,
+      page: pagina,
+      pageSize: PAGE_SIZE_CORRELACION_M6,
+    });
+    const datos = listado.datos;
+    validarPaginaM6(datos, pagina, revisados);
+    const items = datos.items;
+
+    if (items.length === 0) {
+      if (revisados < datos.total) {
+        throw errorPaginacionInconsistente(
+          "llegó una página vacía antes de completar el total."
+        );
+      }
+      break;
+    }
+
+    for (const resumen of items) {
+      if (idsVistos.has(resumen.id)) {
+        throw errorPaginacionInconsistente(
+          `el viaje ${resumen.id} apareció en más de una página.`
+        );
+      }
+      idsVistos.add(resumen.id);
+
+      const detalle = await obtenerViaje(resumen.id, opciones);
+      if (detalle.datos.id !== resumen.id) {
+        throw errorRespuestaInconsistente(
+          `el detalle de ${resumen.id} llegó con id ${String(detalle.datos.id)}.`
+        );
+      }
+      if (detalle.datos.requestId !== idBuscado) continue;
+      if (!ESTADOS_ACTIVOS_M6.includes(detalle.datos.state)) continue;
+
+      if (coincidencia !== null) {
+        throw new ErrorM6(
+          409,
+          "M6 devolvió más de un viaje para la misma solicitud.",
+          { codigo: "CORRELACION_AMBIGUA" }
+        );
+      }
+
+      coincidencia = { datos: detalle.datos, etag: detalle.etag };
+    }
+
+    revisados += items.length;
+    if (revisados >= datos.total) break;
+    pagina += 1;
+  }
+
+  return coincidencia;
 }
 
 export async function registrarLlegada(tripId: string, opciones: OpcionesAccionM6) {

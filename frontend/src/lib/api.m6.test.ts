@@ -1,12 +1,14 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import {
   ErrorM6,
+  buscarViajePorSolicitud,
   listarViajes,
   obtenerViaje,
   registrarLlegada,
   iniciarViaje,
   completarViaje,
   cancelarViaje,
+  type EstadoViajeM6,
 } from "./api.m6";
 import { uid } from "../mocks/ids.mock";
 
@@ -14,18 +16,48 @@ const API = "http://m6.test";
 const TOKEN = "jwt-m1-driver-token";
 const opciones = { token: TOKEN, apiUrl: API };
 const tripId = uid(77);
+const solicitudId = uid(900);
+
+function respuestaHttp(
+  status: number,
+  cuerpo: unknown,
+  headers: Record<string, string> = {}
+) {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    statusText: "Problem",
+    headers: new Headers(headers),
+    json: async () => cuerpo,
+  };
+}
 
 function responder(
   status: number,
   cuerpo: unknown,
   headers: Record<string, string> = {}
 ) {
-  const fetchSimulado = vi.fn().mockResolvedValue({
-    ok: status >= 200 && status < 300,
-    status,
-    statusText: "Problem",
-    headers: new Headers(headers),
-    json: async () => cuerpo,
+  const fetchSimulado = vi.fn().mockResolvedValue(
+    respuestaHttp(status, cuerpo, headers)
+  );
+  vi.stubGlobal("fetch", fetchSimulado);
+  return fetchSimulado;
+}
+
+interface RespuestaSimulada {
+  status: number;
+  cuerpo: unknown;
+  headers?: Record<string, string>;
+}
+
+function responderSecuencia(respuestas: RespuestaSimulada[]) {
+  const fetchSimulado = vi.fn().mockImplementation(async () => {
+    const indice = fetchSimulado.mock.calls.length - 1;
+    const respuesta = respuestas[indice];
+    if (!respuesta) {
+      throw new Error(`Llamada inesperada a fetch #${indice + 1}`);
+    }
+    return respuestaHttp(respuesta.status, respuesta.cuerpo, respuesta.headers);
   });
   vi.stubGlobal("fetch", fetchSimulado);
   return fetchSimulado;
@@ -33,9 +65,45 @@ function responder(
 
 type FetchSimulado = ReturnType<typeof responder>;
 
-function primeraLlamada(fetchSimulado: FetchSimulado) {
-  const [url, init] = fetchSimulado.mock.calls[0] as [string, RequestInit];
+function llamada(fetchSimulado: FetchSimulado, indice: number) {
+  const [url, init] = fetchSimulado.mock.calls[indice] as [string, RequestInit];
   return { url: new URL(url), headers: new Headers(init.headers), init };
+}
+
+function primeraLlamada(fetchSimulado: FetchSimulado) {
+  return llamada(fetchSimulado, 0);
+}
+
+function resumenViaje(
+  id: string,
+  state: EstadoViajeM6 = "PENDING_ARRIVAL"
+) {
+  return { id, state };
+}
+
+function paginaViajes(
+  items: unknown[],
+  page = 1,
+  pageSize = 100,
+  total = items.length
+) {
+  return { items, page, pageSize, total };
+}
+
+function detalleViaje(
+  id: string,
+  requestId: string,
+  state: EstadoViajeM6 = "PENDING_ARRIVAL"
+) {
+  return {
+    id,
+    requestId,
+    state,
+    clientId: uid(901),
+    driverId: uid(902),
+    originAddress: "Origen",
+    destinationAddress: "Destino",
+  };
 }
 
 afterEach(() => {
@@ -43,17 +111,27 @@ afterEach(() => {
 });
 
 describe("lecturas de M6", () => {
-  it("listarViajes hace GET /trips con el token explícito y devuelve el listado", async () => {
-    const viajes = [{ id: tripId, state: "PENDING_ARRIVAL" }];
-    const fetchSimulado = responder(200, viajes);
+  it("listarViajes hace GET /trips con filtros, paginación y token explícito", async () => {
+    const pagina = paginaViajes([resumenViaje(tripId)], 1, 100, 1);
+    const fetchSimulado = responder(200, pagina);
 
-    const resultado = await listarViajes(opciones);
+    const resultado = await listarViajes({
+      ...opciones,
+      estados: ["PENDING_ARRIVAL", "DRIVER_ARRIVED", "IN_PROGRESS"],
+      page: 1,
+      pageSize: 100,
+    });
 
     const { url, headers } = primeraLlamada(fetchSimulado);
     expect(url.pathname).toBe("/trips");
+    expect(url.searchParams.get("state")).toBe(
+      "PENDING_ARRIVAL,DRIVER_ARRIVED,IN_PROGRESS"
+    );
+    expect(url.searchParams.get("page")).toBe("1");
+    expect(url.searchParams.get("pageSize")).toBe("100");
     expect(headers.get("Authorization")).toBe(`Bearer ${TOKEN}`);
     expect(headers.get("Accept")).toBe("application/json");
-    expect(resultado.datos).toEqual(viajes);
+    expect(resultado.datos).toEqual(pagina);
   });
 
   it("obtenerViaje hace GET /trips/{tripId} y expone el ETag de la respuesta", async () => {
@@ -71,11 +149,305 @@ describe("lecturas de M6", () => {
   });
 
   it("no envía If-Match en lecturas cuando no hay versión previa", async () => {
-    const fetchSimulado = responder(200, []);
+    const fetchSimulado = responder(200, paginaViajes([]));
 
     await listarViajes(opciones);
 
     expect(primeraLlamada(fetchSimulado).headers.has("If-Match")).toBe(false);
+  });
+});
+
+describe("correlación oferta→viaje (T018-A)", () => {
+  it("usa solo la coincidencia exacta entre requestId y solicitud_id", async () => {
+    const otroId = uid(78);
+    const fetchSimulado = responderSecuencia([
+      {
+        status: 200,
+        cuerpo: paginaViajes(
+          [resumenViaje(otroId), resumenViaje(tripId, "DRIVER_ARRIVED")],
+          1,
+          100,
+          2
+        ),
+      },
+      {
+        status: 200,
+        cuerpo: detalleViaje(otroId, uid(901)),
+      },
+      {
+        status: 200,
+        cuerpo: detalleViaje(tripId, solicitudId, "DRIVER_ARRIVED"),
+        headers: { ETag: '"version-7"' },
+      },
+    ]);
+
+    const resultado = await buscarViajePorSolicitud(solicitudId, opciones);
+
+    expect(resultado?.datos.id).toBe(tripId);
+    expect(resultado?.datos.requestId).toBe(solicitudId);
+    expect(resultado?.etag).toBe('"version-7"');
+
+    const listado = llamada(fetchSimulado, 0).url;
+    expect(listado.pathname).toBe("/trips");
+    expect(listado.searchParams.get("state")).toBe(
+      "PENDING_ARRIVAL,DRIVER_ARRIVED,IN_PROGRESS"
+    );
+    expect(listado.searchParams.get("page")).toBe("1");
+    expect(listado.searchParams.get("pageSize")).toBe("100");
+    expect(llamada(fetchSimulado, 1).url.pathname).toBe(`/trips/${otroId}`);
+    expect(llamada(fetchSimulado, 2).url.pathname).toBe(`/trips/${tripId}`);
+  });
+
+  it("recorre las páginas siguientes hasta encontrar la coincidencia", async () => {
+    const otroId = uid(78);
+    const fetchSimulado = responderSecuencia([
+      {
+        status: 200,
+        cuerpo: paginaViajes([resumenViaje(otroId)], 1, 100, 2),
+      },
+      {
+        status: 200,
+        cuerpo: detalleViaje(otroId, uid(901)),
+      },
+      {
+        status: 200,
+        cuerpo: paginaViajes([resumenViaje(tripId)], 2, 100, 2),
+      },
+      {
+        status: 200,
+        cuerpo: detalleViaje(tripId, solicitudId),
+      },
+    ]);
+
+    const resultado = await buscarViajePorSolicitud(solicitudId, opciones);
+
+    expect(resultado?.datos.id).toBe(tripId);
+    expect(llamada(fetchSimulado, 2).url.searchParams.get("page")).toBe("2");
+    expect(llamada(fetchSimulado, 2).url.searchParams.get("pageSize")).toBe(
+      "100"
+    );
+  });
+
+  it("devuelve null cuando no hay viajes activos", async () => {
+    const fetchSimulado = responderSecuencia([
+      {
+        status: 200,
+        cuerpo: paginaViajes([], 1, 100, 0),
+      },
+    ]);
+
+    const resultado = await buscarViajePorSolicitud(solicitudId, opciones);
+
+    expect(resultado).toBeNull();
+    expect(fetchSimulado).toHaveBeenCalledTimes(1);
+  });
+
+  it("devuelve null cuando M5 todavía no creó el viaje", async () => {
+    const otroId = uid(78);
+    const fetchSimulado = responderSecuencia([
+      {
+        status: 200,
+        cuerpo: paginaViajes([resumenViaje(otroId)], 1, 100, 1),
+      },
+      {
+        status: 200,
+        cuerpo: detalleViaje(otroId, uid(901)),
+      },
+    ]);
+
+    const resultado = await buscarViajePorSolicitud(solicitudId, opciones);
+
+    expect(resultado).toBeNull();
+    expect(fetchSimulado).toHaveBeenCalledTimes(2);
+  });
+
+  it("ignora una coincidencia cuyo detalle ya no está activo", async () => {
+    const fetchSimulado = responderSecuencia([
+      {
+        status: 200,
+        cuerpo: paginaViajes([resumenViaje(tripId)], 1, 100, 1),
+      },
+      {
+        status: 200,
+        cuerpo: detalleViaje(tripId, solicitudId, "COMPLETED"),
+      },
+    ]);
+
+    const resultado = await buscarViajePorSolicitud(solicitudId, opciones);
+
+    expect(resultado).toBeNull();
+    expect(fetchSimulado).toHaveBeenCalledTimes(2);
+  });
+
+  it("prefiere la coincidencia activa si otra ya terminó", async () => {
+    const inactivoId = uid(78);
+    const activoId = uid(79);
+    const fetchSimulado = responderSecuencia([
+      {
+        status: 200,
+        cuerpo: paginaViajes(
+          [resumenViaje(inactivoId), resumenViaje(activoId)],
+          1,
+          100,
+          2
+        ),
+      },
+      {
+        status: 200,
+        cuerpo: detalleViaje(inactivoId, solicitudId, "COMPLETED"),
+      },
+      {
+        status: 200,
+        cuerpo: detalleViaje(activoId, solicitudId, "IN_PROGRESS"),
+      },
+    ]);
+
+    const resultado = await buscarViajePorSolicitud(solicitudId, opciones);
+
+    expect(resultado?.datos.id).toBe(activoId);
+    expect(resultado?.datos.state).toBe("IN_PROGRESS");
+    expect(fetchSimulado).toHaveBeenCalledTimes(3);
+  });
+
+  it("falla cerrado si más de un viaje activo coincide con la misma solicitud", async () => {
+    const primerId = uid(78);
+    const segundoId = uid(79);
+    const fetchSimulado = responderSecuencia([
+      {
+        status: 200,
+        cuerpo: paginaViajes(
+          [resumenViaje(primerId), resumenViaje(segundoId)],
+          1,
+          100,
+          2
+        ),
+      },
+      {
+        status: 200,
+        cuerpo: detalleViaje(primerId, solicitudId),
+      },
+      {
+        status: 200,
+        cuerpo: detalleViaje(segundoId, solicitudId),
+      },
+    ]);
+
+    await expect(
+      buscarViajePorSolicitud(solicitudId, opciones)
+    ).rejects.toMatchObject({
+      name: "ErrorM6",
+      status: 409,
+      codigo: "CORRELACION_AMBIGUA",
+    });
+    expect(fetchSimulado).toHaveBeenCalledTimes(3);
+  });
+
+  it("falla cerrado si una página repite un viaje ya revisado", async () => {
+    const otroId = uid(78);
+    const fetchSimulado = responderSecuencia([
+      {
+        status: 200,
+        cuerpo: paginaViajes([resumenViaje(otroId)], 1, 100, 2),
+      },
+      {
+        status: 200,
+        cuerpo: detalleViaje(otroId, uid(901)),
+      },
+      {
+        status: 200,
+        cuerpo: paginaViajes([resumenViaje(otroId)], 2, 100, 2),
+      },
+    ]);
+
+    await expect(
+      buscarViajePorSolicitud(solicitudId, opciones)
+    ).rejects.toMatchObject({
+      name: "ErrorM6",
+      status: 502,
+      codigo: "PAGINACION_INCONSISTENTE",
+    });
+    expect(fetchSimulado).toHaveBeenCalledTimes(3);
+  });
+
+  it("falla cerrado si el total es menor que los viajes de la página", async () => {
+    const fetchSimulado = responderSecuencia([
+      {
+        status: 200,
+        cuerpo: paginaViajes(
+          [resumenViaje(tripId), resumenViaje(uid(78))],
+          1,
+          100,
+          1
+        ),
+      },
+    ]);
+
+    await expect(
+      buscarViajePorSolicitud(solicitudId, opciones)
+    ).rejects.toMatchObject({
+      name: "ErrorM6",
+      status: 502,
+      codigo: "PAGINACION_INCONSISTENTE",
+    });
+    expect(fetchSimulado).toHaveBeenCalledTimes(1);
+  });
+
+  it("falla cerrado si el detalle no corresponde al viaje listado", async () => {
+    const otroId = uid(78);
+    const fetchSimulado = responderSecuencia([
+      {
+        status: 200,
+        cuerpo: paginaViajes([resumenViaje(tripId)], 1, 100, 1),
+      },
+      {
+        status: 200,
+        cuerpo: detalleViaje(otroId, solicitudId, "IN_PROGRESS"),
+      },
+    ]);
+
+    await expect(
+      buscarViajePorSolicitud(solicitudId, opciones)
+    ).rejects.toMatchObject({
+      name: "ErrorM6",
+      status: 502,
+      codigo: "RESPUESTA_INCONSISTENTE",
+    });
+    expect(fetchSimulado).toHaveBeenCalledTimes(2);
+  });
+
+  it("no llama a M6 si el solicitud_id no es un UUID", async () => {
+    const fetchSimulado = responder(200, {});
+
+    await expect(
+      buscarViajePorSolicitud("../solicitudes/otra", opciones)
+    ).rejects.toMatchObject({
+      name: "ErrorM6",
+      status: 400,
+      codigo: "ID_INVALIDO",
+    });
+    expect(fetchSimulado).not.toHaveBeenCalled();
+  });
+
+  it("propaga los errores de M6 al consultar candidatos", async () => {
+    const fetchSimulado = responderSecuencia([
+      {
+        status: 200,
+        cuerpo: paginaViajes([resumenViaje(tripId)], 1, 100, 1),
+      },
+      {
+        status: 503,
+        cuerpo: { detail: "M6 no disponible", code: "M6_UNAVAILABLE" },
+      },
+    ]);
+
+    await expect(
+      buscarViajePorSolicitud(solicitudId, opciones)
+    ).rejects.toMatchObject({
+      name: "ErrorM6",
+      status: 503,
+      codigo: "M6_UNAVAILABLE",
+    });
+    expect(fetchSimulado).toHaveBeenCalledTimes(2);
   });
 });
 
