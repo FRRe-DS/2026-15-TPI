@@ -1,14 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import Page from "./page";
 import * as apiModule from "../../lib/api";
 import { NOMBRE_COOKIE_SESION } from "../../lib/sesion";
 import type { Solicitud } from "../../lib/tipos";
-import {
-  MOCK_ESTADOS_CONDUCTOR,
-  MOCK_UBICACION,
-} from "../../mocks/conductor.mock";
+import { MOCK_UBICACION } from "../../mocks/conductor.mock";
 import { uid } from "../../mocks/ids.mock";
 
 const { cookiesMock, getCookieMock, redirectMock, pushMock } = vi.hoisted(
@@ -68,14 +64,27 @@ describe("Página de Viaje (Server Component)", () => {
     render(pagina);
 
     expect(screen.getByText(/Viaje #00005521/i)).toBeInTheDocument();
-    expect(screen.getByText("OCUPADO")).toBeInTheDocument();
+    expect(screen.getByText("Oferta aceptada")).toBeInTheDocument();
     expect(screen.getByText(/Laura Gómez/i)).toBeInTheDocument();
     expect(screen.getByText("Ubicación actual")).toBeInTheDocument();
     expect(screen.getByText(String(MOCK_UBICACION.latitud))).toBeInTheDocument();
     expect(screen.getByText(String(MOCK_UBICACION.longitud))).toBeInTheDocument();
   });
 
-  it("abre el viaje asociado a la oferta aceptada desde las solicitudes", async () => {
+  it("abre el viaje asociado por id_viaje a la oferta aceptada, no por el ID de oferta", async () => {
+    process.env.USE_MOCK = "true";
+
+    const pagina = await Page({
+      searchParams: Promise.resolve({ oferta: uid(340) }),
+    });
+    render(pagina);
+
+    expect(screen.getByText(/Viaje #00005521/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Viaje #00000340/i)).not.toBeInTheDocument();
+    expect(screen.getByText("Ubicación actual")).toBeInTheDocument();
+  });
+
+  it("no abre un viaje para una oferta pendiente", async () => {
     process.env.USE_MOCK = "true";
 
     const pagina = await Page({
@@ -83,8 +92,15 @@ describe("Página de Viaje (Server Component)", () => {
     });
     render(pagina);
 
-    expect(screen.getByText(/Viaje #00005522/i)).toBeInTheDocument();
-    expect(screen.getByText("Ubicación actual")).toBeInTheDocument();
+    expect(screen.getByText("Sin viaje en curso")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /registrar llegada/i })).not.toBeInTheDocument();
+  });
+
+  it("no presenta token QR, distancia ni motivo mock como datos reales", async () => {
+    process.env.USE_MOCK = "true";
+    render(await Page());
+
+    expect(screen.queryByText(/verificationToken|distanceKm|motivo/i)).not.toBeInTheDocument();
   });
 
   it("no muestra otro viaje si la oferta solicitada no existe", async () => {
@@ -110,7 +126,7 @@ describe("Página de Viaje (Server Component)", () => {
     expect(redirectMock).toHaveBeenCalledWith("/login");
   });
 
-  it("con sesión en modo real obtiene las solicitudes y renderiza el viaje", async () => {
+  it("bloquea el viaje real sin correlación autorizada con M6", async () => {
     process.env.USE_MOCK = "false";
     simularCookie(tokenVigente());
 
@@ -134,7 +150,7 @@ describe("Página de Viaje (Server Component)", () => {
     ];
 
     vi.spyOn(apiModule, "listarSolicitudes").mockResolvedValue(solicitudesMock);
-    vi.spyOn(apiModule, "obtenerUbicacion").mockResolvedValue(MOCK_UBICACION);
+    const obtenerUbicacion = vi.spyOn(apiModule, "obtenerUbicacion");
 
     const pagina = await Page();
     render(pagina);
@@ -143,12 +159,9 @@ describe("Página de Viaje (Server Component)", () => {
       token: expect.any(String),
       estado: "ACEPTADO",
     });
-    expect(screen.getByText(/Viaje #00007777/i)).toBeInTheDocument();
-    expect(screen.getByText("OCUPADO")).toBeInTheDocument();
-    expect(screen.getByText("Ubicación actual")).toBeInTheDocument();
-    expect(apiModule.obtenerUbicacion).toHaveBeenCalledWith(uid(1), {
-      token: expect.any(String),
-    });
+    expect(screen.getByRole("alert")).toHaveTextContent(/correlaci[oó]n.*M6/i);
+    expect(screen.queryByText(/Viaje #00007777/i)).not.toBeInTheDocument();
+    expect(obtenerUbicacion).not.toHaveBeenCalled();
   });
 
   it("si la API falla muestra el estado de error", async () => {
@@ -167,7 +180,7 @@ describe("Página de Viaje (Server Component)", () => {
     );
   });
 
-  it("no vuelve a DISPONIBLE si M6 todavía no confirmó el cierre del viaje", async () => {
+  it("no selecciona ningún viaje en M6 a partir de un ID de oferta arbitrario", async () => {
     process.env.USE_MOCK = "false";
     simularCookie(tokenVigente());
 
@@ -191,22 +204,10 @@ describe("Página de Viaje (Server Component)", () => {
     ];
 
     vi.spyOn(apiModule, "listarSolicitudes").mockResolvedValue(solicitudesMock);
-    vi.spyOn(apiModule, "obtenerUbicacion").mockResolvedValue(MOCK_UBICACION);
-    const actualizarEstado = vi
-      .spyOn(apiModule, "actualizarEstado")
-      .mockResolvedValue(MOCK_ESTADOS_CONDUCTOR.DISPONIBLE);
-
-    const user = userEvent.setup();
     render(await Page());
 
-    await user.click(screen.getByRole("button", { name: /pasajero subió/i }));
-    await user.click(
-      screen.getByRole("button", { name: /finalizar viaje/i })
-    );
-
-    const alerta = await screen.findByRole("alert");
-    expect(alerta).toHaveTextContent(/M6|confirm/i);
-    expect(actualizarEstado).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert")).toHaveTextContent(/correlaci[oó]n.*M6/i);
+    expect(screen.queryByRole("button", { name: /finalizar viaje/i })).not.toBeInTheDocument();
     expect(pushMock).not.toHaveBeenCalled();
   });
 });

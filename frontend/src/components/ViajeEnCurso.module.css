@@ -183,8 +183,42 @@
   background-color: #166534;
 }
 
+.btnDemo,
+.btnCancelar {
+  width: 100%;
+  font-family: inherit;
+  font-size: 1rem;
+  font-weight: 600;
+  padding: 0.75rem 1rem;
+  border-radius: 0.375rem;
+  cursor: pointer;
+  transition: background-color 0.15s ease-in-out;
+}
+
+.btnDemo {
+  background-color: #1e3a8a;
+  color: #ffffff;
+  border: 1px solid #1e3a8a;
+}
+
+.btnDemo:hover:not(:disabled) {
+  background-color: #172554;
+}
+
+.btnCancelar {
+  background-color: #ffffff;
+  color: #b91c1c;
+  border: 1px solid #b91c1c;
+}
+
+.btnCancelar:hover:not(:disabled) {
+  background-color: #fef2f2;
+}
+
 .btnSubio:disabled,
-.btnFinalizar:disabled {
+.btnFinalizar:disabled,
+.btnDemo:disabled,
+.btnCancelar:disabled {
   opacity: 0.6;
   cursor: not-allowed;
 }

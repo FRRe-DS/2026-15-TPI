@@ -54,16 +54,16 @@ El frontend Next.js, Vitest, ESLint y sus convenciones ya existen. No se requier
 ### Tests for User Story 2
 
 - [x] T013 [P] [US2] Add M6 client tests for trip reads, `arrived`, `start`, `complete` and `cancel`, including payloads, `Idempotency-Key`, `ETag`/`If-Match` and problem responses in `frontend/src/lib/api.m6.test.ts`.
-- [ ] T014 [P] [US2] Add trip-page tests for the M6 state machine, correlated trip selection, required QR token/distance/reason and visible errors in `frontend/src/app/viaje/page.test.tsx`.
+- [x] T014 [P] [US2] Add trip-page tests for the M6 state machine, correlated trip selection, required QR token/distance/reason and visible errors in `frontend/src/app/viaje/page.test.tsx`.
 - [ ] T015 [US2] Add tests for stable, serializable results across server-action boundaries when M3/M5/M6 return errors, including M3 state-update failure after M6 confirms trip closure, in `frontend/src/app/viaje/page.test.tsx` and `frontend/src/app/solicitudes/page.test.tsx`.
-- [ ] T016 [P] [US2] Add component tests for arrival, start, complete and cancel controls and their pending/error/complete states in `frontend/src/components/ViajeEnCurso.test.tsx`.
+- [x] T016 [P] [US2] Add component tests for arrival, start, complete and cancel controls and their pending/error/complete states in `frontend/src/components/ViajeEnCurso.test.tsx`.
 
 ### Implementation for User Story 2
 
 - [ ] T017 [US2] Implement the server-only M6 client using the approved M1 `DRIVER` credential flow from T001, with stable per-action `Idempotency-Key` and supported version headers, in `frontend/src/lib/api.m6.ts`.
 - [ ] T018 [US2] Implement the approved offer-to-trip lookup from T003; show an explicit blocking state when no exact authorized correlation exists in `frontend/src/app/viaje/page.tsx`.
 - [ ] T019 [US2] Replace demo-only trip transitions with M6 `arrived`, `start`, `complete` and `cancel` server actions using T005's real input flow in `frontend/src/app/viaje/page.tsx`.
-- [ ] T020 [US2] Update the trip component and mock fixtures to reflect M6 states and required action data without displaying demo values as real in `frontend/src/components/ViajeEnCurso.tsx` and `frontend/src/mocks/conductor.mock.ts`.
+- [x] T020 [US2] Update the trip component and mock fixtures to reflect M6 states and required action data without displaying demo values as real in `frontend/src/components/ViajeEnCurso.tsx` and `frontend/src/mocks/conductor.mock.ts`.
 - [ ] T021 [US2] Normalize expected M3/M5/M6 errors into serializable module/status/code results and retain safe retry details in `frontend/src/lib/api.ts`, `frontend/src/lib/api.m5.ts`, `frontend/src/lib/api.m6.ts` and their server-action callers.
 
 **Checkpoint**: US2 is independently testable against stubs; the real trip flow requires T001, T003 and T005.

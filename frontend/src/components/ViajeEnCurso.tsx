@@ -28,6 +28,13 @@ export interface ViajeInfo {
 
 export type ViajeDetalle = ViajeInfo | Solicitud;
 
+export type EtapaViajeDemo =
+  | "aceptado"
+  | "llegada"
+  | "en_curso"
+  | "completado"
+  | "cancelado";
+
 export type FinalizarViajeFn = (
   cambios?: EstadoConductorRequest,
 ) => Promise<unknown> | unknown;
@@ -39,6 +46,8 @@ export interface ViajeEnCursoProps {
   ubicacion?: UbicacionConductor | null;
   finalizarViaje?: FinalizarViajeFn;
   onFinalizado?: () => void;
+  modoSimulado?: boolean;
+  etapaInicial?: EtapaViajeDemo;
 }
 
 export function ViajeEnCurso({
@@ -48,8 +57,11 @@ export function ViajeEnCurso({
   ubicacion,
   finalizarViaje,
   onFinalizado,
+  modoSimulado = false,
+  etapaInicial = "aceptado",
 }: ViajeEnCursoProps) {
   const router = useRouter();
+  const [etapaDemo, setEtapaDemo] = useState<EtapaViajeDemo>(etapaInicial);
   const [pasajeroSubio, setPasajeroSubio] = useState(false);
   const [finalizando, setFinalizando] = useState(false);
   const [errorFinalizar, setErrorFinalizar] = useState<string | null>(null);
@@ -72,12 +84,42 @@ export function ViajeEnCurso({
   const destino = ("destino" in viaje && viaje.destino) || "Destino asignado";
   const tarifa = "tarifa" in viaje && viaje.tarifa ? String(viaje.tarifa) : null;
 
+  const etapaDemoTexto: Record<EtapaViajeDemo, string> = {
+    aceptado: "Oferta aceptada",
+    llegada: "Llegada registrada",
+    en_curso: "Viaje en curso",
+    completado: "Viaje completado",
+    cancelado: "Viaje cancelado",
+  };
+  const etapaActual = modoSimulado ? etapaDemoTexto[etapaDemo] : "OCUPADO";
+  const viajeTerminado =
+    modoSimulado && (etapaDemo === "completado" || etapaDemo === "cancelado");
+
+  function handleRegistrarLlegada() {
+    if (modoSimulado && etapaDemo === "aceptado" && !finalizando) {
+      setEtapaDemo("llegada");
+    }
+  }
+
+  function handleIniciarViaje() {
+    if (modoSimulado && etapaDemo === "llegada" && !finalizando) {
+      setEtapaDemo("en_curso");
+      setPasajeroSubio(false);
+    }
+  }
+
   function handlePasajeroSubio() {
     setPasajeroSubio(true);
   }
 
   async function handleFinalizarViaje() {
-    if (!pasajeroSubio || finalizando) return;
+    if (
+      !pasajeroSubio ||
+      finalizando ||
+      (modoSimulado && etapaDemo !== "en_curso")
+    ) {
+      return;
+    }
     setFinalizando(true);
     setErrorFinalizar(null);
 
@@ -85,6 +127,7 @@ export function ViajeEnCurso({
       if (finalizarViaje) {
         await finalizarViaje({ estado: "DISPONIBLE" });
       }
+      if (modoSimulado) setEtapaDemo("completado");
       onFinalizado?.();
       router.push("/solicitudes");
     } catch (err: unknown) {
@@ -92,6 +135,33 @@ export function ViajeEnCurso({
         err instanceof Error
           ? err.message
           : "Error al finalizar el viaje. Intente nuevamente.";
+      setErrorFinalizar(msg);
+    } finally {
+      setFinalizando(false);
+    }
+  }
+
+  async function handleCancelarViaje() {
+    if (
+      !modoSimulado ||
+      finalizando ||
+      etapaDemo === "completado" ||
+      etapaDemo === "cancelado"
+    ) {
+      return;
+    }
+    setFinalizando(true);
+    setErrorFinalizar(null);
+
+    try {
+      await finalizarViaje?.({ estado: "DISPONIBLE" });
+      setEtapaDemo("cancelado");
+      onFinalizado?.();
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : "Error al cancelar el viaje. Intente nuevamente.";
       setErrorFinalizar(msg);
     } finally {
       setFinalizando(false);
@@ -107,7 +177,7 @@ export function ViajeEnCurso({
             <div className={styles.tarifa}>Tarifa pactada: $ {tarifa}</div>
           )}
         </div>
-        <span className={styles.badgeOcupado}>OCUPADO</span>
+        <span className={styles.badgeOcupado}>{etapaActual}</span>
       </header>
 
       <section className={styles.tarjetaDetalle}>
@@ -122,10 +192,13 @@ export function ViajeEnCurso({
       {ubicacion !== undefined && <UbicacionActual ubicacion={ubicacion} />}
 
       <div className={styles.indicadorPaso} role="status">
-        Paso actual:{" "}
-        {pasajeroSubio
-          ? "Viaje hacia el destino final"
-          : "Pasajero a bordo del vehículo"}
+        {modoSimulado
+          ? `Estado del viaje: ${etapaActual}`
+          : `Paso actual: ${
+              pasajeroSubio
+                ? "Viaje hacia el destino final"
+                : "Pasajero a bordo del vehículo"
+            }`}
       </div>
 
       {/* Stepper de progresión */}
@@ -183,33 +256,92 @@ export function ViajeEnCurso({
         </div>
       )}
 
-      {/* Acciones del viaje */}
-      <div className={styles.acciones}>
-        <button
-          type="button"
-          className={styles.btnSubio}
-          onClick={handlePasajeroSubio}
-          disabled={pasajeroSubio || finalizando}
-          aria-label="Pasajero subió"
-        >
-          Pasajero subió{pasajeroSubio ? " ✓" : ""}
-        </button>
-        <button
-          type="button"
-          className={styles.btnFinalizar}
-          onClick={handleFinalizarViaje}
-          disabled={!pasajeroSubio || finalizando}
-          aria-busy={finalizando}
-          aria-label="Finalizar viaje"
-        >
-          {finalizando ? "Finalizando viaje..." : "Finalizar viaje"}
-        </button>
-      </div>
+      {!viajeTerminado && (
+        <>
+          {modoSimulado ? (
+            <div className={styles.acciones}>
+              {etapaDemo === "aceptado" && (
+                <button
+                  type="button"
+                  className={styles.btnDemo}
+                  onClick={handleRegistrarLlegada}
+                  disabled={finalizando}
+                >
+                  Registrar llegada
+                </button>
+              )}
+              {etapaDemo === "llegada" && (
+                <button
+                  type="button"
+                  className={styles.btnDemo}
+                  onClick={handleIniciarViaje}
+                  disabled={finalizando}
+                >
+                  Iniciar viaje
+                </button>
+              )}
+              {etapaDemo === "en_curso" && (
+                <>
+                  <button
+                    type="button"
+                    className={styles.btnSubio}
+                    onClick={handlePasajeroSubio}
+                    disabled={pasajeroSubio || finalizando}
+                    aria-label="Pasajero subió"
+                  >
+                    Pasajero subió{pasajeroSubio ? " ✓" : ""}
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.btnFinalizar}
+                    onClick={handleFinalizarViaje}
+                    disabled={!pasajeroSubio || finalizando}
+                    aria-busy={finalizando}
+                    aria-label="Finalizar viaje"
+                  >
+                    {finalizando ? "Finalizando viaje..." : "Finalizar viaje"}
+                  </button>
+                </>
+              )}
+              <button
+                type="button"
+                className={styles.btnCancelar}
+                onClick={handleCancelarViaje}
+                disabled={finalizando}
+              >
+                Cancelar viaje
+              </button>
+            </div>
+          ) : (
+            <div className={styles.acciones}>
+              <button
+                type="button"
+                className={styles.btnSubio}
+                onClick={handlePasajeroSubio}
+                disabled={pasajeroSubio || finalizando}
+                aria-label="Pasajero subió"
+              >
+                Pasajero subió{pasajeroSubio ? " ✓" : ""}
+              </button>
+              <button
+                type="button"
+                className={styles.btnFinalizar}
+                onClick={handleFinalizarViaje}
+                disabled={!pasajeroSubio || finalizando}
+                aria-busy={finalizando}
+                aria-label="Finalizar viaje"
+              >
+                {finalizando ? "Finalizando viaje..." : "Finalizar viaje"}
+              </button>
+            </div>
+          )}
 
-      <p className={styles.notaInfo}>
-        Al finalizar el viaje, se solicita el estado DISPONIBLE y se retorna a
-        las solicitudes.
-      </p>
+          <p className={styles.notaInfo}>
+            Al finalizar el viaje, se solicita el estado DISPONIBLE y se retorna
+            a las solicitudes.
+          </p>
+        </>
+      )}
     </div>
   );
 }

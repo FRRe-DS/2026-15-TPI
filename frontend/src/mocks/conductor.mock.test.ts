@@ -4,6 +4,7 @@ import {
   MOCK_SOLICITUDES,
   MOCK_UBICACION,
   MOCK_UBICACION_DESCONOCIDA,
+  MOCK_VIAJES,
 } from "./conductor.mock";
 import type { EstadoOperativo, EstadoSolicitud } from "../lib/tipos";
 
@@ -64,6 +65,23 @@ describe("MOCK_SOLICITUDES", () => {
       expect(s.respuesta ?? null).toBeNull();
       expect(Date.parse(s.vence_en)).toBeGreaterThan(Date.now());
     });
+  });
+});
+
+describe("MOCK_VIAJES (T020)", () => {
+  it("incluye las cinco etapas del viaje y no inventa datos M6 de producción", () => {
+    expect(Object.values(MOCK_VIAJES).map((viaje) => viaje.etapa)).toEqual([
+      "aceptado",
+      "llegada",
+      "en_curso",
+      "completado",
+      "cancelado",
+    ]);
+    expect(MOCK_VIAJES.aceptado.oferta_id).toBe(MOCK_SOLICITUDES[0].oferta_id);
+    expect(MOCK_VIAJES.aceptado.id_viaje).toBe(MOCK_SOLICITUDES[0].id_viaje);
+    expect(JSON.stringify(MOCK_VIAJES)).not.toMatch(
+      /verificationToken|distanceKm|reason/i,
+    );
   });
 });
 

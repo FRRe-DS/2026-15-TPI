@@ -5,13 +5,13 @@ import {
   ErrorApi,
   actualizarEstado,
   listarSolicitudes,
-  obtenerUbicacion,
 } from "../../lib/api";
 import { NOMBRE_COOKIE_SESION, leerSesion } from "../../lib/sesion";
 import {
   MOCK_ESTADOS_CONDUCTOR,
   MOCK_SOLICITUDES,
   MOCK_UBICACION,
+  MOCK_VIAJES,
 } from "../../mocks/conductor.mock";
 import { ViajeEnCurso, type ViajeDetalle } from "../../components/ViajeEnCurso";
 import type {
@@ -93,14 +93,26 @@ export default async function Page({
   let viaje: ViajeDetalle | null = null;
   let ubicacion: UbicacionConductor | null | undefined;
   let error: string | null = null;
+  let etapaDemo: keyof typeof MOCK_VIAJES | undefined;
 
   if (usaMocks()) {
     const solicitudAceptada = oferta
-      ? MOCK_SOLICITUDES.find((s) => s.id === oferta)
+      ? MOCK_SOLICITUDES.find(
+          (s) => s.oferta_id === oferta && s.estado === "ACEPTADO",
+        )
       : MOCK_SOLICITUDES.find((s) => s.estado === "ACEPTADO");
-    if (solicitudAceptada) {
+    const viajeMock = solicitudAceptada
+      ? Object.values(MOCK_VIAJES).find(
+          (mock) =>
+            mock.etapa === "aceptado" &&
+            mock.oferta_id === solicitudAceptada.oferta_id &&
+            mock.id_viaje === solicitudAceptada.id_viaje,
+        )
+      : undefined;
+    if (solicitudAceptada && viajeMock) {
       viaje = {
         ...solicitudAceptada,
+        id_viaje: viajeMock.id_viaje,
         estado: "ACEPTADO",
         respuesta: "ACEPTADO",
         pasajero: "Laura Gómez",
@@ -108,6 +120,7 @@ export default async function Page({
         destino: "Maipú 850",
         tarifa: "4.250",
       };
+      etapaDemo = viajeMock.etapa;
       ubicacion = MOCK_UBICACION;
     }
   } else {
@@ -123,10 +136,16 @@ export default async function Page({
         token,
         estado: "ACEPTADO",
       });
-      const activa = solicitudes.find((s) => s.estado === "ACEPTADO");
-      if (activa) {
-        viaje = activa;
-        ubicacion = await obtenerUbicacion(sesion.idConductor, { token });
+      const activa = oferta
+        ? solicitudes.find(
+            (s) => s.oferta_id === oferta && s.estado === "ACEPTADO",
+          )
+        : solicitudes.find((s) => s.estado === "ACEPTADO");
+      if (oferta && !activa) {
+        error = "La oferta indicada no existe o no está aceptada para este conductor.";
+      } else if (activa) {
+        error =
+          "No se puede mostrar el viaje real: falta una correlación autorizada entre la oferta aceptada y el tripId de M6.";
       }
     } catch (err: unknown) {
       error = err instanceof Error ? err.message : String(err);
@@ -140,7 +159,9 @@ export default async function Page({
           Viaje en curso
         </h1>
         <p style={{ color: "#666" }}>
-          Confirmá que subió el pasajero y finalizá el viaje
+          {usaMocks()
+            ? "Recorrido simulado de llegada, inicio y cierre del viaje"
+            : "El viaje real requiere una asignación M6 correlacionada"}
         </p>
       </header>
       <ViajeEnCurso
@@ -148,6 +169,8 @@ export default async function Page({
         error={error}
         ubicacion={ubicacion}
         finalizarViaje={finalizarViajeAction}
+        modoSimulado={usaMocks()}
+        etapaInicial={etapaDemo}
       />
     </main>
   );

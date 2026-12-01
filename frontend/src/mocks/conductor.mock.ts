@@ -110,6 +110,19 @@ import type {
       hora_rta: null,
     },
   ];
+
+  const viajeDemoBase = {
+    oferta_id: uid(340),
+    id_viaje: uid(5521),
+  };
+
+  export const MOCK_VIAJES = {
+    aceptado: { ...viajeDemoBase, etapa: "aceptado" },
+    llegada: { ...viajeDemoBase, etapa: "llegada" },
+    en_curso: { ...viajeDemoBase, etapa: "en_curso" },
+    completado: { ...viajeDemoBase, etapa: "completado" },
+    cancelado: { ...viajeDemoBase, etapa: "cancelado" },
+  } as const;
   
   /** Última ubicación informada por el conductor. */
   export const MOCK_UBICACION: UbicacionConductor = {
