@@ -18,10 +18,16 @@ from pathlib import Path
 import pytest
 from alembic import command
 from alembic.config import Config
+from app.api import dependencias
+from app.api.main import crear_app
+from app.api.seguridad import obtener_cliente_jwks
 from app.infraestructura.db.sesion import crear_engine, crear_sessionmaker
+from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session, sessionmaker
 from testcontainers.community.postgres import PostgresContainer
+
+from tests.api.conftest import instalar_limitador_falso
 
 RAIZ_DEL_REPOSITORIO = Path(__file__).resolve().parents[3]
 ALEMBIC_INI = RAIZ_DEL_REPOSITORIO / "infra" / "migraciones" / "alembic.ini"
@@ -109,3 +115,20 @@ def sesion_bd(
         sesion.close()
         with engine_integracion.begin() as conexion:
             conexion.execute(text(f"TRUNCATE {', '.join(TABLAS_DE_M3)} CASCADE"))
+
+
+@pytest.fixture
+def cliente_api(
+    monkeypatch: pytest.MonkeyPatch,
+    fabrica_sesiones: sessionmaker[Session],
+    cliente_jwks,
+    entorno: None,
+) -> Iterator[TestClient]:
+    """Cliente HTTP con los casos de uso reales y sesiones contra el PostgreSQL de prueba."""
+    monkeypatch.setattr(dependencias, "_fabrica_de_sesiones", lambda: fabrica_sesiones)
+    app = crear_app()
+    app.dependency_overrides[obtener_cliente_jwks] = lambda: cliente_jwks
+    instalar_limitador_falso(app)
+    with TestClient(app) as cliente:
+        yield cliente
+    app.dependency_overrides.clear()
