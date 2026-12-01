@@ -1,0 +1,62 @@
+"""Hilo que vacía el outbox de avisos a M4 mientras la API está en marcha."""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Callable
+from threading import Event, Thread
+from typing import Protocol
+
+logger = logging.getLogger(__name__)
+
+ESPERA_AL_DETENER_SEGUNDOS = 10
+
+
+class _CasoDeEnvio(Protocol):
+    def ejecutar(self) -> int: ...
+
+
+class TrabajadorAvisosM4:
+    """Repite el envío de un lote. Si hubo trabajo sigue enseguida; si no, espera el intervalo."""
+
+    def __init__(
+        self,
+        caso: _CasoDeEnvio,
+        *,
+        intervalo_segundos: float,
+        al_detener: Callable[[], None] | None = None,
+    ) -> None:
+        self._caso = caso
+        self._al_detener = al_detener
+        self._intervalo = intervalo_segundos
+        self._detener = Event()
+        self._hilo: Thread | None = None
+
+    @property
+    def activo(self) -> bool:
+        return self._hilo is not None and self._hilo.is_alive()
+
+    def iniciar(self) -> None:
+        if self._hilo is not None:
+            raise RuntimeError("El trabajador ya está iniciado")
+        self._hilo = Thread(target=self._correr, name="avisos-m4", daemon=True)
+        self._hilo.start()
+
+    def detener(self) -> None:
+        self._detener.set()
+        if self._hilo is not None:
+            self._hilo.join(timeout=ESPERA_AL_DETENER_SEGUNDOS)
+            self._hilo = None
+        if self._al_detener is not None:
+            self._al_detener()
+            self._al_detener = None
+
+    def _correr(self) -> None:
+        while not self._detener.is_set():
+            try:
+                trabajo = self._caso.ejecutar()
+            except Exception:
+                logger.exception("Falló una vuelta del envío de avisos a M4")
+                trabajo = 0
+            if trabajo == 0:
+                self._detener.wait(self._intervalo)

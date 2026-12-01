@@ -22,6 +22,7 @@ TABLAS = {
     "calificacion_cliente",
     "habilitacion_evento_conductor",
     "habilitacion_evento_vehiculo",
+    "aviso_m4",
 }
 
 

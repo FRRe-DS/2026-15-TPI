@@ -30,6 +30,7 @@ from sqlalchemy import (
     func,
     text,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 ESTADOS_HABILITACION = ("PENDIENTE", "OBSERVADA", "APROBADA", "SUSPENDIDA", "RECHAZADA")
@@ -37,6 +38,8 @@ ESTADOS_CONDUCTOR = ("DESCONECTADO", "CONECTADO", "DISPONIBLE", "OCUPADO")
 ESTADOS_SOLICITUD = ("PENDIENTE", "VENCIDA")
 TIPOS_VEHICULO = ("AUTO", "MOTO")
 TIPOS_SERVICIO = ("PASAJEROS", "ENVIOS")
+TIPOS_AVISO_M4 = ("ESTADO_OPERATIVO", "UBICACION")
+ESTADOS_AVISO_M4 = ("PENDIENTE", "ENVIADO", "DESCARTADO", "FALLIDO")
 ACCIONES_HABILITACION = ("ALTA", "APROBAR", "OBSERVAR", "SUSPENDER", "RECHAZAR")
 TIPOS_DOCUMENTO_CONDUCTOR = ("LICENCIA",)
 TIPOS_DOCUMENTO_VEHICULO = ("SEGURO", "CEDULA_VERDE", "VTV")
@@ -48,6 +51,8 @@ _TIPOS_DOCUMENTO_CONDUCTOR_SQL = ", ".join(f"'{tipo}'" for tipo in TIPOS_DOCUMEN
 _TIPOS_DOCUMENTO_VEHICULO_SQL = ", ".join(f"'{tipo}'" for tipo in TIPOS_DOCUMENTO_VEHICULO)
 _TIPOS_VEHICULO_SQL = ", ".join(f"'{tipo}'" for tipo in TIPOS_VEHICULO)
 _TIPOS_SERVICIO_SQL = ", ".join(f"'{tipo}'" for tipo in TIPOS_SERVICIO)
+_TIPOS_AVISO_M4_SQL = ", ".join(f"'{tipo}'" for tipo in TIPOS_AVISO_M4)
+_ESTADOS_AVISO_M4_SQL = ", ".join(f"'{estado}'" for estado in ESTADOS_AVISO_M4)
 _ACCIONES_SQL = ", ".join(f"'{accion}'" for accion in ACCIONES_HABILITACION)
 
 NAMING_CONVENTION = {
@@ -522,3 +527,54 @@ class CalificacionCliente(Base):
     )
 
     conductor: Mapped[Conductor] = relationship(back_populates="calificaciones_cliente")
+
+
+class AvisoM4(Base):
+    """Outbox de avisos a M4: un pendiente por conductor y tipo, más el historial de cerrados."""
+
+    __tablename__ = "aviso_m4"
+    __table_args__ = (
+        CheckConstraint(f"tipo IN ({_TIPOS_AVISO_M4_SQL})", name="tipo"),
+        CheckConstraint(f"estado IN ({_ESTADOS_AVISO_M4_SQL})", name="estado"),
+        CheckConstraint("intentos >= 0", name="intentos"),
+        Index(
+            "uq_aviso_m4_pendiente",
+            "id_conductor",
+            "tipo",
+            unique=True,
+            postgresql_where=text("estado = 'PENDIENTE'"),
+        ),
+        Index(
+            "ix_aviso_m4_proximo_intento",
+            "proximo_intento",
+            postgresql_where=text("estado = 'PENDIENTE'"),
+        ),
+        Index("ix_aviso_m4_id_conductor", "id_conductor"),
+    )
+
+    id_aviso: Mapped[UUID] = mapped_column(
+        Uuid, primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    # Es el `event_id` que ve M4; cambia cuando un aviso nuevo reemplaza al pendiente.
+    id_evento: Mapped[UUID] = mapped_column(Uuid, nullable=False)
+    id_conductor: Mapped[UUID] = mapped_column(
+        Uuid,
+        ForeignKey("conductor.id_conductor", ondelete="RESTRICT", name="fk_aviso_m4_conductor"),
+        nullable=False,
+    )
+    tipo: Mapped[str] = mapped_column(String(20), nullable=False)
+    estado: Mapped[str] = mapped_column(
+        String(12), nullable=False, server_default=text("'PENDIENTE'")
+    )
+    contenido: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    ocurrido_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    intentos: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    proximo_intento: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    reservado_hasta: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ultimo_error: Mapped[str | None] = mapped_column(String(500))
+    fecha_alta: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    fecha_act: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
