@@ -123,7 +123,7 @@ El frontend Next.js, Vitest, ESLint y sus convenciones ya existen. No se requier
 
 - [x] T036 [US5] Extend deterministic fixtures for M3/M5/M6 success and error cases without claiming to test real authorization in `frontend/src/mocks/conductor.mock.ts`.
 - [x] T037 [US5] Document server-only M5/M6 configuration, demo-vs-real behavior and unresolved gates in `frontend/.env.example` and `frontend/README.md`.
-- [ ] T038 [US5] Run `npm test`, `npm run lint` and `npm run build` in `frontend/`; record real-service integration evidence and remaining blockers in `specs/frontend-integraciones-modulos/research.md`. Current build is blocked by Next.js `SecurityFatalError`; see the latest validation result in `research.md`.
+- [x] T038 [US5] Run `npm test`, `npm run lint` and `npm run build` in `frontend/`; record real-service integration evidence and remaining blockers in `specs/frontend-integraciones-modulos/research.md`.
 
 ## Dependencies & Execution Order
 
