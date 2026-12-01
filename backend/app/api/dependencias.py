@@ -161,6 +161,7 @@ def obtener_caso_actualizar_estado_conductor(
         RelojDelSistema(),
         latitud_simulada=settings.UBICACION_SIMULADA_LATITUD,
         longitud_simulada=settings.UBICACION_SIMULADA_LONGITUD,
+        avisar_a_m4=settings.integracion_m4_habilitada,
     )
 
 

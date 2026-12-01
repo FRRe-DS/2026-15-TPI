@@ -25,6 +25,23 @@ class Settings(BaseSettings):
     UBICACION_SIMULADA_LATITUD: float = Field(default=-27.4511, ge=-90, le=90)
     UBICACION_SIMULADA_LONGITUD: float = Field(default=-58.9867, ge=-180, le=180)
 
+    # Integración con M4: apagada mientras no se indique la URL de M4. M3 se identifica ante M1
+    # con las credenciales de su cliente (`grupo-NN`) para pedir el token de servicio.
+    M4_BASE_URL: str | None = None
+    M4_TIMEOUT_SEGUNDOS: float = Field(default=5, gt=0)
+    M4_INTERVALO_SEGUNDOS: float = Field(default=1, gt=0)
+    M1_TOKEN_URL: str | None = None
+    M1_CLIENT_ID: str | None = None
+    M1_CLIENT_SECRET: SecretStr | None = None
+
+    @field_validator(
+        "M4_BASE_URL", "M1_TOKEN_URL", "M1_CLIENT_ID", "M1_CLIENT_SECRET", mode="before"
+    )
+    @classmethod
+    def _vacio_es_no_configurado(cls, valor: object) -> object:
+        """Una variable vacía del compose o del .env cuenta como no configurada."""
+        return None if isinstance(valor, str) and not valor.strip() else valor
+
     @field_validator("RATE_LIMIT_HMAC_SECRET")
     @classmethod
     def _secreto_hmac_no_es_trivial(cls, valor: SecretStr) -> SecretStr:
@@ -40,6 +57,23 @@ class Settings(BaseSettings):
                 "UBICACION_SIMULADA_LATITUD y UBICACION_SIMULADA_LONGITUD no pueden ser 0, 0"
             )
         return self
+
+    @model_validator(mode="after")
+    def _m4_encendido_exige_las_credenciales_de_m1(self) -> "Settings":
+        if self.M4_BASE_URL is None:
+            return self
+        faltantes = [
+            nombre
+            for nombre in ("M1_TOKEN_URL", "M1_CLIENT_ID", "M1_CLIENT_SECRET")
+            if getattr(self, nombre) is None
+        ]
+        if faltantes:
+            raise ValueError(f"Con M4_BASE_URL hace falta configurar {', '.join(faltantes)}")
+        return self
+
+    @property
+    def integracion_m4_habilitada(self) -> bool:
+        return self.M4_BASE_URL is not None
 
     model_config = SettingsConfigDict(
         env_file=".env",
