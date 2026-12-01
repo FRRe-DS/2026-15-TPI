@@ -163,7 +163,9 @@ def main() -> int:
                 return 1
 
         for nombre, token in tokens.items():
-            roles = _decodificar(token).get("realm_access", {}).get("roles", [])
+            claims = _decodificar(token)
+            # Los tokens de módulo traen `roles` de primer nivel; los de usuario, `realm_access`.
+            roles = claims.get("roles", []) + claims.get("realm_access", {}).get("roles", [])
             esperado = ROLES[nombre]
             presente = esperado in roles
             resultados.append(

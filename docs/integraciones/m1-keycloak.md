@@ -84,7 +84,7 @@ Verificar el rol:
 python - "$TOKEN_M5" <<'PY'
 import base64, json, sys
 p = sys.argv[1].split(".")[1]
-print(json.loads(base64.urlsafe_b64decode(p + "=" * (-len(p) % 4)))["realm_access"]["roles"])
+print(json.loads(base64.urlsafe_b64decode(p + "=" * (-len(p) % 4))).get("roles"))
 PY
 ```
 
@@ -123,7 +123,7 @@ export M1_GRUPO_15_SECRET=<secreto-de-grupo-15>   # M3
 python scripts/smoke_m1.py
 ```
 
-Requiere el seed cargado y el conductor `a1f3c5d7-2b4e-4f60-8a91-3c5e7d9f0001`. El script pide tokens `client_credentials`, verifica `realm_access.roles` y prueba:
+Requiere el seed cargado y el conductor `a1f3c5d7-2b4e-4f60-8a91-3c5e7d9f0001`. El script pide tokens `client_credentials`, verifica el claim `roles` y prueba:
 
 - M4 lee listado, detalle, estado y ubicación; recibe `403` en habilitación y vehículos.
 - M5 envía un lote y recibe `200`; M2 no puede enviarlo (`403`).
@@ -133,17 +133,15 @@ Si M5 o M2 devuelven `404`/`422`, el smoke falla y muestra el código: hay que r
 
 ## App del conductor
 
-El realm de M1 **todavía no tiene** roles de usuario `conductor`/`operador` ni los claims `id_conductor`/`id_operador`. Hasta que M1 los agregue:
+El realm de M1 ya incluye (PR #5 del repo M1) el scope `m3-token`, los clientes `m3-desarrollo` y `m3-front`, y los usuarios de prueba `conductor.m3` (rol `CONDUCTOR`, `id_conductor`) y `operador.m3` (rol `OPERADOR`, `id_operador`).
 
-- La app sigue usando el realm local `m3`.
-- M3 puede confiar en dos issuers como transición (M1 para servicios, M3 para la app).
+Formatos de token que M3 acepta:
 
-Lo que hay que pedirle a M1:
+- **Módulos** (`client_credentials`, clientes `grupo-NN`): roles `*-be` en el claim `roles` de primer nivel.
+- **Usuarios** (scope `m3-token`): roles en `realm_access.roles`, más `id_conductor` o `id_operador`.
+- Los roles `CONDUCTOR`, `OPERADOR` y `SERVICIO` del realm se leen como `conductor`, `operador` y `servicio`. El resto de los roles se compara tal cual.
 
-1. Roles `conductor` y `operador`.
-2. Atributos `id_conductor` e `id_operador`.
-3. Mappers `oidc-usermodel-attribute-mapper` para emitirlos como String.
-4. Usuarios de prueba `conductor.m3` (con `id_conductor = a1f3c5d7-2b4e-4f60-8a91-3c5e7d9f0001`) y `operador.m3`.
+Pendiente: cambiar el frontend para que inicie sesión contra M1 (`m3-front`); por ahora sigue en el realm local `m3`.
 
 ## Contrato
 

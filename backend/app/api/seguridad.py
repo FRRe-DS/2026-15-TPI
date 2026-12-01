@@ -87,12 +87,32 @@ def _limitar_autenticacion_invalida(
     )
 
 
+# El realm compartido de M1 define los roles de usuario en mayúscula; M3 los usa en minúscula.
+ALIAS_DE_ROLES_DEL_REALM = {
+    "CONDUCTOR": ROL_CONDUCTOR,
+    "OPERADOR": ROL_OPERADOR,
+    "SERVICIO": ROL_SERVICIO,
+}
+
+
 def _roles_del_payload(payload: dict[str, Any]) -> list[Any] | None:
+    """Roles del token: `realm_access.roles` (usuarios) y `roles` (módulos de M1).
+
+    Los tokens `client_credentials` de M1 traen los roles `*-be` en `roles`, de primer
+    nivel; los de usuario, en `realm_access.roles`. Devuelve `None` si ninguno de los
+    dos claims tiene el formato esperado.
+    """
     realm_access = payload.get("realm_access")
-    if not isinstance(realm_access, dict):
+    desde_realm = realm_access.get("roles") if isinstance(realm_access, dict) else None
+    de_primer_nivel = payload.get("roles")
+    listas = [lista for lista in (desde_realm, de_primer_nivel) if isinstance(lista, list)]
+    if not listas:
         return None
-    roles = realm_access.get("roles")
-    return roles if isinstance(roles, list) else None
+    return [
+        ALIAS_DE_ROLES_DEL_REALM.get(rol, rol) if isinstance(rol, str) else rol
+        for lista in listas
+        for rol in lista
+    ]
 
 
 def requerir_usuario(
