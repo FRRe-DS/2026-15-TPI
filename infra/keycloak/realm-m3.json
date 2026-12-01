@@ -31,7 +31,7 @@
       },
       {
         "name": "servicio",
-        "description": "Cuenta tecnica de solo lectura para modulos vecinos (M4)",
+        "description": "Cuenta tecnica compartida por M4 (lectura), M5 (ofertas) y M2 (calificaciones)",
         "composite": false,
         "clientRole": false
       }

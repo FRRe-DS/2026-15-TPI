@@ -78,7 +78,7 @@ def _limitar_autenticacion_invalida(
     rate_limiter.verificar(
         scope="auth-invalida",
         identidad=identidad_ip,
-        limite=settings.RATE_LIMIT_PREAUTH_REQUESTS,
+        limite=settings.RATE_LIMIT_AUTH_INVALIDA_REQUESTS,
         ventana_segundos=settings.RATE_LIMIT_WINDOW_SECONDS,
     )
 
