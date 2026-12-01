@@ -1,7 +1,7 @@
 import copy
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from types import TracebackType
 from typing import Self
 from uuid import UUID, uuid4
@@ -116,6 +116,25 @@ class RepositorioConductoresEnMemoria(RepositorioConductores):
             }
             conductores = [c for c in conductores if c.id in con_servicio_habilitado]
         return conductores
+
+    def bloquear_para_mover(
+        self, *, ahora: datetime, intervalo: timedelta, limite: int
+    ) -> list[Conductor]:
+        conectados = (
+            EstadoConductor.CONECTADO,
+            EstadoConductor.DISPONIBLE,
+            EstadoConductor.OCUPADO,
+        )
+        atrasados = [
+            c
+            for c in self._estado.conductores.values()
+            if c.estado in conectados
+            and c.tiene_ubicacion
+            and c.fecha_act_ubic is not None
+            and c.fecha_act_ubic <= ahora - intervalo
+        ]
+        atrasados.sort(key=lambda c: c.fecha_act_ubic)
+        return atrasados[:limite]
 
 
 class RepositorioVehiculosEnMemoria(RepositorioVehiculos):

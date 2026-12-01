@@ -55,6 +55,8 @@ class ActualizarEstadoConductor:
                 id_vehiculo_activo=id_vehiculo_activo,
                 ahora=ahora,
             )
+            if conductor.estado is not estado_anterior:
+                self._actualizar_destino(conductor, estado_anterior)
             if latitud is not None:
                 conductor.fijar_ubicacion(latitud, longitud, ahora)
             elif estaba_desconectado and _salio_de_desconectado(conductor):
@@ -65,6 +67,20 @@ class ActualizarEstadoConductor:
             self._uow.conductores.guardar(conductor)
             self._uow.commit()
             return EstadoDelConductor.desde_conductor(conductor)
+
+    def _actualizar_destino(self, conductor: Conductor, estado_anterior: EstadoConductor) -> None:
+        """El destino va con el viaje: se toma al ocuparse y se borra al dejar de estarlo.
+
+        M3 no sabe qué oferta aceptó el conductor en M5; usa la más reciente que recibió.
+        """
+        if conductor.estado is EstadoConductor.OCUPADO:
+            ofertas = self._uow.solicitudes.listar_por_conductor(conductor.id)
+            if ofertas:
+                conductor.fijar_destino(ofertas[-1].destino_latitud, ofertas[-1].destino_longitud)
+            else:
+                conductor.borrar_destino()
+        elif estado_anterior is EstadoConductor.OCUPADO:
+            conductor.borrar_destino()
 
     def _encolar_avisos(
         self,
