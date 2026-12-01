@@ -78,9 +78,9 @@
 
 **Antes de empezar**: `backend/tests/e2e/test_roles_servicio.py` ya verifica lecturas del servicio y `403` en escrituras de operador. Falta el camino feliz de las operaciones nuevas.
 
-- [ ] T912 [US4] Red: agregar `backend/tests/e2e/test_flujo_servicio.py`. Con token real de `servicio`: enviar un lote por `POST /solicitudes/ofertas/lotes` (`200`), leer `GET /conductores/{id}/estado` y `/ubicacion`, registrar una calificación al conductor (`201`) y repetir el envío idéntico. Verificar que no se dupliquen ofertas ni calificaciones.
-- [ ] T913 [US4] Red→Green: agregar `backend/tests/e2e/test_flujo_conductor.py`. Con token real de conductor: `DISPONIBLE → OCUPADO` por `PATCH /estado` (`200`), repetir `OCUPADO` (`200` idempotente), `409` desde `CONECTADO`, y registrar su calificación al cliente (`201`).
-- [ ] T914 [US4] Red→Green: extender la matriz de roles: conductor y operador reciben `403 SIN_PERMISOS` en `POST /solicitudes/ofertas/lotes` y `POST /conductores/{id}/calificaciones`; `servicio` recibe `403` en `PATCH /estado` y en `calificaciones-cliente`. Comprobar que ningún rechazo deja datos nuevos.
+- [x] T912 [US4] Red: agregar `backend/tests/e2e/test_flujo_servicio.py`. Con token real de `servicio`: enviar un lote por `POST /solicitudes/ofertas/lotes` (`200`), leer `GET /conductores/{id}/estado` y `/ubicacion`, registrar una calificación al conductor (`201`) y repetir el envío idéntico. Verificar que no se dupliquen ofertas ni calificaciones.
+- [x] T913 [US4] Red→Green: agregar `backend/tests/e2e/test_flujo_conductor.py`. Con token real de conductor: `DISPONIBLE → OCUPADO` por `PATCH /estado` (`200`), repetir `OCUPADO` (`200` idempotente), `409` desde `CONECTADO`, y registrar su calificación al cliente (`201`).
+- [x] T914 [US4] Red→Green: extender la matriz de roles: conductor y operador reciben `403 SIN_PERMISOS` en `POST /solicitudes/ofertas/lotes` y `POST /conductores/{id}/calificaciones`; `servicio` recibe `403` en `PATCH /estado` y en `calificaciones-cliente`. Comprobar que ningún rechazo deja datos nuevos.
 
 **Criterio independiente**: `uv run pytest tests/e2e -q` pasa con el Compose levantado y sin tests omitidos.
 
