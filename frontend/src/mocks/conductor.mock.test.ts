@@ -6,6 +6,7 @@ import {
   MOCK_UBICACION_DESCONOCIDA,
   MOCK_VIAJES,
 } from "./conductor.mock";
+import { uid } from "./ids.mock";
 import type { EstadoOperativo, EstadoSolicitud } from "../lib/tipos";
 
 const ESTADOS_OPERATIVOS: EstadoOperativo[] = [
@@ -79,6 +80,7 @@ describe("MOCK_VIAJES (T020)", () => {
     ]);
     expect(MOCK_VIAJES.aceptado.oferta_id).toBe(MOCK_SOLICITUDES[0].oferta_id);
     expect(MOCK_VIAJES.aceptado.id_viaje).toBe(MOCK_SOLICITUDES[0].id_viaje);
+    expect(MOCK_VIAJES.aceptado.id_cliente).toBe(uid(501));
     expect(JSON.stringify(MOCK_VIAJES)).not.toMatch(
       /verificationToken|distanceKm|reason/i,
     );

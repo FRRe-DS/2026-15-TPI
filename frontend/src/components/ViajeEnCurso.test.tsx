@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ViajeEnCurso, type ViajeDetalle } from "./ViajeEnCurso";
 import { uid } from "../mocks/ids.mock";
@@ -19,6 +19,7 @@ vi.mock("next/navigation", () => ({
 const viajeEjemplo: ViajeDetalle = {
   id: uid(340),
   id_viaje: uid(5521),
+  id_cliente: uid(501),
   id_conductor: uid(1),
   estado: "ACEPTADO",
   pasajero: "Laura Gómez",
@@ -212,7 +213,7 @@ describe("ViajeEnCurso — flujo simulado de viaje (T016)", () => {
     expect(screen.getByRole("button", { name: /finalizar viaje/i })).toBeDisabled();
   });
 
-  it("completa el viaje, pide DISPONIBLE y oculta las acciones", async () => {
+  it("completa el viaje, pide DISPONIBLE y ofrece calificar sin salir de la pantalla", async () => {
     const user = userEvent.setup();
     let resolverFinalizacion: (() => void) | undefined;
     const finalizarViaje = vi.fn(
@@ -221,11 +222,13 @@ describe("ViajeEnCurso — flujo simulado de viaje (T016)", () => {
           resolverFinalizacion = resolve;
         }),
     );
+    const calificarCliente = vi.fn().mockResolvedValue(undefined);
     render(
       <ViajeEnCurso
         viaje={viajeEjemplo}
         modoSimulado
         finalizarViaje={finalizarViaje}
+        calificarCliente={calificarCliente}
       />,
     );
 
@@ -247,6 +250,90 @@ describe("ViajeEnCurso — flujo simulado de viaje (T016)", () => {
     expect(finalizarViaje).toHaveBeenCalledWith({ estado: "DISPONIBLE" });
     expect(screen.queryByRole("button", { name: /cancelar viaje/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /finalizar viaje/i })).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /calificá al cliente/i })).toBeInTheDocument();
+    expect(pushMock).not.toHaveBeenCalled();
+  });
+
+  it("envía la calificación del viaje completado y vuelve a solicitudes", async () => {
+    const user = userEvent.setup();
+    let resolverCalificacion: (() => void) | undefined;
+    const calificarCliente = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          resolverCalificacion = resolve;
+        }),
+    );
+    render(
+      <ViajeEnCurso
+        viaje={viajeEjemplo}
+        modoSimulado
+        etapaInicial="completado"
+        calificarCliente={calificarCliente}
+      />,
+    );
+
+    const enviar = screen.getByRole("button", { name: /enviar calificación/i });
+    expect(enviar).toBeDisabled();
+    await user.click(screen.getByRole("radio", { name: "4 estrellas" }));
+    await user.type(
+      screen.getByRole("textbox", { name: /comentario opcional/i }),
+      "Muy buen viaje",
+    );
+    expect(enviar).toBeEnabled();
+
+    await user.click(enviar);
+    await act(async () => {
+      resolverCalificacion?.();
+    });
+
+    await waitFor(() => {
+      expect(calificarCliente).toHaveBeenCalledWith({
+        id_viaje: uid(5521),
+        id_cliente: uid(501),
+        puntaje_cli: 4,
+        comentario_cli: "Muy buen viaje",
+      });
+    });
+    expect(screen.getByText(/gracias por calificar/i)).toBeInTheDocument();
+    expect(pushMock).toHaveBeenCalledWith("/solicitudes");
+  });
+
+  it("conserva el formulario y permite reintentar si falla el envío de la calificación", async () => {
+    const user = userEvent.setup();
+    const calificarCliente = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("M3 no disponible"));
+    render(
+      <ViajeEnCurso
+        viaje={viajeEjemplo}
+        modoSimulado
+        etapaInicial="completado"
+        calificarCliente={calificarCliente}
+      />,
+    );
+
+    await user.click(screen.getByRole("radio", { name: "5 estrellas" }));
+    await user.click(screen.getByRole("button", { name: /enviar calificación/i }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("M3 no disponible");
+    expect(screen.getByRole("heading", { name: /calificá al cliente/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /enviar calificación/i })).toBeEnabled();
+    expect(pushMock).not.toHaveBeenCalled();
+  });
+
+  it("permite omitir la calificación y volver a solicitudes", async () => {
+    const user = userEvent.setup();
+    render(
+      <ViajeEnCurso
+        viaje={viajeEjemplo}
+        modoSimulado
+        etapaInicial="completado"
+        calificarCliente={vi.fn()}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: /ahora no/i }));
+
     expect(pushMock).toHaveBeenCalledWith("/solicitudes");
   });
 

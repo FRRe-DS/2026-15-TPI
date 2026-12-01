@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Children, type ReactElement, type ReactNode } from "react";
 import {
   fireEvent,
   render,
@@ -13,7 +14,11 @@ import {
   MOCK_M5_RESPUESTAS,
 } from "../../mocks/conductor.mock";
 import { uid } from "../../mocks/ids.mock";
-import type { Solicitud } from "../../lib/tipos";
+import type {
+  RespuestaOfertaRequest,
+  ResultadoResponderOferta,
+  Solicitud,
+} from "../../lib/tipos";
 
 const { pushMock, redirectMock, getCookieMock, cookiesMock } = vi.hoisted(() => ({
   pushMock: vi.fn(),
@@ -130,6 +135,21 @@ async function itemDeLaOferta() {
   return await screen.findByRole("listitem", {
     name: new RegExp(`solicitud ${uid(341).slice(-8)}`, "i"),
   });
+}
+
+function obtenerAccionResponder(
+  pagina: ReactElement<{ children?: ReactNode }>,
+): (
+  ofertaId: string,
+  cuerpo: RespuestaOfertaRequest,
+) => Promise<ResultadoResponderOferta> {
+  const listado = Children.toArray(pagina.props.children)[1] as ReactElement<{
+    responder: (
+      ofertaId: string,
+      cuerpo: RespuestaOfertaRequest,
+    ) => Promise<ResultadoResponderOferta>;
+  }>;
+  return listado.props.responder;
 }
 
 describe("Página de solicitudes", () => {
@@ -254,6 +274,27 @@ describe("Página de solicitudes", () => {
     await waitFor(() => expect(servidores.actualizarEstado).toHaveBeenCalledTimes(2));
     expect(servidores.responderOferta).toHaveBeenCalledTimes(1);
     expect(await itemDeLaOferta()).not.toHaveTextContent(/no se pudo/i);
+  });
+
+  it("devuelve un resultado serializable si falla M3 después de confirmar M5", async () => {
+    simularServidores({ m3: "error" });
+    const pagina = await Page();
+    const responder = obtenerAccionResponder(pagina);
+
+    const resultado = await responder(uid(341), {
+      oferta_id: uid(341),
+      solicitud_id: uid(401),
+      id_conductor: uid(1),
+      respuesta: "aceptado",
+    });
+
+    expect(JSON.parse(JSON.stringify(resultado))).toEqual(
+      expect.objectContaining({
+        oferta_id: uid(341),
+        estado: "OCUPADO",
+        error_estado: expect.stringMatching(/estado del conductor cambió/i),
+      }),
+    );
   });
 
   it("reenvía una respuesta idéntica sin actualizar el estado de M3", async () => {

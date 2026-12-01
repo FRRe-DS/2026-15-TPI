@@ -162,6 +162,9 @@ describe("Página de Viaje (Server Component)", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(/correlaci[oó]n.*M6/i);
     expect(screen.queryByText(/Viaje #00007777/i)).not.toBeInTheDocument();
     expect(obtenerUbicacion).not.toHaveBeenCalled();
+    expect(
+      screen.queryByRole("heading", { name: /calificá al cliente/i }),
+    ).not.toBeInTheDocument();
   });
 
   it("si la API falla muestra el estado de error", async () => {

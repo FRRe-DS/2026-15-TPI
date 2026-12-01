@@ -114,6 +114,7 @@ import type {
   const viajeDemoBase = {
     oferta_id: uid(340),
     id_viaje: uid(5521),
+    id_cliente: uid(501),
   };
 
   export const MOCK_VIAJES = {

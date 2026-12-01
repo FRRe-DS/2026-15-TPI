@@ -1,11 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import type {
   EstadoConductorRequest,
   EstadoOperativo,
   EstadoSolicitud,
+  CalificacionClienteRequest,
   Solicitud,
 } from "../lib/tipos";
 import { EstadoCarga, EstadoError, EstadoVacio } from "./estados/estados";
@@ -18,6 +19,7 @@ export interface ViajeInfo {
   id?: string | null;
   id_viaje?: string | null;
   id_solicitud?: string | null;
+  id_cliente?: string | null;
   id_conductor?: string;
   estado?: EstadoOperativo | EstadoSolicitud;
   pasajero?: string;
@@ -39,12 +41,17 @@ export type FinalizarViajeFn = (
   cambios?: EstadoConductorRequest,
 ) => Promise<unknown> | unknown;
 
+export type CalificarClienteFn = (
+  calificacion: CalificacionClienteRequest,
+) => Promise<unknown> | unknown;
+
 export interface ViajeEnCursoProps {
   viaje?: ViajeDetalle | null;
   cargando?: boolean;
   error?: string | null;
   ubicacion?: UbicacionConductor | null;
   finalizarViaje?: FinalizarViajeFn;
+  calificarCliente?: CalificarClienteFn;
   onFinalizado?: () => void;
   modoSimulado?: boolean;
   etapaInicial?: EtapaViajeDemo;
@@ -56,6 +63,7 @@ export function ViajeEnCurso({
   error = null,
   ubicacion,
   finalizarViaje,
+  calificarCliente,
   onFinalizado,
   modoSimulado = false,
   etapaInicial = "aceptado",
@@ -65,6 +73,11 @@ export function ViajeEnCurso({
   const [pasajeroSubio, setPasajeroSubio] = useState(false);
   const [finalizando, setFinalizando] = useState(false);
   const [errorFinalizar, setErrorFinalizar] = useState<string | null>(null);
+  const [puntaje, setPuntaje] = useState<number | null>(null);
+  const [comentario, setComentario] = useState("");
+  const [enviandoCalificacion, setEnviandoCalificacion] = useState(false);
+  const [errorCalificacion, setErrorCalificacion] = useState<string | null>(null);
+  const [calificacionEnviada, setCalificacionEnviada] = useState(false);
 
   if (cargando) {
     return <EstadoCarga mensaje="Cargando viaje en curso..." />;
@@ -79,6 +92,10 @@ export function ViajeEnCurso({
   }
 
   const idViaje = viaje.id_viaje ?? viaje.id;
+  const idCliente =
+    "id_cliente" in viaje && typeof viaje.id_cliente === "string"
+      ? viaje.id_cliente
+      : undefined;
   const pasajero = ("pasajero" in viaje && viaje.pasajero) || "Pasajero asignado";
   const origen = ("origen" in viaje && viaje.origen) || "Origen asignado";
   const destino = ("destino" in viaje && viaje.destino) || "Destino asignado";
@@ -129,7 +146,7 @@ export function ViajeEnCurso({
       }
       if (modoSimulado) setEtapaDemo("completado");
       onFinalizado?.();
-      router.push("/solicitudes");
+      if (!modoSimulado) router.push("/solicitudes");
     } catch (err: unknown) {
       const msg =
         err instanceof Error
@@ -165,6 +182,43 @@ export function ViajeEnCurso({
       setErrorFinalizar(msg);
     } finally {
       setFinalizando(false);
+    }
+  }
+
+  async function handleEnviarCalificacion(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (
+      !modoSimulado ||
+      etapaDemo !== "completado" ||
+      !idViaje ||
+      !idCliente ||
+      puntaje === null ||
+      !calificarCliente ||
+      enviandoCalificacion
+    ) {
+      return;
+    }
+
+    setEnviandoCalificacion(true);
+    setErrorCalificacion(null);
+    try {
+      const comentarioLimpio = comentario.trim();
+      await calificarCliente({
+        id_viaje: idViaje,
+        id_cliente: idCliente,
+        puntaje_cli: puntaje,
+        ...(comentarioLimpio ? { comentario_cli: comentarioLimpio } : {}),
+      });
+      setCalificacionEnviada(true);
+      router.push("/solicitudes");
+    } catch (err: unknown) {
+      setErrorCalificacion(
+        err instanceof Error
+          ? err.message
+          : "No se pudo enviar la calificación. Intente nuevamente.",
+      );
+    } finally {
+      setEnviandoCalificacion(false);
     }
   }
 
@@ -341,6 +395,82 @@ export function ViajeEnCurso({
             a las solicitudes.
           </p>
         </>
+      )}
+
+      {modoSimulado && etapaDemo === "completado" && (
+        <section className={styles.calificacion} aria-labelledby="titulo-calificacion">
+          {calificacionEnviada ? (
+            <p className={styles.confirmacionCalificacion} role="status">
+              Gracias por calificar al cliente.
+            </p>
+          ) : (
+            <>
+              {idViaje && idCliente && calificarCliente ? (
+                <form onSubmit={handleEnviarCalificacion}>
+                  <h3 id="titulo-calificacion" className={styles.tituloCalificacion}>
+                    Calificá al cliente
+                  </h3>
+                  <fieldset className={styles.grupoPuntaje} disabled={enviandoCalificacion}>
+                    <legend>Puntaje</legend>
+                    {[1, 2, 3, 4, 5].map((valor) => (
+                      <label key={valor} className={styles.opcionPuntaje}>
+                        <input
+                          type="radio"
+                          name="puntaje"
+                          value={valor}
+                          checked={puntaje === valor}
+                          onChange={() => setPuntaje(valor)}
+                          aria-label={`${valor} estrellas`}
+                          required
+                        />
+                        <span>{valor} ★</span>
+                      </label>
+                    ))}
+                  </fieldset>
+                  <label className={styles.etiquetaComentario}>
+                    Comentario opcional
+                    <textarea
+                      value={comentario}
+                      onChange={(event) => setComentario(event.target.value)}
+                      maxLength={500}
+                      rows={3}
+                      disabled={enviandoCalificacion}
+                    />
+                  </label>
+                  {errorCalificacion && (
+                    <div role="alert" className={styles.errorAlert}>
+                      {errorCalificacion}
+                    </div>
+                  )}
+                  <div className={styles.accionesCalificacion}>
+                    <button
+                      type="submit"
+                      className={styles.btnFinalizar}
+                      disabled={puntaje === null || enviandoCalificacion}
+                      aria-busy={enviandoCalificacion}
+                    >
+                      {enviandoCalificacion
+                        ? "Enviando calificación..."
+                        : "Enviar calificación"}
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.btnCancelar}
+                      onClick={() => router.push("/solicitudes")}
+                      disabled={enviandoCalificacion}
+                    >
+                      Ahora no
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                <p className={styles.notaInfo} role="status">
+                  La calificación no está disponible para este viaje.
+                </p>
+              )}
+            </>
+          )}
+        </section>
       )}
     </div>
   );

@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import {
   ErrorApi,
   actualizarEstado,
+  calificarCliente as calificarClienteM3,
   listarSolicitudes,
 } from "../../lib/api";
 import { NOMBRE_COOKIE_SESION, leerSesion } from "../../lib/sesion";
@@ -15,6 +16,7 @@ import {
 } from "../../mocks/conductor.mock";
 import { ViajeEnCurso, type ViajeDetalle } from "../../components/ViajeEnCurso";
 import type {
+  CalificacionClienteRequest,
   EstadoConductorRequest,
   UbicacionConductor,
 } from "../../lib/tipos";
@@ -53,6 +55,18 @@ function exigirCierreConfirmado(
   }
 }
 
+function exigirViajeCompletado(
+  confirmacion: ConfirmacionCierreM6 | null,
+): void {
+  if (confirmacion?.estado !== "COMPLETED") {
+    throw new ErrorApi(
+      409,
+      "La calificación requiere que M6 confirme el viaje como completado.",
+      "VIAJE_NO_CONFIRMADO",
+    );
+  }
+}
+
 async function finalizarViajeAction(
   cambios?: EstadoConductorRequest,
 ): Promise<void> {
@@ -79,6 +93,25 @@ async function finalizarViajeAction(
     { ...cambios, estado: "DISPONIBLE" },
     { token },
   );
+}
+
+async function calificarClienteAction(
+  calificacion: CalificacionClienteRequest,
+): Promise<void> {
+  "use server";
+
+  if (usaMocks()) return;
+
+  const token = (await cookies()).get(NOMBRE_COOKIE_SESION)?.value;
+  const sesion = leerSesion(token);
+
+  if (!token || !sesion) {
+    redirect("/login");
+  }
+
+  // La calificación real queda bloqueada hasta poder verificar el cierre en M6.
+  exigirViajeCompletado(null);
+  await calificarClienteM3(sesion.idConductor, calificacion, { token });
 }
 
 export default async function Page({
@@ -113,6 +146,7 @@ export default async function Page({
       viaje = {
         ...solicitudAceptada,
         id_viaje: viajeMock.id_viaje,
+        id_cliente: viajeMock.id_cliente,
         estado: "ACEPTADO",
         respuesta: "ACEPTADO",
         pasajero: "Laura Gómez",
@@ -169,6 +203,7 @@ export default async function Page({
         error={error}
         ubicacion={ubicacion}
         finalizarViaje={finalizarViajeAction}
+        calificarCliente={calificarClienteAction}
         modoSimulado={usaMocks()}
         etapaInicial={etapaDemo}
       />

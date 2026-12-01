@@ -98,7 +98,7 @@ El frontend Next.js, Vitest, ESLint y sus convenciones ya existen. No se requier
 ### Tests for User Story 4
 
 - [x] T029 [US4] Test M3 profile rating fields, client-rating validation, idempotent identical retry and conflicting repeat in `frontend/src/lib/api.conductor.test.ts`.
-- [ ] T030 [US4] Test rating summary and post-trip rating form states in `frontend/src/components/ControlEstado.test.tsx` and `frontend/src/components/ViajeEnCurso.test.tsx`.
+- [x] T030 [US4] Test rating summary and post-trip rating form states in `frontend/src/components/ControlEstado.test.tsx` and `frontend/src/components/ViajeEnCurso.test.tsx`.
 
 ### Implementation for User Story 4
 
@@ -106,7 +106,7 @@ El frontend Next.js, Vitest, ESLint y sus convenciones ya existen. No se requier
 - [x] T032 [US4] Show the driver's M3 rating summary in the existing state-control screen without adding a new route in `frontend/src/components/ControlEstado.tsx`.
 - [ ] T033 [US4] Offer client rating after a confirmed completed trip and submit the M6 trip ID and client ID to M3 in `frontend/src/components/ViajeEnCurso.tsx`.
 
-**Checkpoint**: The app reads and writes ratings only through M3; it does not call M2.
+**Checkpoint**: The app reads and writes ratings only through M3; it does not call M2. The demo now shows and submits a mock rating after a simulated completion; T033 remains open until M6 can confirm a real completed trip and provide its authorized trip/client IDs.
 
 ## Phase 7: User Story 5 — distinguir demo de integración real (Priority: P2)
 
