@@ -6,7 +6,10 @@ import {
 } from "./api.m5";
 import { uid } from "../mocks/ids.mock";
 
-const M5 = "http://m5.test";
+vi.mock("next/dist/compiled/server-only", () => ({}));
+
+const M5_ORIGIN = "http://m5.test";
+const M5 = M5_ORIGIN;
 const opciones = { apiUrl: M5, token: "token-m5" };
 
 const cuerpo: CuerpoRespuestaOferta = {
@@ -33,19 +36,22 @@ function primeraLlamada(fetchSimulado: ReturnType<typeof simularRespuesta>) {
 }
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
 
 describe("responderOferta (M5)", () => {
-  it("hace POST a /ofertas/{oferta_id}/responder con el cuerpo y el token explícito", async () => {
+  it("hace POST a /api/v1/ofertas/{oferta_id}/responder con el cuerpo y el token explícito", async () => {
     const fetchSimulado = simularRespuesta(200, { repetida: false });
 
     const resultado = await responderOferta(cuerpo, opciones);
 
     const { url, init } = primeraLlamada(fetchSimulado);
-    expect(url.origin).toBe(M5);
-    expect(url.pathname).toBe(`/ofertas/${cuerpo.oferta_id}/responder`);
+    expect(url.origin).toBe(M5_ORIGIN);
+    expect(url.pathname).toBe(`/api/v1/ofertas/${cuerpo.oferta_id}/responder`);
     expect(init.method).toBe("POST");
+    expect(init.signal).toBeInstanceOf(AbortSignal);
 
     const headers = new Headers(init.headers);
     expect(headers.get("Authorization")).toBe("Bearer token-m5");
@@ -56,13 +62,50 @@ describe("responderOferta (M5)", () => {
     expect(resultado).toEqual({ repetida: false });
   });
 
+  it("envía solo los campos obligatorios del contrato M5", async () => {
+    const fetchSimulado = simularRespuesta(200, { repetida: false });
+    const cuerpoConCamposExtra = {
+      ...cuerpo,
+      id_conductor: uid(15),
+      campo_inventado: "no debe viajar",
+    } as CuerpoRespuestaOferta;
+
+    await responderOferta(cuerpoConCamposExtra, opciones);
+
+    const body = JSON.parse(
+      primeraLlamada(fetchSimulado).init.body as string
+    ) as Record<string, unknown>;
+    expect(body).toEqual(cuerpo);
+    expect(body).not.toHaveProperty("id_conductor");
+    expect(body).not.toHaveProperty("campo_inventado");
+  });
+
   it("normaliza la barra final de la URL base de M5", async () => {
     const fetchSimulado = simularRespuesta(200, { repetida: true });
 
     await responderOferta(cuerpo, { ...opciones, apiUrl: `${M5}/` });
 
     const { url } = primeraLlamada(fetchSimulado);
-    expect(url.pathname).toBe(`/ofertas/${cuerpo.oferta_id}/responder`);
+    expect(url.pathname).toBe(`/api/v1/ofertas/${cuerpo.oferta_id}/responder`);
+  });
+
+  it("no duplica /api/v1 si la URL base ya incluye el prefijo", async () => {
+    const fetchSimulado = simularRespuesta(200, { repetida: false });
+
+    await responderOferta(cuerpo, { ...opciones, apiUrl: `${M5}/api/v1/` });
+
+    const { url } = primeraLlamada(fetchSimulado);
+    expect(url.pathname).toBe(`/api/v1/ofertas/${cuerpo.oferta_id}/responder`);
+  });
+
+  it("usa M5_API_URL como URL base server-only cuando no se pasa apiUrl", async () => {
+    vi.stubEnv("M5_API_URL", `${M5}/`);
+    const fetchSimulado = simularRespuesta(200, { repetida: false });
+
+    await responderOferta(cuerpo, { token: "token-m5" });
+
+    const { url } = primeraLlamada(fetchSimulado);
+    expect(url.pathname).toBe(`/api/v1/ofertas/${cuerpo.oferta_id}/responder`);
   });
 
   it.each([false, true])("devuelve repetida=%s ante un 200", async (repetida) => {
@@ -79,30 +122,96 @@ describe("responderOferta (M5)", () => {
     });
   });
 
-  it.each([400, 401, 403, 404, 409, 410, 429, 503])(
-    "convierte el status %i en ErrorApi conservando status, código y mensaje",
-    async (status) => {
+  it.each([
+    [400, "documentado"],
+    [401, "documentado"],
+    [403, "documentado"],
+    [404, "documentado"],
+    [409, "documentado"],
+    [410, "documentado"],
+    [429, "defensivo"],
+    [503, "defensivo"],
+  ] as const)(
+    "convierte el status %i en un ErrorM5 %s conservando código y mensaje",
+    async (status, origen) => {
       simularRespuesta(status, {
         codigo: "CODIGO_M5",
         mensaje: "Error de prueba de M5",
       });
 
       await expect(responderOferta(cuerpo, opciones)).rejects.toMatchObject({
-        name: "ErrorApi",
+        name: "ErrorM5",
         status,
         codigo: "CODIGO_M5",
+        origen,
         message: "Error de prueba de M5",
       });
     }
   );
 
-  it("lanza ErrorApi con status 0 si falla la conexión", async () => {
+  it("conserva type, codigo y motivo del conflicto 409 de M5", async () => {
+    simularRespuesta(409, {
+      type: "urn:m5:problema:solicitud-no-disponible",
+      title: "Solicitud no disponible",
+      status: 409,
+      codigo: "solicitud_no_disponible",
+      motivo: "ya_asignada",
+    });
+
+    await expect(responderOferta(cuerpo, opciones)).rejects.toMatchObject({
+      name: "ErrorM5",
+      status: 409,
+      codigo: "solicitud_no_disponible",
+      motivo: "ya_asignada",
+      tipo: "urn:m5:problema:solicitud-no-disponible",
+      message: "Solicitud no disponible",
+    });
+  });
+
+  it("rechaza un 200 cuyo resultado no incluye repetida booleana", async () => {
+    simularRespuesta(200, { repetida: "false" });
+
+    await expect(responderOferta(cuerpo, opciones)).rejects.toMatchObject({
+      name: "ErrorM5",
+      status: 502,
+      codigo: "RESPUESTA_INCONSISTENTE",
+    });
+  });
+
+  it("lanza ErrorM5 con status 0 si falla la conexión", async () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("sin red")));
 
     await expect(responderOferta(cuerpo, opciones)).rejects.toMatchObject({
-      name: "ErrorApi",
+      name: "ErrorM5",
       status: 0,
+      origen: "local",
     });
+  });
+
+  it("aborta y no reintenta si M5 supera el tiempo límite", async () => {
+    vi.useFakeTimers();
+    const fetchSimulado = vi.fn(
+      (_url: string, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => {
+            reject(new DOMException("Aborted", "AbortError"));
+          });
+        })
+    );
+    vi.stubGlobal("fetch", fetchSimulado);
+
+    const solicitud = responderOferta(cuerpo, opciones);
+    const resultado = expect(solicitud).rejects.toMatchObject({
+      name: "ErrorM5",
+      status: 0,
+      codigo: "TIEMPO_AGOTADO",
+      origen: "local",
+    });
+
+    await vi.runAllTimersAsync();
+    await resultado;
+
+    expect(fetchSimulado).toHaveBeenCalledTimes(1);
   });
 
   it.each([
@@ -117,7 +226,7 @@ describe("responderOferta (M5)", () => {
       await expect(
         responderOferta({ ...cuerpo, [campo]: valor }, opciones)
       ).rejects.toMatchObject({
-        name: "ErrorApi",
+        name: "ErrorM5",
         status: 400,
         codigo: "ID_INVALIDO",
       });
@@ -134,7 +243,7 @@ describe("responderOferta (M5)", () => {
         opciones
       )
     ).rejects.toMatchObject({
-      name: "ErrorApi",
+      name: "ErrorM5",
       status: 400,
       codigo: "RESPUESTA_INVALIDA",
     });
@@ -147,7 +256,7 @@ describe("responderOferta (M5)", () => {
     await expect(
       responderOferta(cuerpo, { ...opciones, token: "" })
     ).rejects.toMatchObject({
-      name: "ErrorApi",
+      name: "ErrorM5",
       status: 401,
       codigo: "TOKEN_REQUERIDO",
     });
@@ -160,7 +269,7 @@ describe("responderOferta (M5)", () => {
     await expect(
       responderOferta(cuerpo, { token: "token-m5", apiUrl: "" })
     ).rejects.toMatchObject({
-      name: "ErrorApi",
+      name: "ErrorM5",
       status: 0,
       codigo: "M5_NO_CONFIGURADO",
     });

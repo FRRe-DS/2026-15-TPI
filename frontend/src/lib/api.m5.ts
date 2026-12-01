@@ -1,10 +1,19 @@
+// Marcador que Next resuelve a vacío en servidor y a error en cliente.
+import "next/dist/compiled/server-only";
+
 import { ErrorApi } from "./api";
 import { esUuid } from "./ids";
 
-/** Respuesta admitida por el contrato M5 1.5.0 para responder una oferta. */
+/** Tiempo máximo de espera de M5. No hay reintentos automáticos. */
+const TIEMPO_LIMITE_MS = 10_000;
+
+/** Estados que documenta el contrato M5 1.5.3 para esta operación. */
+const ESTADOS_DOCUMENTADOS_M5 = new Set([400, 401, 403, 404, 409, 410]);
+
+/** Respuesta admitida por el contrato M5 1.5.3 para responder una oferta. */
 export type RespuestaOferta = "aceptado" | "rechazado";
 
-/** Cuerpo obligatorio de `POST /ofertas/{oferta_id}/responder`. */
+/** Cuerpo obligatorio de `POST /api/v1/ofertas/{oferta_id}/responder`. */
 export interface CuerpoRespuestaOferta {
   solicitud_id: string;
   oferta_id: string;
@@ -24,52 +33,141 @@ export interface OpcionesM5 {
   apiUrl?: string;
 }
 
+/** Clasifica el error según el contrato M5, una respuesta defensiva o una validación local. */
+export type OrigenErrorM5 = "documentado" | "defensivo" | "local";
+
+/**
+ * Error de M5 con los datos que publica el contrato `application/problem+json`.
+ * Para 409, `motivo` distingue `ya_asignada`, `solicitud_cancelada` y
+ * `ya_aceptada`; para 410, `codigo` identifica `oferta_no_vigente`.
+ */
+export class ErrorM5 extends ErrorApi {
+  readonly tipo?: string;
+  readonly motivo?: string;
+  /** Distingue los errores del contrato de los defensivos y de los locales. */
+  readonly origen: OrigenErrorM5;
+
+  constructor(
+    status: number,
+    mensaje: string,
+    detalles: {
+      codigo?: string;
+      tipo?: string;
+      motivo?: string;
+      origen?: OrigenErrorM5;
+    } = {}
+  ) {
+    super(status, mensaje, detalles.codigo);
+    this.name = "ErrorM5";
+    this.tipo = detalles.tipo;
+    this.motivo = detalles.motivo;
+    this.origen = detalles.origen ?? "local";
+  }
+}
+
+interface ProblemaM5 {
+  type?: unknown;
+  title?: unknown;
+  detail?: unknown;
+  mensaje?: unknown;
+  codigo?: unknown;
+  code?: unknown;
+  motivo?: unknown;
+}
+
 function resolverApiUrl(apiUrl?: string): string {
   const crudo = apiUrl ?? process.env.M5_API_URL;
   if (!crudo?.trim()) {
-    throw new ErrorApi(0, "Falta configurar la URL de M5.", "M5_NO_CONFIGURADO");
+    throw new ErrorM5(0, "Falta configurar la URL de M5.", {
+      codigo: "M5_NO_CONFIGURADO",
+    });
   }
-  return crudo.replace(/\/+$/, "");
+
+  const base = crudo.replace(/\/+$/, "");
+  return base.endsWith("/api/v1") ? base : `${base}/api/v1`;
 }
 
 /** Corta antes de pedir: un id que no es UUID no llega a la URL. */
-function exigirUuid(valor: string, descripcion: string): string {
+function exigirUuid(valor: unknown, descripcion: string): string {
   if (!esUuid(valor)) {
-    throw new ErrorApi(400, `El id ${descripcion} no es un UUID válido.`, "ID_INVALIDO");
+    throw new ErrorM5(
+      400,
+      `El id ${descripcion} no es un UUID válido.`,
+      { codigo: "ID_INVALIDO" }
+    );
   }
   return valor;
 }
 
 function exigirToken(token: string | undefined): string {
-  if (!token?.trim()) {
-    throw new ErrorApi(
+  if (typeof token !== "string" || !token.trim()) {
+    throw new ErrorM5(
       401,
       "Se requiere un token explícito para responder la oferta en M5.",
-      "TOKEN_REQUERIDO"
+      { codigo: "TOKEN_REQUERIDO" }
     );
   }
   return token;
 }
 
-async function leerError(response: Response): Promise<ErrorApi> {
+async function leerError(response: Response): Promise<ErrorM5> {
   let mensaje = `Error HTTP ${response.status}`;
   let codigo: string | undefined;
+  let tipo: string | undefined;
+  let motivo: string | undefined;
 
   try {
-    const cuerpo = await response.json();
+    const cuerpo = (await response.json()) as ProblemaM5 | null;
     if (cuerpo && typeof cuerpo === "object") {
-      if (typeof cuerpo.mensaje === "string") mensaje = cuerpo.mensaje;
-      else if (typeof cuerpo.detail === "string") mensaje = cuerpo.detail;
+      if (typeof cuerpo.detail === "string") mensaje = cuerpo.detail;
       else if (typeof cuerpo.title === "string") mensaje = cuerpo.title;
+      else if (typeof cuerpo.mensaje === "string") mensaje = cuerpo.mensaje;
 
+      if (typeof cuerpo.type === "string") tipo = cuerpo.type;
       if (typeof cuerpo.codigo === "string") codigo = cuerpo.codigo;
       else if (typeof cuerpo.code === "string") codigo = cuerpo.code;
+      if (typeof cuerpo.motivo === "string") motivo = cuerpo.motivo;
     }
   } catch {
     mensaje = response.statusText || mensaje;
   }
 
-  return new ErrorApi(response.status, mensaje, codigo);
+  const origen: OrigenErrorM5 = ESTADOS_DOCUMENTADOS_M5.has(response.status)
+    ? "documentado"
+    : "defensivo";
+
+  return new ErrorM5(response.status, mensaje, {
+    codigo,
+    tipo,
+    motivo,
+    origen,
+  });
+}
+
+async function leerResultado(
+  response: Response
+): Promise<ResultadoRespuestaOferta> {
+  let cuerpo: unknown;
+
+  try {
+    cuerpo = await response.json();
+  } catch {
+    throw new ErrorM5(502, "M5 devolvió una respuesta que no es JSON.", {
+      codigo: "RESPUESTA_INCONSISTENTE",
+    });
+  }
+
+  if (
+    !cuerpo ||
+    typeof cuerpo !== "object" ||
+    typeof (cuerpo as { repetida?: unknown }).repetida !== "boolean"
+  ) {
+    throw new ErrorM5(502, "M5 devolvió un resultado inválido.", {
+      codigo: "RESPUESTA_INCONSISTENTE",
+    });
+  }
+
+  return { repetida: (cuerpo as { repetida: boolean }).repetida };
 }
 
 /**
@@ -83,39 +181,67 @@ export async function responderOferta(
   cuerpo: CuerpoRespuestaOferta,
   opciones: OpcionesM5
 ): Promise<ResultadoRespuestaOferta> {
+  if (!cuerpo || typeof cuerpo !== "object") {
+    throw new ErrorM5(400, "El cuerpo de la respuesta de la oferta es inválido.", {
+      codigo: "CUERPO_INVALIDO",
+    });
+  }
+
   const ofertaId = exigirUuid(cuerpo.oferta_id, "de la oferta");
-  exigirUuid(cuerpo.solicitud_id, "de la solicitud");
-  exigirUuid(cuerpo.conductor_id, "del conductor");
+  const solicitudId = exigirUuid(cuerpo.solicitud_id, "de la solicitud");
+  const conductorId = exigirUuid(cuerpo.conductor_id, "del conductor");
 
   if (cuerpo.respuesta !== "aceptado" && cuerpo.respuesta !== "rechazado") {
-    throw new ErrorApi(
+    throw new ErrorM5(
       400,
       "La respuesta de la oferta debe ser 'aceptado' o 'rechazado'.",
-      "RESPUESTA_INVALIDA"
+      { codigo: "RESPUESTA_INVALIDA" }
     );
   }
 
-  const token = exigirToken(opciones.token);
-  const apiUrl = resolverApiUrl(opciones.apiUrl);
+  const token = exigirToken(opciones?.token);
+  const apiUrl = resolverApiUrl(opciones?.apiUrl);
+  const cuerpoContrato = {
+    solicitud_id: solicitudId,
+    oferta_id: ofertaId,
+    conductor_id: conductorId,
+    respuesta: cuerpo.respuesta,
+  };
 
-  let response: Response;
+  const controlador = new AbortController();
+  const temporizador = setTimeout(
+    () => controlador.abort(),
+    TIEMPO_LIMITE_MS
+  );
+
   try {
-    response = await fetch(`${apiUrl}/ofertas/${ofertaId}/responder`, {
+    const response = await fetch(`${apiUrl}/ofertas/${ofertaId}/responder`, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${token}`,
         Accept: "application/json",
         "Content-Type": "application/json",
       },
-      body: JSON.stringify(cuerpo),
+      body: JSON.stringify(cuerpoContrato),
+      signal: controlador.signal,
     });
-  } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : String(err);
-    throw new ErrorApi(0, `Error de conexión con M5: ${msg}`);
-  }
 
-  if (!response.ok) throw await leerError(response);
-  return (await response.json()) as ResultadoRespuestaOferta;
+    if (!response.ok) throw await leerError(response);
+    return await leerResultado(response);
+  } catch (err: unknown) {
+    if (err instanceof ErrorM5) throw err;
+
+    if (controlador.signal.aborted) {
+      throw new ErrorM5(0, "M5 no respondió dentro del tiempo límite.", {
+        codigo: "TIEMPO_AGOTADO",
+      });
+    }
+
+    const msg = err instanceof Error ? err.message : String(err);
+    throw new ErrorM5(0, `Error de conexión con M5: ${msg}`);
+  } finally {
+    clearTimeout(temporizador);
+  }
 }
 
 /** Alias explícito para el llamador que quiera distinguir el cliente de M5. */
