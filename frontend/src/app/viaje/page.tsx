@@ -5,9 +5,16 @@ import {
   ErrorApi,
   actualizarEstado,
   calificarCliente as calificarClienteM3,
-  listarSolicitudes,
 } from "../../lib/api";
 import { NOMBRE_COOKIE_SESION, leerSesion } from "../../lib/sesion";
+import {
+  buscarViajePorSolicitud,
+  type ViajeM6,
+} from "../../lib/api.m6";
+import {
+  obtenerCredencialM6,
+  verificarOfertaAceptadaM5,
+} from "../../lib/credencialM6";
 import {
   MOCK_ESTADOS_CONDUCTOR,
   MOCK_SOLICITUDES,
@@ -25,6 +32,23 @@ export const dynamic = "force-dynamic";
 
 function usaMocks(): boolean {
   return process.env.USE_MOCK === "true";
+}
+
+function mensajeDe(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function viajeDesdeM6(viaje: ViajeM6, idConductor: string): ViajeDetalle {
+  return {
+    id: viaje.requestId,
+    id_viaje: viaje.id,
+    id_solicitud: viaje.requestId,
+    id_cliente: viaje.clientId,
+    id_conductor: idConductor,
+    estado: "OCUPADO",
+    origen: viaje.originAddress,
+    destino: viaje.destinationAddress,
+  };
 }
 
 async function finalizarViajeMock(
@@ -166,23 +190,45 @@ export default async function Page({
     }
 
     try {
-      const solicitudes = await listarSolicitudes(sesion.idConductor, {
-        token,
-        estado: "ACEPTADO",
-      });
-      const activa = oferta
-        ? solicitudes.find(
-            (s) => s.oferta_id === oferta && s.estado === "ACEPTADO",
-          )
-        : solicitudes.find((s) => s.estado === "ACEPTADO");
-      if (oferta && !activa) {
-        error = "La oferta indicada no existe o no está aceptada para este conductor.";
-      } else if (activa) {
+      // La oferta es solo el selector que llega por URL. No se toma como
+      // prueba de aceptación: M3 no registra la respuesta de la oferta y el
+      // navegador puede modificar el query. La aceptación debe verificarse
+      // server-side contra el conductor autenticado (T002/M5).
+      if (!oferta) {
         error =
-          "No se puede mostrar el viaje real: falta una correlación autorizada entre la oferta aceptada y el tripId de M6.";
+          "No se puede mostrar el viaje real: falta la oferta aceptada verificable. Abrí el viaje desde la oferta aceptada.";
+      } else {
+        const aceptada = await verificarOfertaAceptadaM5(
+          oferta,
+          sesion.idConductor,
+        );
+
+        if (!aceptada) {
+          error =
+            "No se puede mostrar el viaje real: no existe una oferta aceptada verificable para el conductor autenticado.";
+        } else if (
+          aceptada.oferta_id !== oferta ||
+          aceptada.id_conductor !== sesion.idConductor
+        ) {
+          error =
+            "No se puede mostrar el viaje real: la aceptación verificada no corresponde a la oferta solicitada y al conductor autenticado.";
+        } else {
+          const credencial = obtenerCredencialM6();
+          const correlacion = await buscarViajePorSolicitud(
+            aceptada.solicitud_id,
+            credencial,
+          );
+
+          if (!correlacion) {
+            error =
+              "No se puede mostrar el viaje real: no existe una correlación autorizada y exacta entre la solicitud aceptada y un viaje activo de M6.";
+          } else {
+            viaje = viajeDesdeM6(correlacion.datos, sesion.idConductor);
+          }
+        }
       }
     } catch (err: unknown) {
-      error = err instanceof Error ? err.message : String(err);
+      error = `No se puede mostrar el viaje real: ${mensajeDe(err)}`;
     }
   }
 
