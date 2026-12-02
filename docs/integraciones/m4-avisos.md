@@ -5,7 +5,7 @@ M4 (Disponibilidad y Despacho) guarda una proyección del estado operativo y de 
 | Cuándo | Qué envía M3 | A qué ruta de M4 |
 |---|---|---|
 | El conductor cambia de estado (`PATCH /conductores/{id}/estado`) | `connected`, `available`, `event_id` y `timestamp_evento` | `PUT /api/v1/conductores/{id}/estado-operativo` |
-| Se fija la ubicación del conductor (coordenadas en el mismo `PATCH`, o la ubicación simulada al salir de `DESCONECTADO`) | `latitud`, `longitud` y `timestamp_ubicacion` | `PUT /api/v1/conductores/{id}/ubicacion` |
+| Se fija la ubicación del conductor (coordenadas en el mismo `PATCH`, o al salir de `DESCONECTADO` sin coordenadas: la simulada, o la última con la fecha renovada) | `latitud`, `longitud` y `timestamp_ubicacion` | `PUT /api/v1/conductores/{id}/ubicacion` |
 
 Contrato de M4: `openapi.yml` 1.0.0 del repo `FRRe-DS/2026-03-TPI`. M4 pide `event_id` y `timestamp_evento` como opcionales «hasta que M3 confirme que los enviará»: M3 **los envía siempre**, para que M4 deduplique reintentos y descarte eventos fuera de orden. La ubicación no admite `event_id` (`additionalProperties: false`); M4 la ordena por su timestamp.
 
@@ -26,7 +26,7 @@ El aviso se guarda en la tabla `aviso_m4` **dentro de la misma transacción** qu
 
 - **Un pendiente por conductor y tipo.** Cada PUT reemplaza el estado completo, así que si M4 está caído y el conductor cambia varias veces, solo se envía el último. El aviso nuevo toma un `event_id` nuevo y reinicia los reintentos.
 - **Reintentos.** Ante una falla pasajera se reintenta a los 2, 4, 8, 16 y 32 segundos. Un sexto fallo deja el aviso en `FALLIDO`.
-- **Varias instancias.** Cada una reserva los avisos que toma (`FOR UPDATE SKIP LOCKED` y una reserva de 60 s), así que no se envían dos veces. Si una instancia se cae, la reserva vence y otra los retoma. Si M4 responde tan lento que un lote supera la reserva, otra instancia puede reenviar un aviso: M4 lo tolera porque repite el mismo `event_id` (estado) o el mismo timestamp (ubicación).
+- **Varias instancias.** Cada una reserva los avisos que toma (`FOR UPDATE SKIP LOCKED` y una reserva que cubre el peor caso del lote: `20 × 4 × M4_TIMEOUT_SEGUNDOS + 10 s`, con un mínimo de 60 s), así que no se envían dos veces. Si una instancia se cae, la reserva vence y otra los retoma. Si aun así un lote supera la reserva, otra instancia puede reenviar un aviso: M4 lo tolera porque repite el mismo `event_id` (estado) o el mismo timestamp (ubicación).
 - **Orden.** En un mismo instante el estado operativo sale antes que la ubicación. Si un envío viejo llegara después de uno nuevo, M4 lo rechaza con `409` por su timestamp y M3 lo da por descartado.
 
 ### Qué hace M3 con cada respuesta
@@ -37,8 +37,16 @@ El aviso se guarda en la tabla `aviso_m4` **dentro de la misma transacción** qu
 | `409` | `DESCARTADO`: M4 ya tiene un dato igual o más nuevo |
 | `401` | Renueva el token y repite una vez; si vuelve a fallar, reintenta |
 | `408`, `429`, `5xx`, timeout, conexión rechazada, M1 sin token | Reintenta |
-| `404` en la ubicación | Reintenta: puede faltar que llegue antes el estado operativo |
+| `404` en la ubicación | Reintenta y **reencola el estado operativo actual** del conductor: M4 no lo conoce (se reinició, o el aviso de estado se agotó) y lo exige antes de aceptar una ubicación |
 | `400`, `403`, `404` (estado), `422` | `FALLIDO` sin reintentar |
+
+### Retención
+
+Un trabajador purga el outbox cada 5 minutos: borra los avisos que ya no están pendientes, los de estado operativo con más de 7 días y los de ubicación con más de 10 minutos. Los pendientes no se tocan. Cada tipo tiene una sola ventana para todos sus estados, así se borra primero lo más viejo y el reencolado de abajo nunca ve un `FALLIDO` viejo como si fuera el último. Sin purga, el movimiento simulado dejaría una fila por conductor cada pocos segundos.
+
+### Al apagar
+
+Al detener la API el trabajador corta el lote en curso entre un aviso y otro: los que faltan quedan reservados, sin sumar un intento, y los retoma otra instancia cuando vence la reserva. Si un envío sigue en curso pasados 10 s, el cliente HTTP no se cierra a la fuerza.
 
 ## Configuración
 
@@ -66,23 +74,19 @@ WHERE estado = 'FALLIDO'
 ORDER BY ocurrido_en DESC;
 ```
 
-Cuando M4 vuelve a estar disponible, para reencolar el último `FALLIDO` de cada conductor y tipo (si ya hay uno pendiente, no lo toca):
+Cuando M4 vuelve a estar disponible, para reencolar el `FALLIDO` de cada conductor y tipo **solo si es el aviso más reciente** (si después hubo uno pendiente, enviado o descartado, no lo toca: reenviaría un dato viejo):
 
 ```sql
 UPDATE aviso_m4
 SET estado = 'PENDIENTE', intentos = 0, proximo_intento = now(), reservado_hasta = NULL,
     ultimo_error = NULL, id_evento = gen_random_uuid(), fecha_act = now()
 WHERE id_aviso IN (
-    SELECT DISTINCT ON (id_conductor, tipo) id_aviso
-    FROM aviso_m4 AS fallido
-    WHERE estado = 'FALLIDO'
-      AND NOT EXISTS (
-          SELECT 1 FROM aviso_m4 AS pendiente
-          WHERE pendiente.id_conductor = fallido.id_conductor
-            AND pendiente.tipo = fallido.tipo
-            AND pendiente.estado = 'PENDIENTE'
-      )
-    ORDER BY id_conductor, tipo, ocurrido_en DESC
+    SELECT id_aviso FROM (
+        SELECT DISTINCT ON (id_conductor, tipo) id_aviso, estado
+        FROM aviso_m4
+        ORDER BY id_conductor, tipo, ocurrido_en DESC, fecha_alta DESC
+    ) AS ultimo
+    WHERE ultimo.estado = 'FALLIDO'
 );
 ```
 
