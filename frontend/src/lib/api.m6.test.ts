@@ -513,6 +513,38 @@ describe("acciones de M6", () => {
     expect(resultado.etag).toBe('"version-8"');
   });
 
+  it("completarViaje admite la forma 4.1.0 con coordenadas finales", async () => {
+    const fetchSimulado = responder(200, { id: tripId, state: "COMPLETED" });
+
+    await completarViaje(
+      tripId,
+      { finalLatitude: -27.4511, finalLongitude: -58.9867 },
+      opciones
+    );
+
+    const { init } = primeraLlamada(fetchSimulado);
+    expect(JSON.parse(init.body as string)).toEqual({
+      finalLatitude: -27.4511,
+      finalLongitude: -58.9867,
+    });
+  });
+
+  it("rechaza coordenadas finales inválidas antes de llamar a M6", async () => {
+    const fetchSimulado = responder(200, { id: tripId, state: "COMPLETED" });
+
+    await expect(
+      completarViaje(
+        tripId,
+        { finalLatitude: 120, finalLongitude: -58.9867 },
+        opciones
+      )
+    ).rejects.toMatchObject({
+      status: 400,
+      codigo: "DATOS_FINALIZACION_INVALIDOS",
+    });
+    expect(fetchSimulado).not.toHaveBeenCalled();
+  });
+
   it("cancelarViaje envía {reason} con su propia clave de idempotencia", async () => {
     const fetchSimulado = responder(200, { id: tripId, state: "CANCELLED" });
 

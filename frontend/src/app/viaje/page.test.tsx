@@ -261,7 +261,7 @@ describe("Página de Viaje (Server Component)", () => {
     expect(buscarViaje).not.toHaveBeenCalled();
   });
 
-  it("bloquea el viaje real si T001 no entrega una credencial M6 autorizada", async () => {
+  it("bloquea el viaje real si la sesión no tiene el rol CONDUCTOR de M6", async () => {
     process.env.USE_MOCK = "false";
     simularCookie(tokenVigente());
 
@@ -278,8 +278,8 @@ describe("Página de Viaje (Server Component)", () => {
     );
 
     expect(buscarViaje).not.toHaveBeenCalled();
-    expect(screen.getByRole("alert")).toHaveTextContent(/T001/i);
-    expect(screen.getByRole("alert")).toHaveTextContent(/credencial.*M6/i);
+    expect(screen.getByRole("alert")).toHaveTextContent(/rol CONDUCTOR/i);
+    expect(screen.getByRole("alert")).toHaveTextContent(/M6/i);
     expect(screen.queryByText(/Viaje #00009001/i)).not.toBeInTheDocument();
     expect(
       screen.queryByRole("heading", { name: /calificá al cliente/i }),

@@ -39,15 +39,21 @@ export async function obtenerToken(opciones?: ObtenerTokenOpciones): Promise<str
   const username = opciones?.username ?? process.env.TEST_USER ?? "";
   const password = opciones?.password ?? process.env.TEST_PASSWORD ?? "";
 
+  if (!clientId.trim()) {
+    throw new ErrorAutenticacion("Falta configurar el cliente de Keycloak.");
+  }
+
   const endpoint = `${keycloakUrl}/realms/${realm}/protocol/openid-connect/token`;
 
+  // El cliente público de password grant (`m3-desarrollo`) no lleva secreto;
+  // el cliente local `m3-api` sí. `m3-front` no se usa en este flujo.
   const body = new URLSearchParams({
     grant_type: "password",
     client_id: clientId,
-    client_secret: clientSecret,
     username,
     password,
   });
+  if (clientSecret.trim()) body.set("client_secret", clientSecret);
 
   let response: Response;
   try {

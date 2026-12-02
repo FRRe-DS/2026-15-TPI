@@ -182,6 +182,15 @@ services:
       KEYCLOAK_REALM: ${KEYCLOAK_REALM:-m3}
       KEYCLOAK_CLIENT_ID: ${KEYCLOAK_M3_CLIENT_ID:-m3-api}
       KEYCLOAK_CLIENT_SECRET: ${KEYCLOAK_M3_CLIENT_SECRET}
+      # Keycloak compartido de M5/M6. Puede apuntar a otra instancia que la del
+      # realm local m3; M5_KEYCLOAK_URL vacío cae a KEYCLOAK_URL.
+      M5_KEYCLOAK_URL: ${M5_KEYCLOAK_URL:-}
+      M5_KEYCLOAK_REALM: ${M5_KEYCLOAK_REALM:-ds-2026-realm}
+      M5_CLIENT_ID: ${M5_CLIENT_ID:-grupo-02}
+      M5_CLIENT_SECRET: ${M5_CLIENT_SECRET:-}
+      M5_AUDIENCE: ${M5_AUDIENCE:-grupo-13}
+      M5_API_URL: ${M5_API_URL:-}
+      M6_API_URL: ${M6_API_URL:-}
       TEST_USER: ${M3_OPERADOR_USERNAME}
       TEST_PASSWORD: ${M3_OPERADOR_PASSWORD}
       USE_MOCK: ${USE_MOCK:-false}

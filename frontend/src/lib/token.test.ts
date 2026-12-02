@@ -52,6 +52,24 @@ describe("obtenerToken (Keycloak)", () => {
     expect(params.get("password")).toBe("password_test");
   });
 
+  it("omite client_secret cuando KEYCLOAK_CLIENT_SECRET está vacío", async () => {
+    process.env.KEYCLOAK_CLIENT_SECRET = "";
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        access_token: "mock-token-public",
+        expires_in: 300,
+      }),
+    });
+    vi.stubGlobal("fetch", mockFetch);
+
+    await obtenerToken();
+
+    const [, options] = mockFetch.mock.calls[0];
+    const params = new URLSearchParams(options.body);
+    expect(params.has("client_secret")).toBe(false);
+  });
+
   it("reutiliza el token en caché hasta su vencimiento", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-10-22T10:00:00Z"));

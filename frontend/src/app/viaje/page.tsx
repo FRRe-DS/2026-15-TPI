@@ -213,7 +213,7 @@ export default async function Page({
           error =
             "No se puede mostrar el viaje real: la aceptación verificada no corresponde a la oferta solicitada y al conductor autenticado.";
         } else {
-          const credencial = obtenerCredencialM6();
+          const credencial = obtenerCredencialM6(token);
           const correlacion = await buscarViajePorSolicitud(
             aceptada.solicitud_id,
             credencial,
