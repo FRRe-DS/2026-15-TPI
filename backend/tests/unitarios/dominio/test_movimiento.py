@@ -102,3 +102,36 @@ def test_merodear_muchos_pasos_nunca_sale_del_recuadro() -> None:
     for _ in range(5_000):
         posicion, rumbo = merodear(posicion, rumbo, 35, azar)
         assert RECUADRO_RESISTENCIA.contiene(posicion)
+
+
+@pytest.mark.parametrize(
+    "posicion",
+    [
+        Punto(90, 0),
+        Punto(-90, 10),
+        Punto(89.9999, 0),
+        Punto(-27.45, 180),
+        Punto(-27.45, -180),
+        Punto(0, 179.9999),
+    ],
+)
+def test_merodear_en_el_borde_del_planeta_nunca_devuelve_un_punto_fuera_de_rango(posicion) -> None:
+    # El cliente puede informar cualquier coordenada válida, también las de los bordes.
+    azar = random.Random(11)
+    rumbo = 0.0
+
+    for _ in range(1_000):
+        posicion, rumbo = merodear(posicion, rumbo, 20, azar)
+        assert -90 <= posicion.latitud <= 90
+        assert -180 <= posicion.longitud <= 180
+
+
+def test_se_mueven_los_conductores_conectados_disponibles_y_ocupados() -> None:
+    from app.dominio.conductor import EstadoConductor
+    from app.dominio.movimiento import ESTADOS_QUE_SE_MUEVEN
+
+    assert ESTADOS_QUE_SE_MUEVEN == {
+        EstadoConductor.CONECTADO,
+        EstadoConductor.DISPONIBLE,
+        EstadoConductor.OCUPADO,
+    }

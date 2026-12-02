@@ -9,6 +9,12 @@ import math
 from dataclasses import dataclass
 from typing import Protocol
 
+from app.dominio.conductor import EstadoConductor
+
+# Un conductor desconectado no tiene app activa: su última ubicación queda como está.
+ESTADOS_QUE_SE_MUEVEN = frozenset(
+    {EstadoConductor.CONECTADO, EstadoConductor.DISPONIBLE, EstadoConductor.OCUPADO}
+)
 METROS_POR_GRADO = 111_000.0
 GIRO_MAXIMO_GRADOS = 30.0
 
@@ -80,6 +86,10 @@ def avanzar_hacia(origen: Punto, destino: Punto, metros: float) -> Punto:
     return _desplazar(origen, hacia_el_norte * proporcion, hacia_el_este * proporcion)
 
 
+def _es_coordenada_valida(punto: Punto) -> bool:
+    return -90 <= punto.latitud <= 90 and -180 <= punto.longitud <= 180
+
+
 def _paso_con_rumbo(posicion: Punto, rumbo_grados: float, metros: float) -> Punto:
     angulo = math.radians(rumbo_grados)
     return _desplazar(posicion, metros * math.cos(angulo), metros * math.sin(angulo))
@@ -94,12 +104,19 @@ def merodear(
 ) -> tuple[Punto, float]:
     """Un paso de paseo aleatorio: conserva el rumbo con un giro chico y rebota en el borde."""
     rumbo = (rumbo_grados + azar.uniform(-GIRO_MAXIMO_GRADOS, GIRO_MAXIMO_GRADOS)) % 360
+    # Una ubicación fuera del recuadro (informada por el cliente) no tiene borde que respetar,
+    # pero ningún paso puede salirse del planeta: cerca de los polos o del antimeridiano un
+    # paso daría una latitud o longitud imposible.
+    estaba_dentro = recuadro.contiene(posicion)
+
+    def permitido(punto: Punto) -> bool:
+        return _es_coordenada_valida(punto) and (recuadro.contiene(punto) or not estaba_dentro)
+
     nuevo = _paso_con_rumbo(posicion, rumbo, metros)
-    if recuadro.contiene(nuevo) or not recuadro.contiene(posicion):
-        # Una ubicación fuera del recuadro (informada por el cliente) no tiene borde que respetar.
+    if permitido(nuevo):
         return nuevo, rumbo
     rumbo_de_vuelta = (rumbo + 180) % 360
     de_vuelta = _paso_con_rumbo(posicion, rumbo_de_vuelta, metros)
-    if recuadro.contiene(de_vuelta):
+    if permitido(de_vuelta):
         return de_vuelta, rumbo_de_vuelta
     return posicion, rumbo_de_vuelta
