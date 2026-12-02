@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   responderOferta,
   responderOfertaM5,
+  consultarOfertaAceptadaM5,
   type CuerpoRespuestaOferta,
 } from "./api.m5";
 import { uid } from "../mocks/ids.mock";
@@ -273,6 +274,119 @@ describe("responderOferta (M5)", () => {
       status: 0,
       codigo: "M5_NO_CONFIGURADO",
     });
+    expect(fetchSimulado).not.toHaveBeenCalled();
+  });
+});
+
+describe("consultarOfertaAceptadaM5", () => {
+  const oferta = {
+    oferta_id: cuerpo.oferta_id,
+    solicitud_id: cuerpo.solicitud_id,
+    conductor_id: cuerpo.conductor_id,
+    estado: "aceptada",
+    creada_en: "2026-12-01T12:00:00Z",
+    vence_en: "2026-12-01T12:00:30Z",
+  };
+
+  const consultar = () =>
+    consultarOfertaAceptadaM5(
+      oferta.oferta_id,
+      oferta.conductor_id,
+      opciones
+    );
+
+  it("consulta las ofertas aceptadas mediante GET", async () => {
+    const fetchSimulado = simularRespuesta(200, [oferta]);
+
+    const resultado = await consultar();
+
+    const { url, init } = primeraLlamada(fetchSimulado);
+
+    expect(url.pathname).toBe(
+      `/api/v1/conductores/${oferta.conductor_id}/ofertas`
+    );
+    expect(url.searchParams.get("estado")).toBe("aceptada");
+    expect(init.method).toBe("GET");
+    expect(init.cache).toBe("no-store");
+    expect(init.body).toBeUndefined();
+
+    expect(new Headers(init.headers).get("Authorization"))
+      .toBe("Bearer token-m5");
+
+    expect(resultado).toEqual({
+      oferta_id: oferta.oferta_id,
+      solicitud_id: oferta.solicitud_id,
+      conductor_id: oferta.conductor_id,
+      estado: "aceptada",
+    });
+  });
+
+  it("devuelve null si no hay ofertas", async () => {
+    simularRespuesta(200, []);
+
+    await expect(consultar()).resolves.toBeNull();
+  });
+
+  it.each([
+    { oferta_id: uid(999) },
+    { conductor_id: uid(999) },
+    { estado: "pendiente" },
+    { estado: "rechazada" },
+    { estado: "cancelada" },
+    { estado: "vencida" },
+    { solicitud_id: "invalido" },
+  ])("ignora ofertas que no coinciden: %j", async (cambios) => {
+    simularRespuesta(200, [{ ...oferta, ...cambios }]);
+
+    await expect(consultar()).resolves.toBeNull();
+  });
+
+  it("rechaza coincidencias múltiples", async () => {
+    simularRespuesta(200, [oferta, oferta]);
+
+    await expect(consultar()).rejects.toMatchObject({
+      status: 409,
+      codigo: "OFERTA_AMBIGUA",
+    });
+  });
+
+  it("rechaza una respuesta que no es un array", async () => {
+    simularRespuesta(200, { ofertas: [oferta] });
+
+    await expect(consultar()).rejects.toMatchObject({
+      status: 502,
+      codigo: "RESPUESTA_INCONSISTENTE",
+    });
+  });
+
+  it.each([401, 403, 404])(
+    "propaga el error HTTP %i de M5",
+    async (status) => {
+      simularRespuesta(status, {
+        title: "Error de consulta",
+      });
+
+      await expect(consultar()).rejects.toMatchObject({
+        status,
+        name: "ErrorM5",
+      });
+    }
+  );
+
+  it("no consulta M5 con un identificador inválido", async () => {
+    const fetchSimulado = simularRespuesta(200, []);
+
+    await expect(
+      consultarOfertaAceptadaM5(
+        "invalido",
+        oferta.conductor_id,
+        opciones
+      )
+    ).rejects.toMatchObject({
+      status: 400,
+      codigo: "ID_INVALIDO",
+    });
+
     expect(fetchSimulado).not.toHaveBeenCalled();
   });
 });

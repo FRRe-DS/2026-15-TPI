@@ -339,15 +339,16 @@ export async function obtenerViaje(
  * `solicitud_id` de la oferta aceptada.
  *
  * `TripSummary` no expone `requestId`, así que se consulta el detalle de cada
- * viaje activo. Solo se acepta el detalle si sigue en un estado activo.
+ * viaje listado. Solo se acepta el detalle si sigue en uno de los estados solicitados.
  * Devuelve `null` si M5 todavía no creó el viaje. Si hay más de una
- * coincidencia activa distinta, falla de forma cerrada con
+ * coincidencia distinta, falla de forma cerrada con
  * `CORRELACION_AMBIGUA` en vez de elegir el primer resultado. También falla si
  * la paginación se repite o llega inconsistente.
  */
 export async function buscarViajePorSolicitud(
   solicitudId: string,
-  opciones: OpcionesM6
+  opciones: OpcionesM6,
+  estados: readonly EstadoViajeM6[] = ESTADOS_ACTIVOS_M6,
 ): Promise<ResultadoM6<ViajeM6> | null> {
   const idBuscado = exigirUuidSolicitud(solicitudId);
   const idsVistos = new Set<string>();
@@ -364,7 +365,7 @@ export async function buscarViajePorSolicitud(
 
     const listado = await listarViajes({
       ...opciones,
-      estados: ESTADOS_ACTIVOS_M6,
+      estados,
       page: pagina,
       pageSize: PAGE_SIZE_CORRELACION_M6,
     });
@@ -396,7 +397,7 @@ export async function buscarViajePorSolicitud(
         );
       }
       if (detalle.datos.requestId !== idBuscado) continue;
-      if (!ESTADOS_ACTIVOS_M6.includes(detalle.datos.state)) continue;
+      if (!estados.includes(detalle.datos.state)) continue;
 
       if (coincidencia !== null) {
         throw new ErrorM6(
@@ -417,9 +418,12 @@ export async function buscarViajePorSolicitud(
   return coincidencia;
 }
 
-export async function registrarLlegada(tripId: string, opciones: OpcionesAccionM6) {
+export async function registrarLlegada(
+  tripId: string,
+  opciones: OpcionesAccionM6
+): Promise<ResultadoM6<ViajeM6>> {
   const id = exigirUuidTrip(tripId);
-  return await pedir<unknown>(
+  return await pedir<ViajeM6>(
     `/trips/${id}/arrived`,
     "POST",
     opciones,
@@ -434,7 +438,7 @@ export async function iniciarViaje(
   opciones: OpcionesAccionM6
 ) {
   const id = exigirUuidTrip(tripId);
-  return await pedir<unknown>(
+  return await pedir<ViajeM6>(
     `/trips/${id}/start`,
     "POST",
     opciones,
@@ -447,10 +451,10 @@ export async function completarViaje(
   tripId: string,
   datos: DatosFinalizacionM6,
   opciones: OpcionesAccionM6
-) {
+): Promise<ResultadoM6<ViajeM6>> {
   const id = exigirUuidTrip(tripId);
   validarDatosFinalizacion(datos);
-  return await pedir<unknown>(
+  return await pedir<ViajeM6>(
     `/trips/${id}/complete`,
     "POST",
     opciones,
@@ -463,9 +467,9 @@ export async function cancelarViaje(
   tripId: string,
   datos: DatosCancelacionM6,
   opciones: OpcionesAccionM6
-) {
+): Promise<ResultadoM6<ViajeM6>> {
   const id = exigirUuidTrip(tripId);
-  return await pedir<unknown>(
+  return await pedir<ViajeM6>(
     `/trips/${id}/cancel`,
     "POST",
     opciones,
