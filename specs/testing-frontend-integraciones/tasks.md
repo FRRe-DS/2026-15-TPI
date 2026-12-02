@@ -53,9 +53,9 @@
 
 **Antes de empezar**: `api.test.ts`, `api.m6.test.ts` y `credencialM5.test.ts` existen y cubren el camino feliz; faltan estos casos de borde.
 
-- [ ] T919 [US1] Red: en `frontend/src/lib/api.test.ts`, timeout de `pedir` (`TIEMPO_AGOTADO` con `vi.advanceTimersByTime(10_000)`) y `RESPUESTA_INCONSISTENTE` cuando el 200 no es JSON.
-- [ ] T920 [US1] Red: propagación de `Retry-After` en `leerError` (`api.ts:129`), `leerErrorM6` (`api.m6.ts:221`) y `listarConductores` (`api.ts:46`): un `429` con `Retry-After: 30` define `reintentarDesde`.
-- [ ] T921 [US1] Red: en `frontend/src/lib/credencialM5.test.ts`, `M5_CREDENCIAL_TIEMPO_AGOTADO`, `fetch` que rechaza (`M5_CREDENCIAL_FALLIDA`), renovación al vencer con `vi.setSystemTime`, cambio de clave de caché y `M5_RESPUESTA_INVALIDA` (JSON inválido o sin `access_token`).
+- [x] T919 [US1] Red: en `frontend/src/lib/api.test.ts`, timeout de `pedir` (`TIEMPO_AGOTADO` con `vi.advanceTimersByTime(10_000)`) y `RESPUESTA_INCONSISTENTE` cuando el 200 no es JSON.
+- [x] T920 [US1] Red: propagación de `Retry-After` en `leerError` (`api.ts:129`), `leerErrorM6` (`api.m6.ts:221`) y `listarConductores` (`api.ts:46`): un `429` con `Retry-After: 30` define `reintentarDesde`.
+- [x] T921 [US1] Red: en `frontend/src/lib/credencialM5.test.ts`, `M5_CREDENCIAL_TIEMPO_AGOTADO`, `fetch` que rechaza (`M5_CREDENCIAL_FALLIDA`), renovación al vencer con `vi.setSystemTime`, cambio de clave de caché y `M5_RESPUESTA_INVALIDA` (JSON inválido o sin `access_token`).
 
 **Criterio independiente**: `npm test -- src/lib/api.test.ts src/lib/api.m6.test.ts src/lib/credencialM5.test.ts` pasa.
 
