@@ -14,7 +14,7 @@ import type {
 import { EstadoCarga, EstadoError, EstadoVacio } from "./estados/estados";
 import styles from "./ViajeEnCurso.module.css";
 import { idCorto } from "../lib/ids";
-import { esEstadoViajeM6, motivosCancelacionConductor, puedeCancelarViajeM6, type ResultadoAccionViaje } from "../lib/accionesViaje";
+import { esEstadoViajeM6, etiquetasEstadoViajeM6, motivosCancelacionConductor, puedeCancelarViajeM6, type ResultadoAccionViaje } from "../lib/accionesViaje";
 import type { EstadoViajeM6 } from "../lib/api.m6";
 import { UbicacionActual } from "./UbicacionActual";
 import type { UbicacionConductor, UbicacionConductorRequest } from "../lib/tipos";
@@ -168,7 +168,7 @@ export function ViajeEnCurso({
     : undefined;
   const bloqueadaAccionReal = finalizando || consultando || requiereConsulta || bloqueoAccionHasta !== null;
   const cierreM6 = estadoM6 === "COMPLETED" || estadoM6 === "CANCELLED";
-  const etapaActual = estadoM6 ?? (esViajeReal
+  const etapaActual = (estadoM6 ? etiquetasEstadoViajeM6[estadoM6] : undefined) ?? (esViajeReal
     ? "Sin confirmar en M6"
     : modoSimulado ? etapaDemoTexto[etapaDemo] : "OCUPADO");
   const viajeTerminado =
@@ -345,7 +345,7 @@ export function ViajeEnCurso({
     setEnviandoCalificacion(true);
     setErrorCalificacion(null);
     try {
-      const texto = modoSimulado ? comentario.trim() : comentario;
+      const texto = comentario.trim();
       if (Array.from(texto).length > 500) {
         setErrorCalificacion("El comentario no puede superar 500 caracteres.");
         return;
@@ -515,7 +515,7 @@ export function ViajeEnCurso({
           )}
           {estadoM6 === "DRIVER_ARRIVED" && (
             <>
-              <p className={styles.notaInfo}>Esperando que M6 confirme el inicio del viaje.</p>
+              <p className={styles.notaInfo}>El inicio con código QR todavía no está disponible en la app. Si el pasajero no se presenta, podés cancelar el viaje.</p>
               <button type="button" className={styles.btnDemo} disabled={!consultarEstadoReal || finalizando || consultando || bloqueoAccionHasta !== null} onClick={consultarEstado}>
                 Actualizar estado
               </button>
@@ -647,7 +647,7 @@ export function ViajeEnCurso({
             <>
               {formularioDisponible ? (
                 <form onSubmit={handleEnviarCalificacion}>
-                  <h3 id="titulo-calificacion" className={styles.tituloCalificacion}>
+                  <h3 className={styles.tituloCalificacion}>
                     Calificá al cliente
                   </h3>
                   <fieldset className={styles.grupoPuntaje} disabled={enviandoCalificacion || conflictoCalificacion || calificacionIncierta}>

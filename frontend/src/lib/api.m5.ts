@@ -34,8 +34,18 @@ export interface OpcionesM5 {
   apiUrl?: string;
 }
 
-/** Clasifica el error según el contrato M5, una respuesta defensiva o una validación local. */
-export type OrigenErrorM5 = "documentado" | "defensivo" | "local";
+/**
+ * Clasifica el error:
+ * - `documentado`: respuesta de error que publica el contrato M5.
+ * - `defensivo`: M5 respondió algo fuera del contrato.
+ * - `local`: validación previa al envío; no se mandó nada a M5.
+ * - `incierto`: la petición salió y no se sabe si M5 la registró (timeout o
+ *   error de red). Hay que consultar el estado antes de reintentar.
+ */
+export type OrigenErrorM5 = "documentado" | "defensivo" | "local" | "incierto";
+
+/** Valores de `motivo` del 409 que publica el contrato M5 1.5.3. */
+export type MotivoConflictoM5 = "ya_asignada" | "solicitud_cancelada" | "ya_aceptada";
 
 /**
  * Error de M5 con los datos que publica el contrato `application/problem+json`.
@@ -44,7 +54,7 @@ export type OrigenErrorM5 = "documentado" | "defensivo" | "local";
  */
 export class ErrorM5 extends ErrorApi {
   readonly tipo?: string;
-  readonly motivo?: string;
+  readonly motivo?: MotivoConflictoM5 | (string & {});
   /** Distingue los errores del contrato de los defensivos y de los locales. */
   readonly origen: OrigenErrorM5;
 
@@ -86,7 +96,7 @@ function resolverApiUrl(apiUrl?: string): string {
   }
 
   const base = crudo.replace(/\/+$/, "");
-  return base.endsWith("/api/v1") ? base : `${base}/api/v1`;
+  return /\/api\/v\d+$/i.test(base) ? base : `${base}/api/v1`;
 }
 
 /** Corta antes de pedir: un id que no es UUID no llega a la URL. */
@@ -110,6 +120,13 @@ function exigirToken(token: string | undefined): string {
     );
   }
   return token;
+}
+
+function errorTiempoAgotado(): ErrorM5 {
+  return new ErrorM5(0, "M5 no respondió dentro del tiempo límite.", {
+    codigo: "TIEMPO_AGOTADO",
+    origen: "incierto",
+  });
 }
 
 async function leerError(response: Response): Promise<ErrorM5> {
@@ -148,15 +165,18 @@ async function leerError(response: Response): Promise<ErrorM5> {
 }
 
 async function leerResultado(
-  response: Response
+  response: Response,
+  signal: AbortSignal
 ): Promise<ResultadoRespuestaOferta> {
   let cuerpo: unknown;
 
   try {
     cuerpo = await response.json();
   } catch {
+    if (signal.aborted) throw errorTiempoAgotado();
     throw new ErrorM5(502, "M5 devolvió una respuesta que no es JSON.", {
       codigo: "RESPUESTA_INCONSISTENTE",
+      origen: "defensivo",
     });
   }
 
@@ -167,6 +187,7 @@ async function leerResultado(
   ) {
     throw new ErrorM5(502, "M5 devolvió un resultado inválido.", {
       codigo: "RESPUESTA_INCONSISTENTE",
+      origen: "defensivo",
     });
   }
 
@@ -230,18 +251,17 @@ export async function responderOferta(
     });
 
     if (!response.ok) throw await leerError(response);
-    return await leerResultado(response);
+    return await leerResultado(response, controlador.signal);
   } catch (err: unknown) {
     if (err instanceof ErrorM5) throw err;
 
-    if (controlador.signal.aborted) {
-      throw new ErrorM5(0, "M5 no respondió dentro del tiempo límite.", {
-        codigo: "TIEMPO_AGOTADO",
-      });
-    }
+    if (controlador.signal.aborted) throw errorTiempoAgotado();
 
     const msg = err instanceof Error ? err.message : String(err);
-    throw new ErrorM5(0, `Error de conexión con M5: ${msg}`);
+    throw new ErrorM5(0, `Error de conexión con M5: ${msg}`, {
+      codigo: "ERROR_CONEXION",
+      origen: "incierto",
+    });
   } finally {
     clearTimeout(temporizador);
   }

@@ -8,6 +8,15 @@ export const motivosCancelacionConductor = [
   { valor: "CLIENT_NO_SHOW", etiqueta: "El pasajero no se presentó" },
 ] as const;
 
+/** Texto para el conductor de cada estado de M6 (los enums del contrato están en inglés). */
+export const etiquetasEstadoViajeM6: Record<EstadoViajeM6, string> = {
+  PENDING_ARRIVAL: "Yendo al origen",
+  DRIVER_ARRIVED: "Llegada registrada",
+  IN_PROGRESS: "En viaje",
+  COMPLETED: "Completado",
+  CANCELLED: "Cancelado",
+};
+
 export function puedeCancelarViajeM6(estado: EstadoViajeM6) {
   return estado === "PENDING_ARRIVAL" || estado === "DRIVER_ARRIVED";
 }

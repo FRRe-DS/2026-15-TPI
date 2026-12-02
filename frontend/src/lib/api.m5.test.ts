@@ -90,6 +90,18 @@ describe("responderOferta (M5)", () => {
     expect(url.pathname).toBe(`/api/v1/ofertas/${cuerpo.oferta_id}/responder`);
   });
 
+  it.each(["/API/V1", "/api/v2"])(
+    "reconoce un prefijo de versión %s ya presente en la URL base",
+    async (prefijo) => {
+      const fetchSimulado = simularRespuesta(200, { repetida: false });
+
+      await responderOferta(cuerpo, { ...opciones, apiUrl: `${M5}${prefijo}` });
+
+      const { url } = primeraLlamada(fetchSimulado);
+      expect(url.pathname).toBe(`${prefijo}/ofertas/${cuerpo.oferta_id}/responder`);
+    }
+  );
+
   it("no duplica /api/v1 si la URL base ya incluye el prefijo", async () => {
     const fetchSimulado = simularRespuesta(200, { repetida: false });
 
@@ -176,6 +188,72 @@ describe("responderOferta (M5)", () => {
       name: "ErrorM5",
       status: 502,
       codigo: "RESPUESTA_INCONSISTENTE",
+      origen: "defensivo",
+    });
+  });
+
+  it("marca como defensivo un 200 cuyo cuerpo no es JSON", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        statusText: "",
+        json: async () => {
+          throw new SyntaxError("Unexpected token");
+        },
+      })
+    );
+
+    await expect(responderOferta(cuerpo, opciones)).rejects.toMatchObject({
+      status: 502,
+      codigo: "RESPUESTA_INCONSISTENTE",
+      origen: "defensivo",
+    });
+  });
+
+  it("marca como incierto un timeout mientras se lee el cuerpo de un 200", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async (_url: string, init?: RequestInit) =>
+          ({
+            ok: true,
+            status: 200,
+            statusText: "",
+            json: () =>
+              new Promise((_resolve, reject) => {
+                init?.signal?.addEventListener("abort", () => {
+                  reject(new DOMException("Aborted", "AbortError"));
+                });
+              }),
+          }) as unknown as Response
+      )
+    );
+
+    const solicitud = responderOferta(cuerpo, opciones);
+    const resultado = expect(solicitud).rejects.toMatchObject({
+      status: 0,
+      codigo: "TIEMPO_AGOTADO",
+      origen: "incierto",
+    });
+
+    await vi.runAllTimersAsync();
+    await resultado;
+  });
+
+  it("prioriza detail sobre title y mensaje, y toma code si falta codigo", async () => {
+    simularRespuesta(403, {
+      detail: "Detalle",
+      title: "Título",
+      mensaje: "Mensaje",
+      code: "SIN_PERMISO",
+    });
+
+    await expect(responderOferta(cuerpo, opciones)).rejects.toMatchObject({
+      message: "Detalle",
+      codigo: "SIN_PERMISO",
     });
   });
 
@@ -185,7 +263,8 @@ describe("responderOferta (M5)", () => {
     await expect(responderOferta(cuerpo, opciones)).rejects.toMatchObject({
       name: "ErrorM5",
       status: 0,
-      origen: "local",
+      codigo: "ERROR_CONEXION",
+      origen: "incierto",
     });
   });
 
@@ -206,7 +285,7 @@ describe("responderOferta (M5)", () => {
       name: "ErrorM5",
       status: 0,
       codigo: "TIEMPO_AGOTADO",
-      origen: "local",
+      origen: "incierto",
     });
 
     await vi.runAllTimersAsync();

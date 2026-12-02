@@ -75,14 +75,13 @@ export interface DatosInicioM6 {
 /**
  * Cuerpo de `POST /trips/{id}/complete`.
  *
- * M6 4.0.0 usa `distanceKm`. El contrato 4.1.0, todavía pendiente de merge,
- * reemplaza la distancia por la última latitud/longitud y deja que M6 calcule
- * distancia y duración. Se admiten ambas formas para no bloquear la adaptación,
- * pero la UI real sigue cerrada por los gates de verificación de la oferta.
+ * M6 4.0.0 usa `distanceKm`. El contrato 4.1.0 (ya mergeado) lo reemplaza por la
+ * última latitud/longitud y deja que M6 calcule distancia y duración; la UI usa
+ * esa forma. La forma con `distanceKm` se conserva por compatibilidad con 4.0.0.
  */
 export type DatosFinalizacionM6 =
-  | { distanceKm: number }
-  | { finalLatitude: number; finalLongitude: number };
+  | { distanceKm: number; finalLatitude?: never; finalLongitude?: never }
+  | { finalLatitude: number; finalLongitude: number; distanceKm?: never };
 
 export interface DatosCancelacionM6 {
   reason: string;
@@ -144,6 +143,17 @@ function exigirUuidSolicitud(solicitudId: string): string {
   return solicitudId;
 }
 
+/**
+ * Clave por defecto cuando el llamador no coordina una: estable para el mismo
+ * cuerpo y distinta si cambia, porque M6 rechaza reutilizar una clave con otro
+ * cuerpo. Una clave explícita del llamador se respeta tal cual.
+ */
+function claveDeAccionPorDefecto(tripId: string, accion: AccionM6, cuerpo?: unknown): string {
+  const base = `m6:${tripId}:${accion}`;
+  if (cuerpo === undefined) return base;
+  return `${base}:${createHash("sha256").update(JSON.stringify(cuerpo)).digest("base64url")}`;
+}
+
 function headersDeAccion(
   tripId: string,
   accion: AccionM6,
@@ -151,17 +161,27 @@ function headersDeAccion(
   cuerpo?: unknown,
 ): Record<string, string> {
   const idempotencyKey = opciones.idempotencyKey?.trim();
-  const huella = cuerpo === undefined ? "" :
-    `:${createHash("sha256").update(JSON.stringify(cuerpo)).digest("base64url")}`;
   const headers: Record<string, string> = {
-    "Idempotency-Key": `${idempotencyKey || `m6:${tripId}:${accion}`}${huella}`,
+    "Idempotency-Key": idempotencyKey || claveDeAccionPorDefecto(tripId, accion, cuerpo),
   };
   if (opciones.ifMatch?.trim()) headers["If-Match"] = opciones.ifMatch;
   return headers;
 }
 
 function validarDatosFinalizacion(datos: DatosFinalizacionM6): void {
-  if ("distanceKm" in datos) {
+  const traeDistancia = "distanceKm" in datos && datos.distanceKm !== undefined;
+  const traeCoordenadas =
+    ("finalLatitude" in datos && datos.finalLatitude !== undefined) ||
+    ("finalLongitude" in datos && datos.finalLongitude !== undefined);
+  if (traeDistancia && traeCoordenadas) {
+    throw new ErrorM6(
+      400,
+      "Enviá la distancia o las coordenadas finales, no las dos a la vez.",
+      { codigo: "DATOS_FINALIZACION_INVALIDOS" }
+    );
+  }
+
+  if (traeDistancia) {
     if (!Number.isFinite(datos.distanceKm) || datos.distanceKm <= 0) {
       throw new ErrorM6(400, "distanceKm debe ser un número positivo.", {
         codigo: "DATOS_FINALIZACION_INVALIDOS",
@@ -320,6 +340,9 @@ function validarPaginaM6(
       `el total ${total} es menor que los viajes ya revisados.`
     );
   }
+  if (!items.every((item) => item && typeof item === "object" && esUuid(item.id))) {
+    throw errorPaginacionInconsistente("un ítem no trae un `id` UUID.");
+  }
 }
 
 function rutaListarViajes(opciones: OpcionesListarViajesM6): string {
@@ -364,7 +387,7 @@ export async function buscarViajePorSolicitud(
   opciones: OpcionesM6,
   estados: readonly EstadoViajeM6[] = ESTADOS_ACTIVOS_M6,
 ): Promise<ResultadoM6<ViajeM6> | null> {
-  const idBuscado = exigirUuidSolicitud(solicitudId);
+  const idBuscado = exigirUuidSolicitud(solicitudId).toLowerCase();
   const idsVistos = new Set<string>();
   let pagina = 1;
   let revisados = 0;
@@ -405,12 +428,17 @@ export async function buscarViajePorSolicitud(
       idsVistos.add(resumen.id);
 
       const detalle = await obtenerViaje(resumen.id, opciones);
+      if (!detalle.datos || typeof detalle.datos !== "object") {
+        throw errorRespuestaInconsistente(
+          `el detalle de ${resumen.id} no es un objeto.`
+        );
+      }
       if (detalle.datos.id !== resumen.id) {
         throw errorRespuestaInconsistente(
           `el detalle de ${resumen.id} llegó con id ${String(detalle.datos.id)}.`
         );
       }
-      if (detalle.datos.requestId !== idBuscado) continue;
+      if (String(detalle.datos.requestId).toLowerCase() !== idBuscado) continue;
       if (!estados.includes(detalle.datos.state)) continue;
 
       if (coincidencia !== null) {

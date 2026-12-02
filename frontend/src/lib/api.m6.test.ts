@@ -11,6 +11,7 @@ import {
   iniciarViaje,
   completarViaje,
   cancelarViaje,
+  type DatosFinalizacionM6,
   type EstadoViajeM6,
 } from "./api.m6";
 import { uid } from "../mocks/ids.mock";
@@ -668,5 +669,108 @@ describe("errores application/problem+json de M6", () => {
       codigo: "ID_INVALIDO",
     });
     expect(fetchSimulado).not.toHaveBeenCalled();
+  });
+});
+
+const SOLICITUD_HEX = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+
+describe("robustez ante respuestas malformadas de M6", () => {
+  it("falla cerrado con ErrorM6 si un ítem de la página es null", async () => {
+    responderSecuencia([
+      { status: 200, cuerpo: paginaViajes([null], 1, 100, 1) },
+    ]);
+
+    await expect(
+      buscarViajePorSolicitud(solicitudId, opciones)
+    ).rejects.toMatchObject({
+      name: "ErrorM6",
+      status: 502,
+      codigo: "PAGINACION_INCONSISTENTE",
+    });
+  });
+
+  it("falla cerrado con 502 (no con un 400 propio) si un ítem trae un id que no es UUID", async () => {
+    const fetchSimulado = responderSecuencia([
+      { status: 200, cuerpo: paginaViajes([{ id: "no-uuid", state: "PENDING_ARRIVAL" }], 1, 100, 1) },
+    ]);
+
+    await expect(
+      buscarViajePorSolicitud(solicitudId, opciones)
+    ).rejects.toMatchObject({ status: 502, codigo: "PAGINACION_INCONSISTENTE" });
+    expect(fetchSimulado).toHaveBeenCalledTimes(1);
+  });
+
+  it("falla cerrado con ErrorM6 si el detalle de un viaje llega como null", async () => {
+    responderSecuencia([
+      { status: 200, cuerpo: paginaViajes([resumenViaje(tripId)], 1, 100, 1) },
+      { status: 200, cuerpo: null },
+    ]);
+
+    await expect(
+      buscarViajePorSolicitud(solicitudId, opciones)
+    ).rejects.toMatchObject({
+      name: "ErrorM6",
+      status: 502,
+      codigo: "RESPUESTA_INCONSISTENTE",
+    });
+  });
+
+  it("encuentra el viaje aunque el solicitud_id llegue en mayúsculas", async () => {
+    responderSecuencia([
+      { status: 200, cuerpo: paginaViajes([resumenViaje(tripId)], 1, 100, 1) },
+      { status: 200, cuerpo: detalleViaje(tripId, SOLICITUD_HEX, "DRIVER_ARRIVED") },
+    ]);
+
+    const resultado = await buscarViajePorSolicitud(SOLICITUD_HEX.toUpperCase(), opciones);
+
+    expect(resultado?.datos.id).toBe(tripId);
+  });
+
+  it("encuentra el viaje aunque M6 devuelva el requestId en mayúsculas", async () => {
+    responderSecuencia([
+      { status: 200, cuerpo: paginaViajes([resumenViaje(tripId)], 1, 100, 1) },
+      { status: 200, cuerpo: detalleViaje(tripId, SOLICITUD_HEX.toUpperCase(), "DRIVER_ARRIVED") },
+    ]);
+
+    const resultado = await buscarViajePorSolicitud(SOLICITUD_HEX, opciones);
+
+    expect(resultado?.datos.id).toBe(tripId);
+  });
+});
+
+describe("cuerpos ambiguos y claves explícitas en las acciones de M6", () => {
+  it("completarViaje rechaza un cuerpo con la distancia y las coordenadas a la vez", async () => {
+    const fetchSimulado = responder(200, { id: tripId, state: "COMPLETED" });
+    const ambiguo = {
+      distanceKm: 5,
+      finalLatitude: -27.45,
+      finalLongitude: -58.98,
+    } as unknown as DatosFinalizacionM6;
+
+    await expect(completarViaje(tripId, ambiguo, opciones)).rejects.toMatchObject({
+      status: 400,
+      codigo: "DATOS_FINALIZACION_INVALIDOS",
+    });
+    expect(fetchSimulado).not.toHaveBeenCalled();
+  });
+
+  it("usa tal cual la Idempotency-Key explícita aunque la acción lleve cuerpo", async () => {
+    const fetchSimulado = responder(200, { id: tripId, state: "COMPLETED" });
+
+    await completarViaje(
+      tripId,
+      { finalLatitude: -27.4511, finalLongitude: -58.9867 },
+      { ...opciones, idempotencyKey: "intento-logico-1" }
+    );
+    await completarViaje(
+      tripId,
+      { finalLatitude: -27.4512, finalLongitude: -58.9868 },
+      { ...opciones, idempotencyKey: "intento-logico-1" }
+    );
+
+    const claves = fetchSimulado.mock.calls.map(([, init]) =>
+      new Headers(init.headers).get("Idempotency-Key")
+    );
+    expect(claves).toEqual(["intento-logico-1", "intento-logico-1"]);
   });
 });

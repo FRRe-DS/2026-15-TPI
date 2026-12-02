@@ -1,4 +1,4 @@
-import { normalizarError, mensajeErrorIntegracion } from "../../lib/errorIntegracion";
+import { normalizarError, mensajeErrorIntegracion, type ErrorIntegracion } from "../../lib/errorIntegracion";
 import React from "react";
 import Link from "next/link";
 import { cookies } from "next/headers";
@@ -35,6 +35,20 @@ function aCuerpoM5(
 
 function usaMocks(): boolean {
   return process.env.USE_MOCK === "true";
+}
+
+/**
+ * Decide qué decisión quedó incierta tras un fallo de M5. Un 409 con motivo
+ * `ya_asignada` o `solicitud_cancelada` es definitivo; `ya_aceptada` significa
+ * que el conductor ya tiene la aceptación, sea cual sea la decisión intentada.
+ */
+function decisionIncierta(fallo: ErrorIntegracion, intentada: RespuestaOferta): RespuestaOferta | null {
+  if (fallo.status === 409) {
+    if (fallo.motivo === "ya_aceptada") return "aceptado";
+    if (fallo.motivo === "ya_asignada" || fallo.motivo === "solicitud_cancelada") return null;
+    return intentada;
+  }
+  return fallo.incierto ? intentada : null;
 }
 
 async function responderMock(
@@ -98,7 +112,7 @@ async function responder(
     const fallo = normalizarError(error, "M5");
     return {
       fallo,
-      decisionIncierta: enviada && (fallo.incierto || fallo.status === 409) ? cuerpo.respuesta : null,
+      decisionIncierta: enviada ? decisionIncierta(fallo, cuerpo.respuesta) : null,
     };
   }
 
@@ -111,14 +125,6 @@ async function responder(
 
   if (cuerpo.respuesta === "rechazado") {
     return { ...base, estado: "RECHAZADO" };
-  }
-
-  if (repetida) {
-    return {
-      ...base,
-      estado: "ACEPTADO",
-      error_estado: "M5 confirmó una aceptación anterior. Verificá la asignación. El estado operativo en M3 sigue pendiente de sincronización.",
-    };
   }
 
   try {

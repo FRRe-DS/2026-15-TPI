@@ -20,6 +20,7 @@ import {
 } from "../../lib/api.m6";
 import { ErrorM5 } from "../../lib/api.m5";
 import { esEstadoViajeM6, motivosCancelacionConductor, puedeCancelarViajeM6 } from "../../lib/accionesViaje";
+import { mismoUuid } from "../../lib/ids";
 import {
   obtenerCredencialM6,
   verificarOfertaAceptadaM5,
@@ -301,9 +302,9 @@ async function calificarClienteAction(
     }, { token });
 
     if (
-      respuesta?.id_viaje !== viaje.id ||
-      respuesta.id_cliente !== viaje.clientId ||
-      respuesta.id_conductor !== viaje.driverId ||
+      !mismoUuid(respuesta?.id_viaje, viaje.id) ||
+      !mismoUuid(respuesta.id_cliente, viaje.clientId) ||
+      !mismoUuid(respuesta.id_conductor, viaje.driverId) ||
       respuesta.puntaje_cli !== datos.puntaje_cli ||
       (respuesta.comentario_cli ?? undefined) !== datos.comentario_cli
     ) {
