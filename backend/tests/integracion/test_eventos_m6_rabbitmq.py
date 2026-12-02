@@ -15,7 +15,6 @@ from app.infraestructura.m6.consumidor import ConsumidorEventosM6
 from app.infraestructura.repositorios.sql_unidad_de_trabajo import SqlUnidadDeTrabajo
 from testcontainers.rabbitmq import RabbitMqContainer
 
-
 pytestmark = pytest.mark.integration
 
 
@@ -57,6 +56,7 @@ def _sembrar_conductor_ocupado(fabrica_sesiones):
         guardado = uow.conductores.guardar(conductor)
         # veh?culo activo aprobado para poder quedar DISPONIBLE
         from app.dominio.vehiculo import TipoServicio, TipoVehiculo, Vehiculo
+
         vehiculo = Vehiculo.crear(
             tipo=TipoVehiculo.AUTO,
             patente="AB123CD",
@@ -96,26 +96,38 @@ def test_consumidor_m6_con_rabbitmq_real_deduplica_y_aplica(fabrica_sesiones):
             amqp_url=url,
             exchange="m6.events",
             queue="m3.viajes",
-            routing_keys=["trip.created", "trip.arrived", "trip.started", "trip.completed", "trip.cancelled"],
+            routing_keys=[
+                "trip.created",
+                "trip.arrived",
+                "trip.started",
+                "trip.completed",
+                "trip.cancelled",
+            ],
             crear_caso=crear_caso,
             prefetch=10,
         )
         consumidor.iniciar()
         try:
-            _publicar(url, "m6.events", "trip.created", {
-                "eventId": event_created,
-                "eventType": "TripCreated",
-                "eventVersion": 1,
-                "occurredAt": "2026-10-08T12:00:00Z",
-                "tripId": trip_id,
-                "payload": {
-                    "requestId": str(uuid4()),
-                    "clientId": str(uuid4()),
-                    "driverId": str(id_conductor),
-                    "vehicleId": str(uuid4()),
-                    "vehicleType": "AUTO",
+            _publicar(
+                url,
+                "m6.events",
+                "trip.created",
+                {
+                    "eventId": event_created,
+                    "eventType": "TripCreated",
+                    "eventVersion": 1,
+                    "occurredAt": "2026-10-08T12:00:00Z",
+                    "tripId": trip_id,
+                    "payload": {
+                        "requestId": str(uuid4()),
+                        "clientId": str(uuid4()),
+                        "driverId": str(id_conductor),
+                        "vehicleId": str(uuid4()),
+                        "vehicleType": "AUTO",
+                    },
                 },
-            })
+            )
+
             def tiene_viaje_activo():
                 with SqlUnidadDeTrabajo(fabrica_sesiones) as uow:
                     c = uow.conductores.obtener(id_conductor)
@@ -146,7 +158,11 @@ def test_consumidor_m6_con_rabbitmq_real_deduplica_y_aplica(fabrica_sesiones):
             def quedo_disponible():
                 with SqlUnidadDeTrabajo(fabrica_sesiones) as uow:
                     c = uow.conductores.obtener(id_conductor)
-                    return c is not None and c.estado is EstadoConductor.DISPONIBLE and c.id_viaje_activo is None
+                    return (
+                        c is not None
+                        and c.estado is EstadoConductor.DISPONIBLE
+                        and c.id_viaje_activo is None
+                    )
 
             assert _esperar(quedo_disponible), "trip.completed no dej? DISPONIBLE"
         finally:

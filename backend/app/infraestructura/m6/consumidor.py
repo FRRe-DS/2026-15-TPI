@@ -98,7 +98,9 @@ class ConsumidorEventosM6:
                 caso.ejecutar(evento)
                 canal.basic_ack(delivery_tag=metodo.delivery_tag)
             except Exception:
-                logger.exception("No se pudo procesar evento M6; se env?a a DLQ/requeue seg?n broker")
+                logger.exception(
+                    "No se pudo procesar evento M6; se env?a a DLQ/requeue seg?n broker"
+                )
                 canal.basic_nack(delivery_tag=metodo.delivery_tag, requeue=False)
         try:
             canal.cancel()

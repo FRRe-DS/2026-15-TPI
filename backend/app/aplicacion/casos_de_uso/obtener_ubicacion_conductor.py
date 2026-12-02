@@ -45,7 +45,9 @@ class ObtenerUbicacionConductor:
                     and conductor.fecha_act_ubic < ahora - self._frescura_maxima
                 )
                 if falta_ubicacion or vieja:
-                    conductor.fijar_ubicacion(self._latitud_simulada, self._longitud_simulada, ahora)
+                    conductor.fijar_ubicacion(
+                        self._latitud_simulada, self._longitud_simulada, ahora
+                    )
                     if self._avisar_a_m4:
                         self._uow.avisos_m4.encolar(aviso_de_ubicacion(conductor))
                     self._uow.conductores.guardar(conductor)

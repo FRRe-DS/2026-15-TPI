@@ -1,15 +1,15 @@
-﻿"""Eventos de viaje publicados por M6 que M3 consume desde RabbitMQ."""
+"""Eventos de viaje publicados por M6 que M3 consume desde RabbitMQ."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
-from enum import Enum
+from enum import StrEnum
 from typing import Any
 from uuid import UUID
 
 
-class TipoEventoViajeM6(str, Enum):
+class TipoEventoViajeM6(StrEnum):
     TRIP_CREATED = "trip.created"
     TRIP_ARRIVED = "trip.arrived"
     TRIP_STARTED = "trip.started"

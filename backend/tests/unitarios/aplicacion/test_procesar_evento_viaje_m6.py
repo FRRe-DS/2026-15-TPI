@@ -1,21 +1,17 @@
 from datetime import UTC, datetime
 from uuid import uuid4
 
-import pytest
-
 from app.aplicacion.casos_de_uso.procesar_evento_viaje_m6 import ProcesarEventoViajeM6
 from app.dominio.aviso_m4 import TipoAviso
 from app.dominio.conductor import Conductor, EstadoConductor
 from app.dominio.evento_viaje_m6 import EventoViajeM6, TipoEventoViajeM6
 from app.dominio.habilitacion import EstadoHabilitacion
+from app.dominio.vehiculo import TipoServicio, TipoVehiculo, Vehiculo
+
 from tests.unitarios.fakes.reloj_fijo import RelojFijo
 from tests.unitarios.fakes.repositorios_en_memoria import UnidadDeTrabajoEnMemoria
 
-
 AHORA = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
-
-
-from app.dominio.vehiculo import TipoServicio, TipoVehiculo, Vehiculo
 
 
 def _conductor(*, estado=EstadoConductor.DISPONIBLE, id_viaje_activo=None):
@@ -75,7 +71,12 @@ def test_trip_created_guarda_viaje_activo_del_conductor():
     request_id = uuid4()
 
     resultado = caso.ejecutar(
-        _evento(TipoEventoViajeM6.TRIP_CREATED, trip_id=trip_id, driver_id=conductor.id, request_id=request_id)
+        _evento(
+            TipoEventoViajeM6.TRIP_CREATED,
+            trip_id=trip_id,
+            driver_id=conductor.id,
+            request_id=request_id,
+        )
     )
 
     guardado = uow.conductores.obtener(conductor.id)
@@ -88,7 +89,9 @@ def test_trip_created_guarda_viaje_activo_del_conductor():
 def test_trip_completed_del_viaje_activo_pasa_a_disponible_una_sola_vez_y_avisa_m4():
     uow = UnidadDeTrabajoEnMemoria()
     trip_id = uuid4()
-    conductor = uow.conductores.guardar(_conductor(estado=EstadoConductor.OCUPADO, id_viaje_activo=trip_id))
+    conductor = uow.conductores.guardar(
+        _conductor(estado=EstadoConductor.OCUPADO, id_viaje_activo=trip_id)
+    )
     conductor.fijar_destino(-27.45, -58.98)
     uow.conductores.guardar(conductor)
     uow.commit()
@@ -131,7 +134,9 @@ def test_trip_cancelled_de_otro_viaje_se_ignora():
 def test_trip_cancelled_del_viaje_activo_vuelve_a_disponible_y_limpia_destino():
     uow = UnidadDeTrabajoEnMemoria()
     trip_id = uuid4()
-    conductor = uow.conductores.guardar(_conductor(estado=EstadoConductor.OCUPADO, id_viaje_activo=trip_id))
+    conductor = uow.conductores.guardar(
+        _conductor(estado=EstadoConductor.OCUPADO, id_viaje_activo=trip_id)
+    )
     conductor.fijar_destino(-27.45, -58.98)
     uow.conductores.guardar(conductor)
     uow.commit()

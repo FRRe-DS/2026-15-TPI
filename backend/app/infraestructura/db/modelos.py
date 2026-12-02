@@ -589,6 +589,8 @@ class AvisoM4(Base):
     fecha_act: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
+
+
 class EventoViajeM6(Base):
     """Registro de eventos de viaje M6 procesados para deduplicación por event_id."""
 

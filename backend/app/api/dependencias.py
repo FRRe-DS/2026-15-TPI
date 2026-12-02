@@ -9,7 +9,7 @@ cierra una sesión en cada transacción. Los tests reemplazan estos proveedores 
 from __future__ import annotations
 
 from collections.abc import Iterator
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from functools import lru_cache
 from typing import Annotated
 

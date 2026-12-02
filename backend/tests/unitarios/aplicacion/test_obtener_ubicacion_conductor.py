@@ -75,6 +75,7 @@ def test_sin_ubicacion_devuelve_los_tres_datos_en_none_y_nunca_cero(uow, obtener
 
 def test_con_viaje_activo_y_sin_ubicacion_asigna_una_ubicacion_simulada_utilizable(uow):
     from uuid import uuid4
+
     from tests.unitarios.fakes.reloj_fijo import RelojFijo
 
     conductor = guardar_conductor(uow, id_viaje_activo=uuid4())
@@ -105,6 +106,7 @@ def test_con_viaje_activo_y_sin_ubicacion_asigna_una_ubicacion_simulada_utilizab
 def test_con_viaje_activo_y_ubicacion_vieja_la_refresca(uow):
     from datetime import timedelta
     from uuid import uuid4
+
     from tests.unitarios.fakes.reloj_fijo import RelojFijo
 
     vieja = FECHA_UBICACION - timedelta(minutes=10)

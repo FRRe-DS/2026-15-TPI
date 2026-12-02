@@ -37,8 +37,7 @@ class _Canal:
         self.binds.append((queue, exchange, routing_key))
 
     def consume(self, queue, inactivity_timeout=1):
-        for m in self._mensajes:
-            yield m
+        yield from self._mensajes
         if self._detener is not None:
             self._detener.set()
         yield (None, None, None)
@@ -77,20 +76,22 @@ class _CasoEspia:
 def test_consumidor_procesa_ackea_y_declara_topologia(monkeypatch):
     from app.infraestructura.m6 import consumidor as mod
 
-    cuerpo = json.dumps({
-        "eventId": str(uuid4()),
-        "eventType": "TripCreated",
-        "eventVersion": 1,
-        "occurredAt": "2026-10-08T12:00:00Z",
-        "tripId": str(uuid4()),
-        "payload": {
-            "requestId": str(uuid4()),
-            "clientId": str(uuid4()),
-            "driverId": str(uuid4()),
-            "vehicleId": str(uuid4()),
-            "vehicleType": "AUTO",
-        },
-    }).encode()
+    cuerpo = json.dumps(
+        {
+            "eventId": str(uuid4()),
+            "eventType": "TripCreated",
+            "eventVersion": 1,
+            "occurredAt": "2026-10-08T12:00:00Z",
+            "tripId": str(uuid4()),
+            "payload": {
+                "requestId": str(uuid4()),
+                "clientId": str(uuid4()),
+                "driverId": str(uuid4()),
+                "vehicleId": str(uuid4()),
+                "vehicleType": "AUTO",
+            },
+        }
+    ).encode()
 
     caso = _CasoEspia()
     c = mod.ConsumidorEventosM6(
@@ -113,7 +114,10 @@ def test_consumidor_procesa_ackea_y_declara_topologia(monkeypatch):
     assert canal.qos == 7
     assert ("m6.events", "topic", True) in canal.exchanges
     assert ("m3.viajes.dlq", True, None) in canal.queues
-    assert any(q == "m3.viajes" and args["x-dead-letter-routing-key"] == "m3.viajes.dlq" for q, _, args in canal.queues)
+    assert any(
+        q == "m3.viajes" and args["x-dead-letter-routing-key"] == "m3.viajes.dlq"
+        for q, _, args in canal.queues
+    )
     assert ("m3.viajes", "m6.events", "trip.created") in canal.binds
     assert canal.acks == [1]
     assert canal.nacks == []
