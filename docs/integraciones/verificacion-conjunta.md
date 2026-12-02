@@ -238,3 +238,59 @@ Invoke-RestMethod -Method Get -Headers $h6 -Uri `
 | pedido 121 en un minuto | `429` con `Retry-After` | Pendiente | Pendiente |
 
 **Conclusión T932**: Pendiente de la corrida.
+
+### T933 — `arrived`, `cancel` y `complete` con `Idempotency-Key` e `If-Match`
+
+**Supuesto**: los reintentos con la misma clave no duplican efectos; una clave
+reutilizada con otro cuerpo responde `IDEMPOTENCY_KEY_REUSED`; dos pedidos
+concurrentes con la misma clave responden `REQUEST_IN_PROGRESS`; `If-Match`
+protege contra una versión vieja.
+
+**Verificado de forma estática y con tests**:
+
+- `frontend/src/lib/api.m6.ts` genera una clave estable por viaje, acción y
+  cuerpo, respeta una clave explícita y envía `If-Match` cuando hay ETag.
+- `frontend/src/lib/api.m6.test.ts` cubre la clave estable, el cambio de clave
+  con otro cuerpo, la clave explícita y el `If-Match`.
+- `frontend/src/lib/errorIntegracion.test.ts` clasifica `REQUEST_IN_PROGRESS`
+  como incierto y conserva `IDEMPOTENCY_KEY_REUSED`.
+
+**Corrida pendiente**:
+
+```powershell
+$clave = [guid]::NewGuid().ToString()
+$etag = (Invoke-WebRequest -Method Get -Uri "$m6/trips/$tripId" -Headers $h6).Headers.ETag
+$hAccion = $h6 + @{ "Idempotency-Key" = $clave; "If-Match" = $etag }
+
+# Primera llegada y reintento con la misma clave y el mismo cuerpo
+Invoke-WebRequest -Method Post -Uri "$m6/trips/$tripId/arrived" -Headers $hAccion
+Invoke-WebRequest -Method Post -Uri "$m6/trips/$tripId/arrived" -Headers $hAccion
+
+# Misma clave con otro cuerpo
+Invoke-WebRequest -Method Post -Uri "$m6/trips/$tripId/cancel" `
+  -Headers $hAccion -ContentType "application/json" `
+  -Body (@{ reason = "CLIENT_NO_SHOW" } | ConvertTo-Json)
+```
+
+```powershell
+# Dos pedidos concurrentes con la misma clave
+$jobs = 1..2 | ForEach-Object {
+  Start-Job -ScriptBlock {
+    param($uri, $headers)
+    try { Invoke-WebRequest -Method Post -Uri $uri -Headers $headers }
+    catch { $_.Exception.Response.StatusCode.value__ }
+  } -ArgumentList "$m6/trips/$tripId/arrived", $hAccion
+}
+$jobs | Wait-Job | Receive-Job
+$jobs | Remove-Job
+```
+
+| Caso | Respuesta esperada | Observada | Conclusión |
+|---|---|---|---|
+| reintento con la misma clave y cuerpo | mismo resultado, sin duplicar | Pendiente | Pendiente |
+| misma clave con otro cuerpo | `422 IDEMPOTENCY_KEY_REUSED` | Pendiente | Pendiente |
+| dos pedidos concurrentes con la misma clave | `409 REQUEST_IN_PROGRESS` en uno | Pendiente | Pendiente |
+| `If-Match` con una versión vieja | `412` sin aplicar el cambio | Pendiente | Pendiente |
+| acción sin `Idempotency-Key` | M6 la exige o la genera | Pendiente | Pendiente |
+
+**Conclusión T933**: Pendiente de la corrida.
