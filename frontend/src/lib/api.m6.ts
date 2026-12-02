@@ -1,3 +1,6 @@
+// Marcador que Next resuelve a vacío en servidor y a error en cliente.
+import "next/dist/compiled/server-only";
+
 import { esUuid } from "./ids";
 
 /**
@@ -133,11 +136,23 @@ function headersDeAccion(
   accion: AccionM6,
   opciones: OpcionesAccionM6
 ): Record<string, string> {
+  const idempotencyKey = opciones.idempotencyKey?.trim();
   const headers: Record<string, string> = {
-    "Idempotency-Key": opciones.idempotencyKey ?? `m6:${tripId}:${accion}`,
+    "Idempotency-Key": idempotencyKey || `m6:${tripId}:${accion}`,
   };
-  if (opciones.ifMatch !== undefined) headers["If-Match"] = opciones.ifMatch;
+  if (opciones.ifMatch?.trim()) headers["If-Match"] = opciones.ifMatch;
   return headers;
+}
+
+function exigirToken(token: string | undefined): string {
+  if (typeof token !== "string" || !token.trim()) {
+    throw new ErrorM6(
+      401,
+      "Se requiere el token DRIVER de M1 para llamar a M6.",
+      { codigo: "TOKEN_REQUERIDO" }
+    );
+  }
+  return token;
 }
 
 async function leerErrorM6(response: Response): Promise<ErrorM6> {
@@ -168,8 +183,9 @@ async function pedir<T>(
   cuerpo?: unknown,
   headersAdicionales: Record<string, string> = {}
 ): Promise<ResultadoM6<T>> {
+  const token = exigirToken(opciones.token);
   const headers: Record<string, string> = {
-    Authorization: `Bearer ${opciones.token}`,
+    Authorization: `Bearer ${token}`,
     Accept: "application/json",
     ...headersAdicionales,
   };
@@ -181,6 +197,7 @@ async function pedir<T>(
       method: metodo,
       headers,
       body: cuerpo !== undefined ? JSON.stringify(cuerpo) : undefined,
+      cache: "no-store",
     });
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);

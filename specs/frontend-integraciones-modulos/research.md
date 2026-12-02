@@ -60,6 +60,29 @@ El contrato M6 v4.0.0 permite resolver la oferta aceptada contra un viaje con es
 
 Este mecanismo está **identificado contractualmente**, no validado todavía contra una integración real. No se debe seleccionar arbitrariamente el primer viaje ni inventar identificadores. La correlación de T018 puede cubrirse con tests unitarios del cliente, pero el flujo real no debe habilitarse hasta validar la integración.
 
+## Decisiones de Lucas sobre finalización y distancia (2026-12-01)
+
+**Confirmado por Lucas:**
+
+- Al finalizar el viaje, la app del conductor informará únicamente la última latitud y longitud.
+- M6 será responsable de resolver la distancia del viaje.
+- La app no debe calcular `distanceKm` con Haversine ni solicitar kilómetros manualmente.
+- La cancelación no requiere distancia según el contrato revisado.
+
+**Pendiente de actualización contractual:**
+
+- El payload de finalización de M6 todavía no tiene un contrato actualizado que refleje estas decisiones. Hasta recibirlo, no se modifica `DatosFinalizacionM6` ni se habilita el cierre real del viaje.
+- T005 sigue abierto: falta definir y validar la lectura del QR y la integración M4–M6 para que M6 resuelva la distancia. La app no debe inventar ni enviar `distanceKm`.
+
+## Avance de T017/T018-B (2026-12-01)
+
+- El cliente `api.m6.ts` queda marcado como server-only, exige un token DRIVER explícito, usa `cache: "no-store"` para lecturas de correlación y conserva `Idempotency-Key` estable por viaje/acción, `If-Match` cuando hay versión y errores `application/problem+json`.
+- La resolución de la credencial M6 está aislada en `credencialM6.ts` y sigue bloqueada con `501 / M6_NO_CONECTADO` porque T001 no autorizó una fuente de JWT DRIVER. No se reutiliza la sesión M3 ni se leen credenciales inventadas.
+- La pantalla de viaje ya no usa `GET /conductores/{id_conductor}/solicitudes` con estado `ACEPTADO` como prueba de aceptación: M3 3.0.1 no registra la respuesta de la oferta. La aceptación se consulta con `verificarOfertaAceptadaM5`, aislada server-side, que hoy corta con `501 / ACEPTACION_NO_VERIFICABLE` porque T002 y un camino autorizado de lectura/confirmación en M5 siguen pendientes.
+- La URL `/viaje?oferta=...` solo actúa como selector; no se elige la primera oferta ni se usa `id_viaje` de M3. La pantalla exige la oferta en la URL, verifica que la aceptación devuelta corresponda a esa oferta y al `id_conductor` de la sesión, y recién entonces usa su `solicitud_id` para la correlación exacta de M6. La navegación desde solicitudes conserva el query y una recarga mantiene la misma correlación.
+- Si falta la oferta, T002 impide verificar la aceptación, M5 no devuelve una aceptación, la aceptación no coincide con la oferta/conductor o no hay coincidencia exacta en M6, la pantalla muestra un bloqueo visible sin inventar datos.
+- El modo demo conserva su recorrido simulado. T017, T018 y T019 no se marcan completas: la correlación real y las transiciones M6 requieren validación en integración.
+
 ## Aclaraciones de Seguridad y Backend de M3 (2026-12-01)
 
 - El identificador canónico es `id_conductor`, no `sub`. M3 ya utiliza correctamente `id_conductor`; la adaptación de M5/M6 para alinear el claim sigue pendiente de confirmación externa.
@@ -78,7 +101,7 @@ Este mecanismo está **identificado contractualmente**, no validado todavía con
 
 ## No resuelto
 
-Quedan pendientes de validación efectiva: confirmar la adaptación de M5/M6 al identificador canónico `id_conductor` y verificar el JWT real (T001); validar la configuración de `grupo-02` con un JWT real para M5 (T002); validar en integración la correlación `requestId`/`solicitud_id` de M6 v4.0.0 (T003); y definir la lectura del QR y la integración M4–M6 para `distanceKm`, sin que M3 calcule la distancia (T005). Tampoco hay una estrategia aprobada para la recuperación ante fallos del PATCH de estado. La dirección M4→M3 está aclarada por el equipo; queda pendiente que el equipo M4 actualice el OpenAPI 1.0.0 desactualizado para que refleje ese flujo. No se propone contactar a M1 como equipo ni modificar su configuración. No publicar una pregunta en un issue sin decisión del usuario.
+Quedan pendientes de validación efectiva: confirmar la adaptación de M5/M6 al identificador canónico `id_conductor` y verificar el JWT real (T001); validar la configuración de `grupo-02` con un JWT real para M5 (T002) y habilitar una verificación autorizada de que la oferta fue aceptada por el conductor autenticado; validar en integración la correlación `requestId`/`solicitud_id` de M6 v4.0.0 (T003); y definir la lectura del QR y la integración M4–M6 para `distanceKm`, sin que M3 calcule la distancia (T005). Tampoco hay una estrategia aprobada para la recuperación ante fallos del PATCH de estado. La dirección M4→M3 está aclarada por el equipo; queda pendiente que el equipo M4 actualice el OpenAPI 1.0.0 desactualizado para que refleje ese flujo. No se propone contactar a M1 como equipo ni modificar su configuración. No publicar una pregunta en un issue sin decisión del usuario.
 
 ## Validación integrada del frontend
 

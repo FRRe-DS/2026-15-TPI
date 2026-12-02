@@ -1,4 +1,7 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
+
+vi.mock("next/dist/compiled/server-only", () => ({}));
+
 import {
   ErrorM6,
   buscarViajePorSolicitud,
@@ -131,7 +134,21 @@ describe("lecturas de M6", () => {
     expect(url.searchParams.get("pageSize")).toBe("100");
     expect(headers.get("Authorization")).toBe(`Bearer ${TOKEN}`);
     expect(headers.get("Accept")).toBe("application/json");
+    expect(primeraLlamada(fetchSimulado).init.cache).toBe("no-store");
     expect(resultado.datos).toEqual(pagina);
+  });
+
+  it("no llama a M6 si falta el token DRIVER", async () => {
+    const fetchSimulado = responder(200, paginaViajes([]));
+
+    await expect(
+      listarViajes({ token: "   ", apiUrl: API })
+    ).rejects.toMatchObject({
+      name: "ErrorM6",
+      status: 401,
+      codigo: "TOKEN_REQUERIDO",
+    });
+    expect(fetchSimulado).not.toHaveBeenCalled();
   });
 
   it("obtenerViaje hace GET /trips/{tripId} y expone el ETag de la respuesta", async () => {
@@ -530,6 +547,20 @@ describe("acciones de M6", () => {
     expect(primeraLlamada(fetchSimulado).headers.get("Idempotency-Key")).toBe(
       "reintento-llegada-77"
     );
+  });
+
+  it("ignora una Idempotency-Key vacía y no envía If-Match vacío", async () => {
+    const fetchSimulado = responder(200, { id: tripId, state: "DRIVER_ARRIVED" });
+
+    await registrarLlegada(tripId, {
+      ...opciones,
+      idempotencyKey: "   ",
+      ifMatch: " ",
+    });
+
+    const { headers } = primeraLlamada(fetchSimulado);
+    expect(headers.get("Idempotency-Key")).toBe(`m6:${tripId}:arrived`);
+    expect(headers.has("If-Match")).toBe(false);
   });
 });
 
