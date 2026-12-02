@@ -324,18 +324,21 @@ export function ListadoSolicitudes({
         solicitud.oferta_id,
         solicitud.solicitud_id,
       );
+      if (resultado.falloEstado) {
+        const falloEstado = resultado.falloEstado;
+        setFallosEstado((previos) => ({ ...previos, [solicitud.oferta_id]: falloEstado }));
+      } else {
+        setFallosEstado((previos) => {
+          const siguientes = { ...previos };
+          delete siguientes[solicitud.oferta_id];
+          return siguientes;
+        });
+      }
       const actualizada = fusionar(solicitud, resultado);
-      setRespuestas((anteriores) => ({
-        ...anteriores,
-        [solicitud.oferta_id]: {
-          ...actualizada,
-          // El reintento no repite el texto del primer fallo: mantiene visible
-          // que M3 sigue pendiente y deja el botón disponible.
-          error_estado: resultado.error_estado
-            ? "La actualización en M3 sigue pendiente de verificación."
-            : null,
-        },
-      }));
+      setRespuestas((anteriores) => ({ ...anteriores, [solicitud.oferta_id]: actualizada }));
+      if (!actualizada.error_estado && actualizada.estado === "OCUPADO") {
+        router.push(`/viaje?oferta=${encodeURIComponent(solicitud.oferta_id)}`);
+      }
     } catch (err: unknown) {
       setErrores((anteriores) => ({
         ...anteriores,
@@ -360,6 +363,7 @@ export function ListadoSolicitudes({
         const esperaIndicada = (fallo?.fallo.reintentarDesde ?? 0) > ahora;
         const decisionIncierta = fallo?.decisionIncierta;
         const esperaM3 = fallosEstado[actual.oferta_id]?.reintentarDesde;
+        const moduloEspera = fallosEstado[actual.oferta_id]?.modulo ?? "M3";
         const reintentandoEsta = reintentando === actual.oferta_id;
 
         return (
@@ -445,7 +449,7 @@ export function ListadoSolicitudes({
             )}
 
             {esperaM3 != null && esperaM3 > ahora && (
-              <p>La espera hasta las {new Date(esperaM3).toLocaleTimeString("es-AR")} aplica a M3.</p>
+              <p>La espera hasta las {new Date(esperaM3).toLocaleTimeString("es-AR")} aplica a {moduloEspera}.</p>
             )}
 
             {actual.estado === "ACEPTADO" &&

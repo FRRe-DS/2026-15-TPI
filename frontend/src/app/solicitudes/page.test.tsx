@@ -540,6 +540,7 @@ describe("Página de solicitudes", () => {
 
     expect(servidores.actualizarEstado).not.toHaveBeenCalled();
     expect(resultado).toMatchObject({ estado: "ACEPTADO", falloEstado: expect.objectContaining({ modulo: "M5" }) });
+    expect(resultado.error_estado).not.toMatch(/confirmada por M5/i);
   });
 
   it("si no se puede verificar la aceptación en M5 no cambia el estado en M3", async () => {

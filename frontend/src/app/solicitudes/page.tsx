@@ -88,6 +88,8 @@ async function responderMock(
 const ESTADO_PENDIENTE_M3 =
   "Asignación confirmada por M5. El estado operativo en M3 sigue pendiente de sincronización.";
 
+const ESTADO_SIN_VERIFICAR_M5 = "No se pudo verificar la aceptación en M5, por eso M3 sigue sin actualizarse.";
+
 /**
  * Pasa al conductor a OCUPADO en M3 tras una aceptación ya confirmada. Si M3
  * falla o no confirma, la oferta queda ACEPTADA con el fallo normalizado para
@@ -117,7 +119,7 @@ function aceptadaConFallo(
     ...base,
     estado: "ACEPTADO",
     falloEstado,
-    error_estado: `${ESTADO_PENDIENTE_M3} ${falloEstado.mensaje}`,
+    error_estado: `${falloEstado.modulo === "M5" ? ESTADO_SIN_VERIFICAR_M5 : ESTADO_PENDIENTE_M3} ${falloEstado.mensaje}`,
   };
 }
 
