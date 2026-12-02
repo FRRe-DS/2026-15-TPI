@@ -36,10 +36,10 @@
 
 **Antes de empezar**: `frontend/src/app/viaje/page.test.tsx` prueba el camino feliz. `ejecutarAccionViaje` es privada en `page.tsx:177`; se ejercita por las props del componente o exportándola solo para el test.
 
-- [ ] T915 [US1] Red: en `frontend/src/app/viaje/page.test.tsx`, un motivo fuera de `motivosCancelacionConductor` y `CLIENT_NO_SHOW` desde `PENDING_ARRIVAL` se rechazan con el mensaje de validación y **no** llaman a `completarViaje` ni a `cancelarViaje` de M6.
-- [ ] T916 [US1] Red: coordenadas inválidas (`NaN`, fuera de rango, `string`) en la finalización se rechazan sin llamar a `completarViaje`.
-- [ ] T917 [US1] Red: la llegada es idempotente cuando M6 ya está en `DRIVER_ARRIVED` (no llama a `registrarLlegada`), y `CLIENT_NO_SHOW` solo se ofrece en `DRIVER_ARRIVED`.
-- [ ] T918 [US1] Red: `OFERTA_NO_VERIFICADA` en una acción no llega a M6.
+- [x] T915 [US1] Red: en `frontend/src/app/viaje/page.test.tsx`, un motivo fuera de `motivosCancelacionConductor` y `CLIENT_NO_SHOW` desde `PENDING_ARRIVAL` se rechazan con el mensaje de validación y **no** llaman a `completarViaje` ni a `cancelarViaje` de M6.
+- [x] T916 [US1] Red: coordenadas inválidas (`NaN`, fuera de rango, `string`) en la finalización se rechazan sin llamar a `completarViaje`.
+- [x] T917 [US1] Red: la llegada es idempotente cuando M6 ya está en `DRIVER_ARRIVED` (no llama a `registrarLlegada`), y `CLIENT_NO_SHOW` solo se ofrece en `DRIVER_ARRIVED`.
+- [x] T918 [US1] Red: `OFERTA_NO_VERIFICADA` en una acción no llega a M6.
 
 **Criterio independiente**: `npm test -- src/app/viaje/page.test.tsx` pasa y cada caso falla si se quita la guarda correspondiente.
 
