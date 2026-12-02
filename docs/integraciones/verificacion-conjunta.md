@@ -121,3 +121,37 @@ Invoke-WebRequest -Method Post -Uri "$m5/ofertas/$oferta/responder" `
 | 410 `oferta_no_vigente` | responder después de `vence_en` | `410` con `codigo: "oferta_no_vigente"` | Pendiente | Pendiente |
 
 **Conclusión T929**: Pendiente de la corrida.
+
+### T930 — `GET /conductores/{id}/ofertas?estado=aceptada`
+
+**Supuesto**: la ruta existe con prefijo `/api/v1`, devuelve un arreglo y la cuenta
+de servicio `grupo-02` tiene permiso para consultarla.
+
+**Verificado de forma estática y con tests**:
+
+- `frontend/src/lib/api.m5.test.ts` cubre el `GET` con `estado=aceptada`,
+  `cache: no-store`, el prefijo `/api/v1` con y sin sufijo en `M5_API_URL`, el
+  arreglo de ofertas, la selección de la oferta aceptada entre varias y los
+  errores `401`, `403` y `404`.
+- `frontend/src/lib/credencialM5.test.ts` verifica que el token de `grupo-02`
+  tenga la audiencia `grupo-13` y el rol `SERVICIO`; si falta alguno, el cliente
+  no llama a M5.
+
+**Corrida pendiente**:
+
+```powershell
+Invoke-RestMethod -Method Get `
+  -Uri "$m5/conductores/$destinatario/ofertas?estado=aceptada" `
+  -Headers $headers
+# Esperado: un arreglo JSON (posiblemente vacío) con oferta_id, solicitud_id,
+# conductor_id, estado y fechas.
+```
+
+| Caso | Respuesta esperada | Observada | Conclusión |
+|---|---|---|---|
+| cuenta de servicio `grupo-02` con `SERVICIO` y audiencia `grupo-13` | `200` con arreglo | Pendiente | Pendiente |
+| token sin rol `SERVICIO` | `403` | Pendiente | Pendiente |
+| URL con prefijo `/api/v1` | la ruta responde | Pendiente | Pendiente |
+| URL real del entorno conjunto | confirmada | Pendiente | Pendiente |
+
+**Conclusión T930**: Pendiente de la corrida.

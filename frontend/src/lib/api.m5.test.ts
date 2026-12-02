@@ -439,6 +439,44 @@ describe("consultarOfertaAceptadaM5", () => {
     await expect(consultar()).resolves.toBeNull();
   });
 
+  it("elige la oferta aceptada entre varias del arreglo", async () => {
+    simularRespuesta(200, [
+      { ...oferta, oferta_id: uid(342), estado: "rechazada" },
+      oferta,
+    ]);
+
+    await expect(consultar()).resolves.toMatchObject({
+      oferta_id: oferta.oferta_id,
+      estado: "aceptada",
+    });
+  });
+
+  it("usa M5_API_URL y agrega /api/v1 cuando la base no lo incluye", async () => {
+    vi.stubEnv("M5_API_URL", "http://m5.env:9000");
+    const fetchSimulado = simularRespuesta(200, [oferta]);
+
+    await consultarOfertaAceptadaM5(oferta.oferta_id, oferta.conductor_id, {
+      token: "token-m5",
+    });
+
+    expect(primeraLlamada(fetchSimulado).url.pathname).toBe(
+      `/api/v1/conductores/${oferta.conductor_id}/ofertas`
+    );
+  });
+
+  it("no duplica /api/v1 si M5_API_URL ya lo incluye", async () => {
+    vi.stubEnv("M5_API_URL", "http://m5.env:9000/api/v1/");
+    const fetchSimulado = simularRespuesta(200, [oferta]);
+
+    await consultarOfertaAceptadaM5(oferta.oferta_id, oferta.conductor_id, {
+      token: "token-m5",
+    });
+
+    expect(primeraLlamada(fetchSimulado).url.pathname).toBe(
+      `/api/v1/conductores/${oferta.conductor_id}/ofertas`
+    );
+  });
+
   it.each([
     { oferta_id: uid(999) },
     { conductor_id: uid(999) },
