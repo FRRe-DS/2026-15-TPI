@@ -478,15 +478,22 @@ describe("Acciones del viaje real", () => {
       render(await cargarPagina());
 
       expect(buscarViaje).toHaveBeenNthCalledWith(2, uid(201), credencial, ["COMPLETED", "CANCELLED"]);
-      expect(screen.getByRole("status")).toHaveTextContent(estado);
+      expect(screen.getByRole("status")).toHaveTextContent(estado === "COMPLETED" ? "Completado" : "Cancelado");
       expect(screen.getByRole("alert")).toHaveTextContent(/disponibilidad en M3 quedó pendiente/i);
-      expect(screen.getByRole("button", { name: /volver a solicitudes/i })).toBeEnabled();
+      const volver = screen.getByRole("button", { name: /volver a solicitudes/i });
+      expect(volver).toBeEnabled();
       expect(actualizar).not.toHaveBeenCalled();
       if (estado === "COMPLETED") {
         expect(screen.getByRole("heading", { name: /calificá al cliente/i })).toBeInTheDocument();
+        expect(screen.getAllByRole("button")).toEqual([
+          volver,
+          screen.getByRole("button", { name: /enviar calificación/i }),
+          screen.getByRole("button", { name: /ahora no/i }),
+        ]);
         expect(screen.getByRole("button", { name: /enviar calificación/i })).toBeDisabled();
       } else {
         expect(screen.queryByRole("heading", { name: /calificá al cliente/i })).not.toBeInTheDocument();
+        expect(screen.getAllByRole("button")).toEqual([volver]);
       }
     },
   );
@@ -524,7 +531,7 @@ describe("Acciones del viaje real", () => {
   it("califica con los IDs del detalle autorizado y evita el doble envío", async () => {
     const { obtener, actualizar } = await abrir("COMPLETED");
     obtener.mockResolvedValue({ datos: viajeM6({ state: "COMPLETED", clientId: uid(502) }) });
-    const respuesta = { ...respuestaCalificacion, id_cliente: uid(502), comentario_cli: " Puntual " };
+    const respuesta = { ...respuestaCalificacion, id_cliente: uid(502), comentario_cli: "Puntual" };
     let confirmar!: (valor: typeof respuesta) => void;
     const guardar = vi.spyOn(apiM3, "calificarCliente").mockReturnValue(
       new Promise((resolve) => { confirmar = resolve; }),
@@ -536,12 +543,36 @@ describe("Acciones del viaje real", () => {
     await waitFor(() => expect(guardar).toHaveBeenCalledTimes(1));
     expect(obtener).toHaveBeenCalledWith(tripId, credencial);
     expect(guardar).toHaveBeenCalledWith(uid(1), {
-      id_viaje: tripId, id_cliente: uid(502), puntaje_cli: 4, comentario_cli: " Puntual ",
+      id_viaje: tripId, id_cliente: uid(502), puntaje_cli: 4, comentario_cli: "Puntual",
     }, { token: expect.any(String) });
     confirmar(respuesta);
 
     expect(await screen.findByText(/gracias por calificar/i)).toBeInTheDocument();
     expect(actualizar).not.toHaveBeenCalled();
+  });
+
+  it("acepta la confirmación de M3 aunque los UUID difieran solo en mayúsculas", async () => {
+    const clienteHex = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+    const { obtener } = await abrir("COMPLETED");
+    obtener.mockResolvedValue({ datos: viajeM6({ state: "COMPLETED", clientId: clienteHex }) });
+    vi.spyOn(apiM3, "calificarCliente").mockResolvedValue({
+      ...respuestaCalificacion, id_cliente: clienteHex.toUpperCase(),
+    });
+
+    enviarCalificacion();
+
+    expect(await screen.findByText(/gracias por calificar/i)).toBeInTheDocument();
+  });
+
+  it("no guarda un comentario de solo espacios", async () => {
+    const { obtener } = await abrir("COMPLETED");
+    obtener.mockResolvedValue({ datos: viajeM6({ state: "COMPLETED", clientId: uid(501) }) });
+    const guardar = vi.spyOn(apiM3, "calificarCliente").mockResolvedValue(respuestaCalificacion);
+
+    enviarCalificacion("   ");
+
+    await waitFor(() => expect(guardar).toHaveBeenCalledTimes(1));
+    expect(guardar.mock.calls[0][1]).toMatchObject({ comentario_cli: undefined });
   });
 
   it.each([
@@ -615,7 +646,8 @@ describe("Acciones del viaje real", () => {
     const boton = screen.getByRole("button", { name: /registrar llegada/i });
     fireEvent.click(boton);
     fireEvent.click(boton);
-    expect(await screen.findByText(/esperando que M6 confirme/i)).toBeInTheDocument();
+    expect(await screen.findByText(/inicio con código QR todavía no está disponible/i)).toBeInTheDocument();
+    expect(screen.queryByText(/esperando que M6 confirme/i)).not.toBeInTheDocument();
     expect(llegada).toHaveBeenCalledExactlyOnceWith(tripId, version);
     expect(screen.queryByRole("button", { name: /iniciar viaje/i })).not.toBeInTheDocument();
   });
@@ -696,7 +728,7 @@ describe("Acciones del viaje real", () => {
 
           obtener.mockResolvedValueOnce({ datos: viajeM6({ state: "COMPLETED" }) });
           fireEvent.click(screen.getByRole("button", { name: /consultar estado en M6/i }));
-          await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("COMPLETED"));
+          await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Completado"));
           expect(screen.getByRole("alert")).toHaveTextContent(/disponibilidad en M3 quedó pendiente/i);
           expect(refreshMock).not.toHaveBeenCalled();
           expect(completar).toHaveBeenCalledTimes(1);
