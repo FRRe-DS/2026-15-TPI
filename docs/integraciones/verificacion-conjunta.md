@@ -294,3 +294,39 @@ $jobs | Remove-Job
 | acción sin `Idempotency-Key` | M6 la exige o la genera | Pendiente | Pendiente |
 
 **Conclusión T933**: Pendiente de la corrida.
+
+### T934 — `complete` con `finalLatitude` y `finalLongitude` (4.1.0)
+
+**Supuesto**: M6 calcula la distancia con las coordenadas finales y aplica la
+tarifa; hay que confirmar el cálculo, qué pasa con coordenadas lejanas del
+destino y si existe un tope (#163, punto 5).
+
+**Verificado de forma estática y con tests**:
+
+- `frontend/src/lib/api.m6.ts` acepta la forma 4.1.0
+  `{ finalLatitude, finalLongitude }`, rechaza coordenadas inválidas y no mezcla
+  `distanceKm` con coordenadas.
+- `frontend/src/lib/api.m6.test.ts` cubre la forma 4.1.0, el rechazo de
+  coordenadas inválidas y el cuerpo ambiguo.
+
+**Corrida pendiente**:
+
+```powershell
+$cuerpo = @{
+  finalLatitude  = -34.6037
+  finalLongitude = -58.3816
+} | ConvertTo-Json
+
+Invoke-WebRequest -Method Post -Uri "$m6/trips/$tripId/complete" `
+  -Headers $hAccion -ContentType "application/json" -Body $cuerpo
+# Revisar en la respuesta o en la base de M6: distancia y tarifa calculadas.
+```
+
+| Caso | Respuesta esperada | Observada | Conclusión |
+|---|---|---|---|
+| coordenadas finales reales | distancia y tarifa coherentes | Pendiente | Pendiente |
+| coordenadas lejanas del destino | se registra o se rechaza según contrato | Pendiente | Pendiente |
+| coordenada fuera de rango | `400`/`422` sin completar | Pendiente | Pendiente |
+| tope de distancia o tarifa | confirmado o reportado como ausente | Pendiente | Pendiente |
+
+**Conclusión T934**: Pendiente de la corrida.
