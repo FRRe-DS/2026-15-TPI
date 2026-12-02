@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 from app.api import dependencias, main
 from app.api.configuracion import Settings, obtener_configuracion
-from app.api.integracion_m4 import crear_trabajador_avisos_m4
+from app.api.integracion_m4 import crear_trabajador_avisos_m4, reserva_del_lote
 from app.api.main import crear_app
 from app.api.seguridad import obtener_cliente_jwks
 from app.dominio.aviso_m4 import TipoAviso
@@ -134,3 +134,11 @@ def test_la_fabrica_crea_un_trabajador_sin_iniciarlo_con_m4_encendido(entorno: N
     assert isinstance(trabajador, TrabajadorAvisosM4)
     assert trabajador.activo is False
     trabajador.detener()
+
+
+@pytest.mark.parametrize("timeout, minimo", [(0.5, 60), (5, 400), (10, 800)])
+def test_la_reserva_del_lote_cubre_el_peor_caso_de_un_m4_que_no_responde(timeout, minimo) -> None:
+    # Cada aviso puede gastar un timeout por cada PUT y por cada pedido de token, y se reintenta
+    # una vez tras un 401: unos cuatro timeouts por aviso. Una reserva menor deja que otra
+    # instancia retome avisos que la primera todavía está enviando.
+    assert reserva_del_lote(timeout).total_seconds() >= minimo

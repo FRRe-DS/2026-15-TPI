@@ -126,7 +126,7 @@ def cliente_api(
     entorno: None,
 ) -> Iterator[TestClient]:
     """Cliente HTTP con los casos de uso reales y sesiones contra el PostgreSQL de prueba."""
-    monkeypatch.setattr(dependencias, "_fabrica_de_sesiones", lambda: fabrica_sesiones)
+    monkeypatch.setattr(dependencias, "fabrica_de_sesiones", lambda: fabrica_sesiones)
     app = crear_app()
     app.dependency_overrides[obtener_cliente_jwks] = lambda: cliente_jwks
     instalar_limitador_falso(app)

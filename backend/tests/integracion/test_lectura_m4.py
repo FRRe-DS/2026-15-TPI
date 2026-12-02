@@ -27,7 +27,7 @@ def cliente_m4(monkeypatch, fabrica_sesiones):
         "test-hmac-secret-shared-by-all-api-tests",
     )
     monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://prueba:prueba@localhost/m3")
-    monkeypatch.setattr(dependencias, "_fabrica_de_sesiones", lambda: fabrica_sesiones)
+    monkeypatch.setattr(dependencias, "fabrica_de_sesiones", lambda: fabrica_sesiones)
     clave = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     token = jwt.encode(
         {
