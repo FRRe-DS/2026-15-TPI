@@ -7,7 +7,7 @@ Resumen de contratos consultados. La aclaración del equipo confirma que M4 cons
 | M3 | `docs/contract/openapi.yaml` | 3.0.1 |
 | M4 | `openapi_m4.yml` | 1.0.0 |
 | M5 | Grupo 4: `docs/openapi-m5-actualizado-v1.5.3.yml` | 1.5.3 |
-| M6 | `openapi_m6.yml` | 1.0.0 |
+| M6 | `openapi_m6.yml` (`FRRe-DS/2026-12-TPI@4916a14f9d`) | 4.0.0 (la finalización con coordenadas es 4.1.0) |
 
 ## Responsabilidad de cada módulo
 
@@ -54,7 +54,7 @@ Resumen de contratos consultados. La aclaración del equipo confirma que M4 cons
 
 Como referencia histórica, el Grupo 13 publica `Contratos/openapi.yml` v0.1.0, que corresponde a una entrega inicial y describe una operación distinta (`PATCH /ofertas/{id_oferta}/respuesta`). No usarlo como sustituto del contrato 1.5.3 sin confirmación explícita de M5.
 
-## M6 — `openapi_m6.yml` 1.0.0
+## M6 — `openapi_m6.yml` 4.0.0
 
 - `GET /trips` permite a `DRIVER` consultar solo sus viajes; `GET /trips/{tripId}` autoriza al conductor asignado.
 - `POST /trips/{tripId}/arrived`: `PENDING_ARRIVAL → DRIVER_ARRIVED`.
@@ -62,12 +62,13 @@ Como referencia histórica, el Grupo 13 publica `Contratos/openapi.yml` v0.1.0, 
 - `POST /trips/{tripId}/complete`: `IN_PROGRESS → COMPLETED`, body `{distanceKm}` obligatorio y coordenadas finales opcionales.
 - `POST /trips/{tripId}/cancel`: body `{reason}` obligatorio, limitado por estado y rol.
 - M6 exige JWT M1 con rol `DRIVER`; acciones aceptan `Idempotency-Key` y opcionalmente `If-Match`, devuelven `ETag`; errores `application/problem+json`.
-- `GET /trips` lista `TripSummary` sin `requestId`; `POST /trips` está reservado a `SYSTEM` (M5), por lo que la app no crea el viaje.
+- `GET /trips?state=A,B&page&pageSize(1..100)` devuelve `TripSummaryPage{items,page,pageSize,total}`. `TripSummary` no trae `requestId`, pero `Trip` (el detalle) sí, y es el que se usa para correlacionar. `POST /trips` está reservado a `SYSTEM` (M5), por lo que la app no crea el viaje.
+- La ruta canónica lleva el prefijo `/api/v1`; M6 mantiene un alias sin prefijo por compatibilidad.
 
 ## Incompatibilidades que requieren acuerdo
 
 1. El login existente usa la sesión de conductor de M3; M6 requiere credencial M1 `DRIVER`.
 2. M5 describe su endpoint de respuesta como invocado por servicio M3; la UI no debe confiar el `conductor_id` del navegador.
-3. La respuesta M5 no devuelve `tripId`. La lectura de solicitud con `viaje_id` no declara acceso de conductor; la lista M6 no expone `requestId`. Definir un flujo autorizado de correlación.
+3. La respuesta M5 no devuelve `tripId`. La lectura de solicitud con `viaje_id` no declara acceso de conductor y la lista M6 no expone `requestId`. El mecanismo está identificado (listar los viajes del conductor y comparar `Trip.requestId` con el `solicitud_id` de la oferta aceptada), pero queda pendiente de validar en integración con M6 real.
 4. M3 3.0.1 y la aclaración del equipo establecen que M4 consulta estado/ubicación a M3; el OpenAPI M4 1.0.0 está desactualizado y debe alinearse. La app informa los datos a M3 y no llama a M4.
 5. M6 necesita código QR y distancia para operar acciones reales; el frontend actual no obtiene esos valores.

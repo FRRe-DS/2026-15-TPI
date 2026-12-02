@@ -64,9 +64,13 @@ El frontend Next.js, Vitest, ESLint y sus convenciones ya existen. No se requier
 - [ ] T018 [US2] Implement the approved offer-to-trip lookup from T003; show an explicit blocking state when no exact authorized correlation exists in `frontend/src/app/viaje/page.tsx`.
 - [ ] T019 [US2] Replace demo-only trip transitions with M6 `arrived`, `start`, `complete` and `cancel` server actions using T005's real input flow in `frontend/src/app/viaje/page.tsx`.
 
+  Avance de T018-A: cliente `buscarViajePorSolicitud` con tests unitarios (PR #153). T018-B (pantalla) y T019 se detallan a continuación.
+
   Avance de T018/T019: búsqueda por oferta aceptada y acciones de llegada, cancelación y finalización cableadas. La finalización exige una posición válida del dispositivo. La liberación tras el cierre requiere una precondición de asignación en M3. El inicio real queda diferido por decisión de alcance y las pruebas con servicios reales siguen pendientes.
 - [x] T020 [US2] Update the trip component and mock fixtures to reflect M6 states and required action data without displaying demo values as real in `frontend/src/components/ViajeEnCurso.tsx` and `frontend/src/mocks/conductor.mock.ts`.
 - [x] T021 [US2] Normalize expected M3/M5/M6 errors into serializable module/status/code results and retain safe retry details in `frontend/src/lib/api.ts`, `frontend/src/lib/api.m5.ts`, `frontend/src/lib/api.m6.ts` and their server-action callers.
+
+**Checkpoint**: US2 is independently testable against stubs; the real trip flow requires T001, T003 and T005.
 
 T021 quedó implementada localmente. T015 cubre fallos serializables y cierres con disponibilidad pendiente usando mocks. La prueba de un PATCH fallido después del cierre sigue bloqueada por el contrato de M3. La validación contra servicios desplegados sigue pendiente.
 
@@ -108,7 +112,7 @@ T021 quedó implementada localmente. T015 cubre fallos serializables y cierres c
 - [x] T032 [US4] Show the driver's M3 rating summary in the existing state-control screen without adding a new route in `frontend/src/components/ControlEstado.tsx`.
 - [x] T033 [US4] Offer client rating after a confirmed completed trip and submit the M6 trip ID and client ID to M3 in `frontend/src/components/ViajeEnCurso.tsx`.
 
-**Checkpoint**: The app reads and writes ratings only through M3; it does not call M2. T033 está implementada en local con pruebas mock. Queda pendiente validar de punta a punta con M3, M5 y M6 desplegados.
+**Checkpoint**: The app reads and writes ratings only through M3; it does not call M2. T033 is implemented locally with mock tests; end-to-end validation against deployed M3, M5 and M6 is pending.
 
 ## Phase 7: User Story 5 — distinguir demo de integración real (Priority: P2)
 

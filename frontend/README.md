@@ -35,8 +35,8 @@ Las variables se leen en el servidor de Next. No llegan al navegador y no deben 
 | `M5_CLIENT_ID` | Cliente de servicio de M5. Por defecto `grupo-02`. |
 | `M5_CLIENT_SECRET` | Secreto de `grupo-02`. Obligatorio para responder ofertas reales; nunca se expone al navegador. |
 | `M5_AUDIENCE` | Audiencia exigida en el token de servicio. Por defecto `grupo-13`. |
-| `M5_API_URL` | **Server-only (BFF).** URL base de M5 para responder ofertas. La respuesta usa la credencial de servicio; la verificación de pertenencia sigue pendiente en T002. |
-| `M6_API_URL` | **Server-only (BFF).** URL base de M6 para ciclo de vida de viajes. La credencial del conductor se toma de la sesión, pero la autenticación real de M6 no está validada (T001) y el flujo sigue bloqueado por T003/T005. |
+| `M5_API_URL` | **Server-only (BFF).** URL base de M5 para responder ofertas, con o sin el sufijo `/api/v1` (el cliente lo completa, como fija `servers` del contrato 1.5.3). La respuesta usa la credencial de servicio; la verificación de pertenencia sigue pendiente en T002. |
+| `M6_API_URL` | **Server-only (BFF).** URL base de M6 para ciclo de vida de viajes. Incluir el prefijo `/api/v1` (ruta canónica; el alias sin prefijo puede retirarse). La credencial del conductor se toma de la sesión, pero la autenticación real de M6 no está validada (T001) y el flujo sigue bloqueado por T003/T005. |
 
 ## Modo demo (`USE_MOCK=true`)
 

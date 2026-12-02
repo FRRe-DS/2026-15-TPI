@@ -75,10 +75,9 @@ export interface DatosInicioM6 {
 /**
  * Cuerpo de `POST /trips/{id}/complete`.
  *
- * M6 4.0.0 usa `distanceKm`. El contrato 4.1.0, todavía pendiente de merge,
- * reemplaza la distancia por la última latitud/longitud y deja que M6 calcule
- * distancia y duración. Se admiten ambas formas para no bloquear la adaptación,
- * pero la UI real sigue cerrada por los gates de verificación de la oferta.
+ * M6 4.0.0 usa `distanceKm`. El contrato 4.1.0 (ya mergeado) lo reemplaza por la
+ * última latitud/longitud y deja que M6 calcule distancia y duración; la UI usa
+ * esa forma. La forma con `distanceKm` se conserva por compatibilidad con 4.0.0.
  */
 export type DatosFinalizacionM6 =
   | { distanceKm: number }
