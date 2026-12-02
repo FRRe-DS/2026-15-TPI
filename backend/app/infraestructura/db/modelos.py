@@ -110,6 +110,7 @@ class Conductor(Base):
         Index("ix_conductor_estado_habilitacion", "estado_habilitacion"),
         Index("ix_conductor_estado", "estado"),
         Index("ix_conductor_id_vehiculo_activo", "id_vehiculo_activo"),
+        Index("ix_conductor_id_viaje_activo", "id_viaje_activo"),
     )
 
     id_conductor: Mapped[UUID] = mapped_column(
@@ -149,6 +150,8 @@ class Conductor(Base):
     fecha_act_ubic: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     destino_latitud: Mapped[float | None] = mapped_column(Float, nullable=True)
     destino_longitud: Mapped[float | None] = mapped_column(Float, nullable=True)
+    id_viaje_activo: Mapped[UUID | None] = mapped_column(Uuid, nullable=True)
+    solicitud_viaje_activo: Mapped[UUID | None] = mapped_column(Uuid, nullable=True)
     fecha_alta: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
@@ -584,5 +587,28 @@ class AvisoM4(Base):
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
     fecha_act: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+class EventoViajeM6(Base):
+    """Registro de eventos de viaje M6 procesados para deduplicación por event_id."""
+
+    __tablename__ = "evento_viaje_m6"
+    __table_args__ = (
+        UniqueConstraint("event_id", name="uq_evento_viaje_m6_event_id"),
+        Index("ix_evento_viaje_m6_trip_id", "trip_id"),
+        Index("ix_evento_viaje_m6_driver_id", "driver_id"),
+    )
+
+    id_evento_procesado: Mapped[UUID] = mapped_column(
+        Uuid, primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    event_id: Mapped[UUID] = mapped_column(Uuid, nullable=False)
+    tipo: Mapped[str] = mapped_column(String(40), nullable=False)
+    trip_id: Mapped[UUID] = mapped_column(Uuid, nullable=False)
+    request_id: Mapped[UUID | None] = mapped_column(Uuid, nullable=True)
+    driver_id: Mapped[UUID] = mapped_column(Uuid, nullable=False)
+    payload: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    ocurrido_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    procesado_en: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )

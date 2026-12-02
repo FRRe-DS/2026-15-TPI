@@ -54,6 +54,8 @@ def a_dominio(fila: ConductorOrm) -> Conductor:
         fecha_alta=fila.fecha_alta,
         destino_latitud=fila.destino_latitud,
         destino_longitud=fila.destino_longitud,
+        id_viaje_activo=fila.id_viaje_activo,
+        solicitud_viaje_activo=fila.solicitud_viaje_activo,
     )
 
 
@@ -74,6 +76,8 @@ def _copiar_a_fila(conductor: Conductor, fila: ConductorOrm) -> None:
     fila.fecha_act_ubic = conductor.fecha_act_ubic
     fila.destino_latitud = conductor.destino_latitud
     fila.destino_longitud = conductor.destino_longitud
+    fila.id_viaje_activo = conductor.id_viaje_activo
+    fila.solicitud_viaje_activo = conductor.solicitud_viaje_activo
 
 
 class SqlRepositorioConductores(RepositorioConductores):

@@ -148,8 +148,15 @@ def obtener_caso_obtener_estado_conductor(
 
 def obtener_caso_obtener_ubicacion_conductor(
     uow: UnidadDeTrabajoInyectada,
+    settings: Annotated[Settings, Depends(obtener_configuracion)],
 ) -> ObtenerUbicacionConductor:
-    return ObtenerUbicacionConductor(uow)
+    return ObtenerUbicacionConductor(
+        uow,
+        RelojDelSistema(),
+        latitud_simulada=settings.UBICACION_SIMULADA_LATITUD,
+        longitud_simulada=settings.UBICACION_SIMULADA_LONGITUD,
+        avisar_a_m4=settings.integracion_m4_habilitada,
+    )
 
 
 def obtener_caso_actualizar_estado_conductor(
