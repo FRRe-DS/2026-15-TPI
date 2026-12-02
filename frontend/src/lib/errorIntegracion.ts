@@ -83,5 +83,7 @@ export function normalizarError(error: unknown, origen: ErrorIntegracion["modulo
 
 export function mensajeErrorIntegracion(error: ErrorIntegracion): string {
   return error.reintentarDesde === null ? error.mensaje :
-    `${error.mensaje} Podés volver a intentar a partir de las ${new Date(error.reintentarDesde).toLocaleTimeString("es-AR")}.`;
+    `${error.mensaje} Podés volver a intentar a partir de las ${new Date(error.reintentarDesde).toLocaleTimeString("es-AR", {
+      timeZone: "America/Argentina/Buenos_Aires", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
+    })}.`;
 }
