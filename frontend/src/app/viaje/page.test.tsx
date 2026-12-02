@@ -221,7 +221,7 @@ describe("Página de Viaje (Server Component)", () => {
     );
 
     expect(screen.getByRole("alert")).toHaveTextContent(
-      /No se pudo obtener la credencial de M5/i,
+      /M5 no disponible/i,
     );
 
     expect(obtenerCredencial).not.toHaveBeenCalled();
@@ -434,7 +434,7 @@ describe("Página de Viaje (Server Component)", () => {
     render(pagina);
 
     expect(screen.getByRole("alert")).toHaveTextContent(
-      /Error de prueba al conectar con M6/i,
+      /M6 no disponible/i,
     );
   });
 });
@@ -584,6 +584,18 @@ describe("Acciones del viaje real", () => {
     expect(guardar.mock.calls[1]).toEqual(guardar.mock.calls[0]);
   });
 
+  it("atribuye a M6 el ErrorApi de autorización antes de calificar", async () => {
+    const { cargarPagina } = await abrir("COMPLETED");
+    const pagina = await cargarPagina();
+    const componente = pagina.props.children[1];
+    vi.mocked(credencialM6Module.obtenerCredencialM6).mockImplementation(() => {
+      throw new apiM3.ErrorApi(403, "Detalle interno", "FORBIDDEN");
+    });
+    await expect(componente.props.calificarClienteReal({ puntaje_cli: 4 })).resolves.toMatchObject({
+      ok: false, error: { modulo: "M6", status: 403, codigo: "FORBIDDEN" },
+    });
+  });
+
   it("muestra el conflicto de M3 y bloquea otro envío", async () => {
     await abrir("COMPLETED");
     const guardar = vi.spyOn(apiM3, "calificarCliente")
@@ -639,7 +651,7 @@ describe("Acciones del viaje real", () => {
 
   it.each(["confirmado", "inconsistente", "error", "sin ubicación"])(
     "procesa la finalización con resultado %s", async (caso) => {
-      const { actualizar, buscarViaje, cargarPagina, vista } = await abrir("IN_PROGRESS");
+      const { actualizar, obtener } = await abrir("IN_PROGRESS");
       vi.stubGlobal("navigator", Object.create(navigator, {
         geolocation: {
           value: {
@@ -673,16 +685,20 @@ describe("Acciones del viaje real", () => {
           expect(screen.getByRole("heading", { name: /calificá al cliente/i })).toBeInTheDocument();
           expect(alerta).toHaveTextContent(/M6 confirmó el cierre/i);
         } else {
-          await waitFor(() => expect(screen.getByRole("button", { name: /finalizar viaje/i })).toBeEnabled());
+          expect(screen.getByRole("button", { name: /finalizar viaje/i })).toBeDisabled();
           expect(alerta).toHaveTextContent(caso === "error" ? /M6 no disponible/i : /inconsistente/i);
+          obtener.mockRejectedValueOnce(new apiM6Module.ErrorM6(403, "Detalle interno", {
+            codigo: "FORBIDDEN",
+          }));
           fireEvent.click(screen.getByRole("button", { name: /consultar estado en M6/i }));
-          expect(refreshMock).toHaveBeenCalledOnce();
+          expect(await screen.findByText(/no tenés autorización/i)).toBeInTheDocument();
+          expect(screen.getByRole("button", { name: /finalizar viaje/i })).toBeDisabled();
 
-          buscarViaje.mockResolvedValueOnce(null)
-            .mockResolvedValueOnce({ datos: viajeM6({ state: "COMPLETED" }) });
-          vista.rerender(await cargarPagina());
-          expect(screen.getByRole("status")).toHaveTextContent("COMPLETED");
+          obtener.mockResolvedValueOnce({ datos: viajeM6({ state: "COMPLETED" }) });
+          fireEvent.click(screen.getByRole("button", { name: /consultar estado en M6/i }));
+          await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("COMPLETED"));
           expect(screen.getByRole("alert")).toHaveTextContent(/disponibilidad en M3 quedó pendiente/i);
+          expect(refreshMock).not.toHaveBeenCalled();
           expect(completar).toHaveBeenCalledTimes(1);
         }
       }

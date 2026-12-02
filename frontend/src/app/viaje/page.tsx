@@ -1,3 +1,4 @@
+import { normalizarError, mensajeErrorIntegracion } from "../../lib/errorIntegracion";
 import React from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
@@ -8,6 +9,7 @@ import {
 import { NOMBRE_COOKIE_SESION, leerSesion } from "../../lib/sesion";
 import {
   buscarViajePorSolicitud,
+  ErrorM6,
   cancelarViaje,
   completarViaje,
   obtenerViaje,
@@ -16,7 +18,8 @@ import {
   type EstadoViajeM6,
   type ResultadoM6,
 } from "../../lib/api.m6";
-import { motivosCancelacionConductor, puedeCancelarViajeM6 } from "../../lib/accionesViaje";
+import { ErrorM5 } from "../../lib/api.m5";
+import { esEstadoViajeM6, motivosCancelacionConductor, puedeCancelarViajeM6 } from "../../lib/accionesViaje";
 import {
   obtenerCredencialM6,
   verificarOfertaAceptadaM5,
@@ -42,9 +45,7 @@ function usaMocks(): boolean {
   return process.env.USE_MOCK === "true";
 }
 
-function mensajeDe(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
+
 
 function viajeDesdeM6(viaje: ViajeM6, idConductor: string): ViajeDetalle {
   return {
@@ -90,6 +91,19 @@ function correspondeAlViaje(
     viaje.driverId === conductorId;
 }
 
+async function verificarOfertaParaViaje(ofertaId: string, conductorId: string) {
+  try {
+    return await verificarOfertaAceptadaM5(ofertaId, conductorId);
+  } catch (error) {
+    if (error instanceof ErrorM5) throw error;
+    const fallo = normalizarError(error, "M5");
+    throw new ErrorM5(fallo.status ?? 0, fallo.mensaje, {
+      codigo: fallo.codigo ?? undefined,
+      reintentarDesde: fallo.reintentarDesde ?? undefined,
+    });
+  }
+}
+
 async function autorizarAccionViaje(ofertaId: string, tripId: string) {
   const token = (await cookies()).get(NOMBRE_COOKIE_SESION)?.value;
   const sesion = leerSesion(token);
@@ -98,7 +112,7 @@ async function autorizarAccionViaje(ofertaId: string, tripId: string) {
     throw new ErrorApi(401, "La sesión venció. Volvé a iniciar sesión.", "SESION_REQUERIDA");
   }
 
-  const aceptada = await verificarOfertaAceptadaM5(
+  const aceptada = await verificarOfertaParaViaje(
     ofertaId,
     sesion.idConductor,
   );
@@ -115,8 +129,20 @@ async function autorizarAccionViaje(ofertaId: string, tripId: string) {
     );
   }
 
-  const credencial = obtenerCredencialM6(token);
-  const actual = await obtenerViaje(tripId, credencial);
+  let credencial;
+  let actual;
+  try {
+    credencial = obtenerCredencialM6(token);
+    actual = await obtenerViaje(tripId, credencial);
+  } catch (error) {
+    if (error instanceof ErrorM6) throw error;
+    if (error instanceof ErrorApi) {
+      throw new ErrorM6(error.status, error.message, {
+        codigo: error.codigo, reintentarDesde: error.reintentarDesde,
+      });
+    }
+    throw new ErrorM6(0, "No se pudo consultar el viaje.");
+  }
 
   if (
     !correspondeAlViaje(actual.datos, aceptada.solicitud_id, sesion.idConductor) ||
@@ -130,6 +156,21 @@ async function autorizarAccionViaje(ofertaId: string, tripId: string) {
   }
 
   return { actual, credencial, token };
+}
+
+async function consultarEstadoViajeAction(ofertaId: string, tripId: string) {
+  "use server";
+
+  try {
+    const { actual } = await autorizarAccionViaje(ofertaId, tripId);
+    if (!esEstadoViajeM6(actual.datos.state)) {
+      throw new ErrorM6(502, "Estado de viaje inválido.", { codigo: "RESPUESTA_INCONSISTENTE" });
+    }
+    return { ok: true, estado: actual.datos.state } as const;
+  } catch (error) {
+    const fallo = normalizarError(error, "M6");
+    return { ok: false, mensaje: mensajeErrorIntegracion(fallo), error: fallo } as const;
+  }
 }
 
 async function ejecutarAccionViaje(
@@ -199,7 +240,8 @@ async function ejecutarAccionViaje(
 
     return { ok: true, estado: estadoEsperado } as const;
   } catch (error) {
-    return { ok: false, mensaje: mensajeDe(error) } as const;
+    const fallo = normalizarError(error, "M6");
+    return { ok: false, mensaje: mensajeErrorIntegracion(fallo), error: fallo } as const;
   }
 }
 
@@ -269,12 +311,14 @@ async function calificarClienteAction(
     }
     return { ok: true };
   } catch (error) {
+    const fallo = normalizarError(error, error instanceof ErrorM6 ? "M6" : "M3");
     const conflicto = error instanceof ErrorApi && error.status === 409 &&
       error.codigo === "CALIFICACION_DUPLICADA";
     return {
       ok: false,
       conflicto,
-      mensaje: conflicto ? "Este viaje ya tiene una calificación distinta." : mensajeDe(error),
+      mensaje: mensajeErrorIntegracion(fallo),
+      error: fallo,
     };
   }
 }
@@ -339,7 +383,7 @@ export default async function Page({
         error =
           "No se puede mostrar el viaje real: falta la oferta aceptada verificable. Abrí el viaje desde la oferta aceptada.";
       } else {
-        const aceptada = await verificarOfertaAceptadaM5(
+        const aceptada = await verificarOfertaParaViaje(
           oferta,
           sesion.idConductor,
         );
@@ -373,7 +417,7 @@ export default async function Page({
         }
       }
     } catch (err: unknown) {
-      error = `No se puede mostrar el viaje real: ${mensajeDe(err)}`;
+      error = `No se puede mostrar el viaje real: ${mensajeErrorIntegracion(normalizarError(err, "M6"))}`;
     }
   }
 
@@ -397,6 +441,9 @@ export default async function Page({
         ubicacion={ubicacion}
         finalizarViaje={usaMocks() ? finalizarViajeDemoAction : undefined}
         key={viaje?.id_viaje}
+        consultarEstadoReal={viajeReal
+          ? consultarEstadoViajeAction.bind(null, viajeReal.oferta, viajeReal.id)
+          : undefined}
         registrarLlegada={viajeReal
           ? registrarLlegadaAction.bind(null, viajeReal.oferta, viajeReal.id)
           : undefined}

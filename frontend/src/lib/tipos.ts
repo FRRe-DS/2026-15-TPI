@@ -1,3 +1,5 @@
+import type { ErrorIntegracion } from "./errorIntegracion";
+
 /**
  * Tipos basados en el contrato docs/contract/openapi.yaml (2.0.0) del Módulo M3
  */
@@ -117,7 +119,7 @@ export type DatosCalificacionCliente = Pick<
 
 export type ResultadoCalificacionCliente =
   | { ok: true }
-  | { ok: false; mensaje: string; conflicto: boolean };
+  | { ok: false; mensaje: string; conflicto: boolean; error: ErrorIntegracion };
 
 export interface CalificacionCliente {
   id: string;
@@ -190,9 +192,15 @@ export interface Solicitud {
 
 /** Resultado mínimo del server action; la UI lo fusiona con la oferta original. */
 export type ResultadoResponderOferta = Partial<Solicitud> &
-  Pick<Solicitud, "estado">;
+  Pick<Solicitud, "estado"> & { falloEstado?: ErrorIntegracion };
+
+export type RespuestaAccionOferta = ResultadoResponderOferta |
+  { fallo: ErrorIntegracion; decisionIncierta: RespuestaOferta | null };
 
 export interface RespuestaSolicitudRequest {
   respuesta: RespuestaSolicitud;
   hora_rta: string;
 }
+export type ResultadoConsultaOferta =
+  | { estado: "ACEPTADO" | "RECHAZADO" }
+  | { fallo: ErrorIntegracion };

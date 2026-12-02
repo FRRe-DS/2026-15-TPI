@@ -496,7 +496,7 @@ describe("acciones de M6", () => {
     expect(init.method).toBe("POST");
     expect(headers.get("Content-Type")).toBe("application/json");
     expect(JSON.parse(init.body as string)).toEqual({ verificationToken: "qr-token" });
-    expect(headers.get("Idempotency-Key")).toBe(`m6:${tripId}:start`);
+    expect(headers.get("Idempotency-Key")).toMatch(new RegExp(`^m6:${tripId}:start:`));
   });
 
   it("completarViaje envía {distanceKm} y devuelve el ETag de la confirmación", async () => {
@@ -509,7 +509,7 @@ describe("acciones de M6", () => {
     const { url, headers, init } = primeraLlamada(fetchSimulado);
     expect(url.pathname).toBe(`/trips/${tripId}/complete`);
     expect(JSON.parse(init.body as string)).toEqual({ distanceKm: 12.5 });
-    expect(headers.get("Idempotency-Key")).toBe(`m6:${tripId}:complete`);
+    expect(headers.get("Idempotency-Key")).toMatch(new RegExp(`^m6:${tripId}:complete:`));
     expect(resultado.etag).toBe('"version-8"');
   });
 
@@ -553,7 +553,19 @@ describe("acciones de M6", () => {
     const { url, headers, init } = primeraLlamada(fetchSimulado);
     expect(url.pathname).toBe(`/trips/${tripId}/cancel`);
     expect(JSON.parse(init.body as string)).toEqual({ reason: "DRIVER_NO_SHOW" });
-    expect(headers.get("Idempotency-Key")).toBe(`m6:${tripId}:cancel`);
+    expect(headers.get("Idempotency-Key")).toMatch(new RegExp(`^m6:${tripId}:cancel:`));
+  });
+
+  it("mantiene la clave para el mismo cuerpo y la cambia con otros datos", async () => {
+    const fetchSimulado = responder(200, { id: tripId, state: "CANCELLED" });
+    await cancelarViaje(tripId, { reason: "VEHICLE_PROBLEM" }, opciones);
+    await cancelarViaje(tripId, { reason: "VEHICLE_PROBLEM" }, opciones);
+    await cancelarViaje(tripId, { reason: "OTHER" }, opciones);
+    const claves = fetchSimulado.mock.calls.map(([, init]) =>
+      new Headers(init.headers).get("Idempotency-Key"),
+    );
+    expect(claves[0]).toBe(claves[1]);
+    expect(claves[2]).not.toBe(claves[0]);
   });
 
   it("envía If-Match con la versión recibida cuando la acción la requiere", async () => {
