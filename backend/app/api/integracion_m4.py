@@ -14,8 +14,8 @@ from app.aplicacion.casos_de_uso.purgar_avisos_m4 import PurgarAvisosM4
 from app.aplicacion.casos_de_uso.vuelta_del_outbox_m4 import VueltaDelOutboxM4
 from app.infraestructura.m1.token import ProveedorDeTokenM1
 from app.infraestructura.m4.cliente_http import ClienteM4Http
-from app.infraestructura.m4.trabajador import TrabajadorAvisosM4
 from app.infraestructura.repositorios.sql_unidad_de_trabajo import SqlUnidadDeTrabajo
+from app.infraestructura.trabajador_periodico import TrabajadorPeriodico
 
 TAMANO_DEL_LOTE = 20
 # Por aviso: un PUT y un pedido de token, y otros dos si M4 contesta 401.
@@ -30,7 +30,7 @@ def reserva_del_lote(timeout_segundos: float) -> timedelta:
     return max(RESERVA_MINIMA, peor_caso + MARGEN_DE_LA_RESERVA)
 
 
-def crear_trabajador_avisos_m4(settings: Settings) -> TrabajadorAvisosM4 | None:
+def crear_trabajador_avisos_m4(settings: Settings) -> TrabajadorPeriodico | None:
     """Devuelve el trabajador sin iniciar, o None si la integración con M4 está apagada."""
     if not settings.integracion_m4_habilitada:
         return None
@@ -59,9 +59,10 @@ def crear_trabajador_avisos_m4(settings: Settings) -> TrabajadorAvisosM4 | None:
         ),
         PurgarAvisosM4(SqlUnidadDeTrabajo(sesiones), reloj),
     )
-    return TrabajadorAvisosM4(
+    return TrabajadorPeriodico(
         caso,
         intervalo_segundos=settings.M4_INTERVALO_SEGUNDOS,
         al_detener=http.close,
         parada=parada,
+        nombre="avisos-m4",
     )

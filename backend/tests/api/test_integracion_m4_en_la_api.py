@@ -13,7 +13,7 @@ from app.api.seguridad import obtener_cliente_jwks
 from app.dominio.aviso_m4 import TipoAviso
 from app.dominio.conductor import Conductor, EstadoConductor
 from app.dominio.habilitacion import EstadoHabilitacion
-from app.infraestructura.m4.trabajador import TrabajadorAvisosM4
+from app.infraestructura.trabajador_periodico import TrabajadorPeriodico
 from fastapi.testclient import TestClient
 
 from tests.api.conftest import instalar_limitador_falso
@@ -131,7 +131,7 @@ def test_la_fabrica_no_crea_trabajador_con_m4_apagado() -> None:
 def test_la_fabrica_crea_un_trabajador_sin_iniciarlo_con_m4_encendido(entorno: None) -> None:
     trabajador = crear_trabajador_avisos_m4(_settings(con_m4=True))
 
-    assert isinstance(trabajador, TrabajadorAvisosM4)
+    assert isinstance(trabajador, TrabajadorPeriodico)
     assert trabajador.activo is False
     trabajador.detener()
 

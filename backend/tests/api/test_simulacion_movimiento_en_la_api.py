@@ -10,7 +10,7 @@ from app.api.configuracion import Settings, obtener_configuracion
 from app.api.main import crear_app
 from app.api.seguridad import obtener_cliente_jwks
 from app.api.simulacion_movimiento import crear_trabajador_movimiento
-from app.infraestructura.m4.trabajador import TrabajadorAvisosM4
+from app.infraestructura.trabajador_periodico import TrabajadorPeriodico
 from fastapi.testclient import TestClient
 
 from tests.api.conftest import instalar_limitador_falso
@@ -73,6 +73,6 @@ def test_la_fabrica_crea_un_trabajador_sin_iniciarlo_con_el_movimiento_activo(
 ) -> None:
     trabajador = crear_trabajador_movimiento(_settings(activa=True))
 
-    assert isinstance(trabajador, TrabajadorAvisosM4)
+    assert isinstance(trabajador, TrabajadorPeriodico)
     assert trabajador.activo is False
     trabajador.detener()
