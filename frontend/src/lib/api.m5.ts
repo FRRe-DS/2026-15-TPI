@@ -1,6 +1,7 @@
 // Marcador que Next resuelve a vacío en servidor y a error en cliente.
 import "next/dist/compiled/server-only";
 
+import { leerRetryAfter } from "./errorIntegracion";
 import { ErrorApi } from "./api";
 import { esUuid } from "./ids";
 
@@ -55,9 +56,10 @@ export class ErrorM5 extends ErrorApi {
       tipo?: string;
       motivo?: string;
       origen?: OrigenErrorM5;
+      reintentarDesde?: number;
     } = {}
   ) {
-    super(status, mensaje, detalles.codigo);
+    super(status, mensaje, detalles.codigo, detalles.reintentarDesde);
     this.name = "ErrorM5";
     this.tipo = detalles.tipo;
     this.motivo = detalles.motivo;
@@ -141,6 +143,7 @@ async function leerError(response: Response): Promise<ErrorM5> {
     tipo,
     motivo,
     origen,
+    reintentarDesde: leerRetryAfter(response),
   });
 }
 
@@ -247,18 +250,21 @@ export async function responderOferta(
 /** Alias explícito para el llamador que quiera distinguir el cliente de M5. */
 export const responderOfertaM5 = responderOferta;
 
-export interface OfertaAceptadaM5 {
+type EstadoRespuestaM5 = "aceptada" | "rechazada";
+
+interface OfertaRespondidaM5 {
   oferta_id: string;
   solicitud_id: string;
   conductor_id: string;
-  estado: "aceptada";
+  estado: EstadoRespuestaM5;
 }
 
-export async function consultarOfertaAceptadaM5(
+export async function consultarRespuestaOfertaM5(
   ofertaId: string,
   conductorId: string,
-  opciones: OpcionesM5
-): Promise<OfertaAceptadaM5 | null> {
+  opciones: OpcionesM5,
+  estado: EstadoRespuestaM5,
+): Promise<OfertaRespondidaM5 | null> {
   exigirUuid(ofertaId, "de la oferta");
   exigirUuid(conductorId, "del conductor");
 
@@ -273,7 +279,7 @@ export async function consultarOfertaAceptadaM5(
 
   try {
     const response = await fetch(
-      `${apiUrl}/conductores/${conductorId}/ofertas?estado=aceptada`,
+      `${apiUrl}/conductores/${conductorId}/ofertas?estado=${estado}`,
       {
         method: "GET",
         headers: {
@@ -305,7 +311,7 @@ export async function consultarOfertaAceptadaM5(
         typeof oferta === "object" &&
         oferta.oferta_id === ofertaId &&
         oferta.conductor_id === conductorId &&
-        oferta.estado === "aceptada" &&
+        oferta.estado === estado &&
         esUuid(oferta.solicitud_id)
     );
 
@@ -325,7 +331,7 @@ export async function consultarOfertaAceptadaM5(
       oferta_id: coincidencias[0].oferta_id,
       solicitud_id: coincidencias[0].solicitud_id,
       conductor_id: coincidencias[0].conductor_id,
-      estado: "aceptada",
+      estado,
     };
   } catch (error: unknown) {
     if (error instanceof ErrorM5) throw error;
@@ -348,4 +354,14 @@ export async function consultarOfertaAceptadaM5(
   } finally {
     clearTimeout(temporizador);
   }
+}
+export type OfertaAceptadaM5 = OfertaRespondidaM5 & { estado: "aceptada" };
+
+export async function consultarOfertaAceptadaM5(
+  ofertaId: string,
+  conductorId: string,
+  opciones: OpcionesM5,
+): Promise<OfertaAceptadaM5 | null> {
+  const oferta = await consultarRespuestaOfertaM5(ofertaId, conductorId, opciones, "aceptada");
+  return oferta ? { ...oferta, estado: "aceptada" } : null;
 }

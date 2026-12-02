@@ -1,24 +1,24 @@
+import { normalizarError, mensajeErrorIntegracion } from "../../lib/errorIntegracion";
 import React from "react";
 import Link from "next/link";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { ErrorApi, actualizarEstado, listarSolicitudes } from "../../lib/api";
-import { responderOferta, type CuerpoRespuestaOferta } from "../../lib/api.m5";
+import { consultarRespuestaOfertaM5, responderOferta, type CuerpoRespuestaOferta } from "../../lib/api.m5";
 import { obtenerCredencialM5 } from "../../lib/credencialM5";
 import { NOMBRE_COOKIE_SESION, leerSesion } from "../../lib/sesion";
 import { MOCK_SOLICITUDES } from "../../mocks/conductor.mock";
 import { ListadoSolicitudes } from "../../components/ListadoSolicitudes";
 import type {
   RespuestaOfertaRequest,
+  RespuestaOferta,
+  ResultadoConsultaOferta,
+  RespuestaAccionOferta,
   ResultadoResponderOferta,
   Solicitud,
 } from "../../lib/tipos";
 
 export const dynamic = "force-dynamic";
-
-function mensajeDe(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
 
 function aCuerpoM5(
   oferta_id: string,
@@ -31,10 +31,6 @@ function aCuerpoM5(
     conductor_id,
     respuesta: cuerpo.respuesta,
   };
-}
-
-function mensajeErrorM3(error: unknown): string {
-  return `Asignación confirmada por M5. El estado operativo en M3 sigue pendiente de sincronización: ${mensajeDe(error)}`;
 }
 
 function usaMocks(): boolean {
@@ -76,7 +72,7 @@ async function responderMock(
 async function responder(
   oferta_id: string,
   cuerpo: RespuestaOfertaRequest,
-): Promise<ResultadoResponderOferta> {
+): Promise<RespuestaAccionOferta> {
   "use server";
 
   if (usaMocks()) {
@@ -89,12 +85,22 @@ async function responder(
     redirect("/login");
   }
 
-  const credencialM5 = await obtenerCredencialM5();
-
-  await responderOferta(
-    aCuerpoM5(oferta_id, cuerpo, sesion.idConductor),
-    credencialM5,
-  );
+  let enviada = false;
+  let repetida: boolean;
+  try {
+    const credencialM5 = await obtenerCredencialM5();
+    enviada = true;
+    ({ repetida } = await responderOferta(
+      aCuerpoM5(oferta_id, cuerpo, sesion.idConductor),
+      credencialM5,
+    ));
+  } catch (error) {
+    const fallo = normalizarError(error, "M5");
+    return {
+      fallo,
+      decisionIncierta: enviada && (fallo.incierto || fallo.status === 409) ? cuerpo.respuesta : null,
+    };
+  }
 
   const base = {
     oferta_id,
@@ -107,17 +113,61 @@ async function responder(
     return { ...base, estado: "RECHAZADO" };
   }
 
-  try {
-    await actualizarEstado(sesion.idConductor, { estado: "OCUPADO" }, { token });
-    return { ...base, estado: "OCUPADO" };
-  } catch (err: unknown) {
-    // M5 ya conservó la asignación. M3 no debe mostrarse como OCUPADO: el
-    // estado operativo sigue pendiente y se puede reintentar la sincronización.
+  if (repetida) {
     return {
       ...base,
       estado: "ACEPTADO",
-      error_estado: mensajeErrorM3(err),
+      error_estado: "M5 confirmó una aceptación anterior. Verificá la asignación. El estado operativo en M3 sigue pendiente de sincronización.",
     };
+  }
+
+  try {
+    const estado = await actualizarEstado(sesion.idConductor, { estado: "OCUPADO" }, { token });
+    if (estado?.estado !== "OCUPADO") {
+      throw new ErrorApi(502, "M3 no confirmó OCUPADO.", "RESPUESTA_INCONSISTENTE");
+    }
+    return { ...base, estado: "OCUPADO" };
+  } catch (err: unknown) {
+    const falloEstado = normalizarError(err, "M3");
+    return {
+      ...base,
+      estado: "ACEPTADO",
+      falloEstado,
+      error_estado: `Asignación confirmada por M5. El estado operativo en M3 sigue pendiente de sincronización. ${falloEstado.mensaje}`,
+    };
+  }
+}
+
+async function consultarRespuesta(
+  ofertaId: string,
+  solicitudId: string,
+  decision: RespuestaOferta,
+): Promise<ResultadoConsultaOferta> {
+  "use server";
+
+  const token = (await cookies()).get(NOMBRE_COOKIE_SESION)?.value;
+  const sesion = leerSesion(token);
+  if (!sesion) {
+    return { fallo: normalizarError(new ErrorApi(401, "Sesión vencida.", "SESION_REQUERIDA"), "frontend") };
+  }
+
+  try {
+    if (decision !== "aceptado" && decision !== "rechazado") {
+      throw new ErrorApi(400, "Decisión inválida.");
+    }
+    const credencial = await obtenerCredencialM5();
+    const estadoBuscado = decision === "aceptado" ? "aceptada" : "rechazada";
+    const oferta = await consultarRespuestaOfertaM5(ofertaId, sesion.idConductor, credencial, estadoBuscado);
+    if (!oferta || oferta.oferta_id !== ofertaId || oferta.conductor_id !== sesion.idConductor ||
+      oferta.solicitud_id !== solicitudId || oferta.estado !== estadoBuscado) {
+      return { fallo: {
+        modulo: "M5", status: null, codigo: null, reintentarDesde: null, incierto: true,
+        mensaje: "M5 aún no confirma la respuesta. La falta de coincidencia no permite reenviar ni cambiar la decisión con seguridad.",
+      } };
+    }
+    return { estado: decision === "aceptado" ? "ACEPTADO" : "RECHAZADO" };
+  } catch (error) {
+    return { fallo: normalizarError(error, "M5") };
   }
 }
 
@@ -174,7 +224,7 @@ export default async function Page() {
     try {
       solicitudes = await listarSolicitudes(sesion.idConductor, { token });
     } catch (err: unknown) {
-      error = err instanceof Error ? err.message : String(err);
+      error = mensajeErrorIntegracion(normalizarError(err, "M3"));
     }
   }
 
@@ -202,9 +252,11 @@ export default async function Page() {
         </p>
       </header>
       <ListadoSolicitudes
+        modoReal={!usaMocks()}
         solicitudes={solicitudes}
         error={error}
         responder={responder}
+        consultarRespuesta={usaMocks() ? undefined : consultarRespuesta}
         reintentarActualizacion={reintentarActualizacion}
       />
     </main>

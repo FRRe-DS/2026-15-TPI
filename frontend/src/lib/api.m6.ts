@@ -1,6 +1,9 @@
 // Marcador que Next resuelve a vacío en servidor y a error en cliente.
 import "next/dist/compiled/server-only";
 
+import { createHash } from "node:crypto";
+import { leerRetryAfter } from "./errorIntegracion";
+
 import { esUuid } from "./ids";
 
 /**
@@ -89,17 +92,19 @@ export class ErrorM6 extends Error {
   readonly status: number;
   readonly codigo?: string;
   readonly tipo?: string;
+  readonly reintentarDesde?: number;
 
   constructor(
     status: number,
     mensaje: string,
-    detalles: { codigo?: string; tipo?: string } = {}
+    detalles: { codigo?: string; tipo?: string; reintentarDesde?: number } = {}
   ) {
     super(mensaje);
     this.name = "ErrorM6";
     this.status = status;
     this.codigo = detalles.codigo;
     this.tipo = detalles.tipo;
+    this.reintentarDesde = detalles.reintentarDesde;
   }
 }
 
@@ -142,11 +147,14 @@ function exigirUuidSolicitud(solicitudId: string): string {
 function headersDeAccion(
   tripId: string,
   accion: AccionM6,
-  opciones: OpcionesAccionM6
+  opciones: OpcionesAccionM6,
+  cuerpo?: unknown,
 ): Record<string, string> {
   const idempotencyKey = opciones.idempotencyKey?.trim();
+  const huella = cuerpo === undefined ? "" :
+    `:${createHash("sha256").update(JSON.stringify(cuerpo)).digest("base64url")}`;
   const headers: Record<string, string> = {
-    "Idempotency-Key": idempotencyKey || `m6:${tripId}:${accion}`,
+    "Idempotency-Key": `${idempotencyKey || `m6:${tripId}:${accion}`}${huella}`,
   };
   if (opciones.ifMatch?.trim()) headers["If-Match"] = opciones.ifMatch;
   return headers;
@@ -208,7 +216,7 @@ async function leerErrorM6(response: Response): Promise<ErrorM6> {
     // Sin cuerpo problem+json: se conserva el estado HTTP.
   }
 
-  return new ErrorM6(response.status, mensaje, { codigo, tipo });
+  return new ErrorM6(response.status, mensaje, { codigo, tipo, reintentarDesde: leerRetryAfter(response) });
 }
 
 async function pedir<T>(
@@ -226,15 +234,18 @@ async function pedir<T>(
   };
   if (cuerpo !== undefined) headers["Content-Type"] = "application/json";
 
+  const signal = AbortSignal.timeout(10_000);
   let response: Response;
   try {
     response = await fetch(`${resolverApiUrl(opciones.apiUrl)}${ruta}`, {
       method: metodo,
       headers,
+      signal,
       body: cuerpo !== undefined ? JSON.stringify(cuerpo) : undefined,
       cache: "no-store",
     });
   } catch (err: unknown) {
+    if (signal.aborted) throw new ErrorM6(0, "M6 no respondió a tiempo.", { codigo: "TIEMPO_AGOTADO" });
     const msg = err instanceof Error ? err.message : String(err);
     throw new ErrorM6(0, `Error de conexión con M6: ${msg}`);
   }
@@ -242,7 +253,10 @@ async function pedir<T>(
   if (!response.ok) throw await leerErrorM6(response);
 
   return {
-    datos: (await response.json()) as T,
+    datos: (await response.json().catch(() => {
+    if (signal.aborted) throw new ErrorM6(0, "M6 no respondió a tiempo.", { codigo: "TIEMPO_AGOTADO" });
+    throw new ErrorM6(502, "M6 devolvió una respuesta inconsistente.", { codigo: "RESPUESTA_INCONSISTENTE" });
+  })) as T,
     etag: response.headers?.get("etag") ?? undefined,
   };
 }
@@ -443,7 +457,7 @@ export async function iniciarViaje(
     "POST",
     opciones,
     datos,
-    headersDeAccion(id, "start", opciones)
+    headersDeAccion(id, "start", opciones, datos)
   );
 }
 
@@ -459,7 +473,7 @@ export async function completarViaje(
     "POST",
     opciones,
     datos,
-    headersDeAccion(id, "complete", opciones)
+    headersDeAccion(id, "complete", opciones, datos)
   );
 }
 
@@ -474,6 +488,6 @@ export async function cancelarViaje(
     "POST",
     opciones,
     datos,
-    headersDeAccion(id, "cancel", opciones)
+    headersDeAccion(id, "cancel", opciones, datos)
   );
 }

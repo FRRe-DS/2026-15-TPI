@@ -1,3 +1,4 @@
+import { leerRetryAfter } from "./errorIntegracion";
 import { obtenerToken } from "./token";
 import type {
   ConductorConUbicacion,
@@ -19,7 +20,7 @@ export class ErrorApi extends Error {
   readonly status: number;
   readonly codigo?: string;
 
-  constructor(status: number, mensaje: string, codigo?: string) {
+  constructor(status: number, mensaje: string, codigo?: string, readonly reintentarDesde?: number) {
     super(mensaje);
     this.name = "ErrorApi";
     this.status = status;
@@ -109,7 +110,7 @@ export async function listarConductores(
       mensaje = response.statusText || mensaje;
     }
 
-    throw new ErrorApi(response.status, mensaje, codigo);
+    throw new ErrorApi(response.status, mensaje, codigo, leerRetryAfter(response));
   }
 
   return (await response.json()) as ConductorConUbicacion[];
@@ -139,7 +140,7 @@ async function leerError(response: Response): Promise<ErrorApi> {
     mensaje = response.statusText || mensaje;
   }
 
-  return new ErrorApi(response.status, mensaje, codigo);
+  return new ErrorApi(response.status, mensaje, codigo, leerRetryAfter(response));
 }
 
 async function pedir<T>(
@@ -154,20 +155,26 @@ async function pedir<T>(
   };
   if (cuerpo !== undefined) headers["Content-Type"] = "application/json";
 
+  const signal = AbortSignal.timeout(10_000);
   let response: Response;
   try {
     response = await fetch(`${resolverApiUrl(opciones.apiUrl)}${ruta}`, {
       method: metodo,
       headers,
+      signal,
       body: cuerpo !== undefined ? JSON.stringify(cuerpo) : undefined,
     });
   } catch (err: unknown) {
+    if (signal.aborted) throw new ErrorApi(0, "M3 no respondió a tiempo.", "TIEMPO_AGOTADO");
     const msg = err instanceof Error ? err.message : String(err);
     throw new ErrorApi(0, `Error de conexión con la API: ${msg}`);
   }
 
   if (!response.ok) throw await leerError(response);
-  return (await response.json()) as T;
+  return (await response.json().catch(() => {
+    if (signal.aborted) throw new ErrorApi(0, "M3 no respondió a tiempo.", "TIEMPO_AGOTADO");
+    throw new ErrorApi(502, "M3 devolvió una respuesta inconsistente.", "RESPUESTA_INCONSISTENTE");
+  })) as T;
 }
 
 /** Corta antes de pedir: un id que no es UUID no llega a la URL (evita rutas como `../x`). */

@@ -1,3 +1,4 @@
+import type { ErrorIntegracion } from "./errorIntegracion";
 import type { EstadoViajeM6 } from "./api.m6";
 
 export const motivosCancelacionConductor = [
@@ -18,4 +19,4 @@ export function esEstadoViajeM6(estado: unknown): estado is EstadoViajeM6 {
 
 export type ResultadoAccionViaje =
   | { ok: true; estado: EstadoViajeM6 }
-  | { ok: false; mensaje: string };
+  | { ok: false; mensaje: string; error?: ErrorIntegracion };

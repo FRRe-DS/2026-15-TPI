@@ -1,13 +1,16 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { mensajeErrorIntegracion, type ErrorIntegracion } from "../lib/errorIntegracion";
 import { ErrorApi } from "../lib/api";
 import type {
   EstadoSolicitud,
   RespuestaOferta,
   RespuestaOfertaRequest,
+  RespuestaAccionOferta,
   ResultadoResponderOferta,
+  ResultadoConsultaOferta,
   Solicitud,
 } from "../lib/tipos";
 import { EstadoCarga, EstadoError, EstadoVacio } from "./estados/estados";
@@ -17,7 +20,7 @@ import { idCorto } from "../lib/ids";
 export type ResponderSolicitud = (
   oferta_id: string,
   cuerpo: RespuestaOfertaRequest,
-) => Promise<ResultadoResponderOferta>;
+) => Promise<RespuestaAccionOferta>;
 
 export type ReintentarActualizacion = (
   oferta_id: string,
@@ -26,10 +29,12 @@ export type ReintentarActualizacion = (
 
 export interface ListadoSolicitudesProps {
   solicitudes?: Solicitud[];
+  modoReal?: boolean;
   cargando?: boolean;
   error?: string | null;
   responder?: ResponderSolicitud;
   reintentarActualizacion?: ReintentarActualizacion;
+  consultarRespuesta?: (ofertaId: string, solicitudId: string, decision: RespuestaOferta) => Promise<ResultadoConsultaOferta>;
 }
 
 const CLASE_ESTADO: Record<EstadoSolicitud, string> = {
@@ -87,17 +92,70 @@ function fusionar(
   };
 }
 
+function claveDecision(solicitud: Solicitud): string {
+  return `oferta-pendiente:${solicitud.id_conductor}:${solicitud.oferta_id}`;
+}
+
+function leerDecision(solicitud: Solicitud): {
+  decisionIncierta: RespuestaOferta;
+  reintentarDesde: number | null;
+} | null {
+  try {
+    const valor = sessionStorage.getItem(claveDecision(solicitud));
+    if (valor === null) return null;
+    const { decisionIncierta, reintentarDesde } = JSON.parse(valor);
+    return decisionIncierta === "aceptado" || decisionIncierta === "rechazado"
+      ? { decisionIncierta, reintentarDesde: Number.isSafeInteger(reintentarDesde) &&
+          reintentarDesde <= 8.64e15 ? reintentarDesde : null }
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function guardarDecision(
+  solicitud: Solicitud,
+  decisionIncierta: RespuestaOferta | null,
+  reintentarDesde: number | null = null,
+) {
+  try {
+    if (decisionIncierta === null) sessionStorage.removeItem(claveDecision(solicitud));
+    else sessionStorage.setItem(claveDecision(solicitud), JSON.stringify({ decisionIncierta, reintentarDesde }));
+  } catch {
+    // El bloqueo en memoria sigue activo cuando el navegador restringe el almacenamiento.
+  }
+}
+
+const falloSinConfirmacion: ErrorIntegracion = {
+  modulo: "frontend",
+  status: null,
+  codigo: null,
+  mensaje: "No se pudo confirmar la respuesta de la oferta.",
+  reintentarDesde: null,
+  incierto: true,
+};
+
 export function ListadoSolicitudes({
   solicitudes = [],
   cargando = false,
   error = null,
+  modoReal = false,
   responder,
   reintentarActualizacion,
+  consultarRespuesta,
 }: ListadoSolicitudesProps) {
   const router = useRouter();
   const [ahora, setAhora] = useState(() => Date.now());
   const [respondiendo, setRespondiendo] = useState<string | null>(null);
   const [reintentando, setReintentando] = useState<string | null>(null);
+  const envioEnCurso = useRef(false);
+  const [fallos, setFallos] = useState<Record<string, {
+    fallo: ErrorIntegracion;
+    decisionIncierta: RespuestaOferta | null;
+  }>>({});
+  const [fallosEstado, setFallosEstado] = useState<Record<string, ErrorIntegracion>>({});
+  const consultaEnCurso = useRef(false);
+  const [consultando, setConsultando] = useState(false);
   const [errores, setErrores] = useState<Record<string, string>>({});
   const [respuestas, setRespuestas] = useState<Record<string, Solicitud>>({});
 
@@ -106,6 +164,19 @@ export function ListadoSolicitudes({
     const intervalo = window.setInterval(() => setAhora(Date.now()), 1000);
     return () => window.clearInterval(intervalo);
   }, []);
+
+  useEffect(() => {
+    if (!modoReal) return;
+    const guardadas = solicitudes.flatMap((solicitud) => {
+      const guardada = leerDecision(solicitud);
+      if (!guardada) return [];
+      const { decisionIncierta, reintentarDesde } = guardada;
+      return [[solicitud.oferta_id, { fallo: { ...falloSinConfirmacion, reintentarDesde }, decisionIncierta }] as const];
+    });
+    if (guardadas.length) {
+      setFallos((previas) => ({ ...Object.fromEntries(guardadas), ...previas }));
+    }
+  }, [modoReal, solicitudes]);
 
   if (cargando) {
     return <EstadoCarga mensaje="Cargando ofertas..." />;
@@ -133,7 +204,10 @@ export function ListadoSolicitudes({
     solicitud: Solicitud,
     respuesta: RespuestaOferta,
   ) {
-    if (!responder || respondiendo !== null) return;
+    const anterior = fallos[solicitud.oferta_id];
+    if (!responder || envioEnCurso.current || anterior?.decisionIncierta ||
+      (modoReal && leerDecision(solicitud)) ||
+      (anterior?.fallo.reintentarDesde ?? 0) > Date.now()) return;
 
     const cuerpo: RespuestaOfertaRequest = {
       solicitud_id: solicitud.solicitud_id,
@@ -142,11 +216,24 @@ export function ListadoSolicitudes({
       respuesta,
     };
 
+    envioEnCurso.current = true;
+    if (modoReal) guardarDecision(solicitud, respuesta);
     setRespondiendo(solicitud.oferta_id);
     limpiarError(solicitud.oferta_id);
 
     try {
       const resultado = await responder(solicitud.oferta_id, cuerpo);
+      if ("fallo" in resultado) {
+        if (modoReal) guardarDecision(solicitud, resultado.decisionIncierta, resultado.fallo.reintentarDesde);
+        setFallos((previos) => ({ ...previos, [solicitud.oferta_id]: resultado }));
+        setErrores((previos) => ({ ...previos, [solicitud.oferta_id]: mensajeErrorIntegracion(resultado.fallo) }));
+        return;
+      }
+      if (modoReal) guardarDecision(solicitud, null);
+      if (resultado.falloEstado) {
+        const falloEstado = resultado.falloEstado;
+        setFallosEstado((previos) => ({ ...previos, [solicitud.oferta_id]: falloEstado }));
+      }
       const actualizada = fusionar(solicitud, resultado);
       setRespuestas((anteriores) => ({
         ...anteriores,
@@ -160,12 +247,67 @@ export function ListadoSolicitudes({
         router.push(`/viaje?oferta=${encodeURIComponent(solicitud.oferta_id)}`);
       }
     } catch (err: unknown) {
+      if (modoReal) {
+        setFallos((previos) => ({
+          ...previos,
+          [solicitud.oferta_id]: {
+            fallo: falloSinConfirmacion,
+            decisionIncierta: respuesta,
+          },
+        }));
+      }
       setErrores((anteriores) => ({
         ...anteriores,
-        [solicitud.oferta_id]: mensajeDeError(err),
+        [solicitud.oferta_id]: modoReal ? "No se pudo confirmar la respuesta de la oferta." : mensajeDeError(err),
       }));
     } finally {
+      envioEnCurso.current = false;
       setRespondiendo(null);
+    }
+  }
+
+  async function verificarRespuesta(solicitud: Solicitud) {
+    const pendiente = fallos[solicitud.oferta_id];
+    if (!consultarRespuesta || !pendiente?.decisionIncierta || consultaEnCurso.current ||
+      (pendiente.fallo.reintentarDesde ?? 0) > Date.now()) return;
+
+    consultaEnCurso.current = true;
+    setConsultando(true);
+    try {
+      const resultado = await consultarRespuesta(
+        solicitud.oferta_id, solicitud.solicitud_id, pendiente.decisionIncierta,
+      );
+      if ("fallo" in resultado) {
+        guardarDecision(solicitud, pendiente.decisionIncierta, resultado.fallo.reintentarDesde);
+        setFallos((previos) => ({
+          ...previos, [solicitud.oferta_id]: { ...pendiente, fallo: resultado.fallo },
+        }));
+        setErrores((previos) => ({ ...previos, [solicitud.oferta_id]: mensajeErrorIntegracion(resultado.fallo) }));
+        return;
+      }
+      guardarDecision(solicitud, null);
+      limpiarError(solicitud.oferta_id);
+      setRespuestas((previas) => ({
+        ...previas,
+        [solicitud.oferta_id]: fusionar(solicitud, {
+          estado: resultado.estado,
+          error_estado: resultado.estado === "ACEPTADO"
+            ? "Asignación confirmada por M5. El estado operativo en M3 sigue pendiente de sincronización."
+            : null,
+        }),
+      }));
+      setFallos((previos) => {
+        const siguientes = { ...previos };
+        delete siguientes[solicitud.oferta_id];
+        return siguientes;
+      });
+    } catch {
+      setErrores((previos) => ({
+        ...previos, [solicitud.oferta_id]: "No se pudo consultar M5. La respuesta sigue sin confirmarse.",
+      }));
+    } finally {
+      consultaEnCurso.current = false;
+      setConsultando(false);
     }
   }
 
@@ -214,6 +356,11 @@ export function ListadoSolicitudes({
         const estado =
           pendiente && vencidaPorTiempo ? "VENCIDA" : actual.estado;
         const respondiendoEsta = respondiendo === actual.oferta_id;
+        const fallo = fallos[actual.oferta_id];
+        const esperaIndicada = (fallo?.fallo.reintentarDesde ?? 0) > ahora;
+        const decisionIncierta = fallo?.decisionIncierta;
+        const esperaM3 = fallosEstado[actual.oferta_id]?.reintentarDesde;
+        const consultarAceptacion = modoReal && actual.estado === "ACEPTADO" && !!actual.error_estado;
         const reintentandoEsta = reintentando === actual.oferta_id;
 
         return (
@@ -257,7 +404,7 @@ export function ListadoSolicitudes({
                     className={styles.aceptar}
                     aria-label={`Aceptar solicitud ${idCorto(actual.oferta_id)}`}
                     onClick={() => responderOferta(actual, "aceptado")}
-                    disabled={vencidaPorTiempo || respondiendoEsta || !responder}
+                    disabled={vencidaPorTiempo || respondiendoEsta || !responder || esperaIndicada || !!decisionIncierta}
                   >
                     Aceptar
                   </button>
@@ -266,7 +413,7 @@ export function ListadoSolicitudes({
                     className={styles.rechazar}
                     aria-label={`Rechazar solicitud ${idCorto(actual.oferta_id)}`}
                     onClick={() => responderOferta(actual, "rechazado")}
-                    disabled={vencidaPorTiempo || respondiendoEsta || !responder}
+                    disabled={vencidaPorTiempo || respondiendoEsta || !responder || esperaIndicada || !!decisionIncierta}
                   >
                     Rechazar
                   </button>
@@ -287,7 +434,32 @@ export function ListadoSolicitudes({
               </p>
             )}
 
-            {actual.estado === "ACEPTADO" &&
+            {decisionIncierta && (
+              <button
+                type="button"
+                className={styles.reintentar}
+                disabled={!consultarRespuesta || esperaIndicada || consultando}
+                onClick={() => verificarRespuesta(actual)}
+              >
+                {decisionIncierta === "aceptado" ? "Consultar aceptación" : "Consultar rechazo"}
+              </button>
+            )}
+
+            {esperaM3 != null && esperaM3 > ahora && (
+              <p>La espera hasta las {new Date(esperaM3).toLocaleTimeString("es-AR")} aplica a M3.</p>
+            )}
+
+            {consultarAceptacion && (
+              <button
+                type="button"
+                className={styles.reintentar}
+                onClick={() => router.push(`/viaje?oferta=${encodeURIComponent(actual.oferta_id)}`)}
+              >
+                Consultar aceptación
+              </button>
+            )}
+
+            {!modoReal && actual.estado === "ACEPTADO" &&
               actual.error_estado &&
               reintentarActualizacion && (
                 <div className={styles.acciones}>
@@ -303,9 +475,9 @@ export function ListadoSolicitudes({
                 </div>
               )}
 
-            {errores[actual.oferta_id] && (
+            {(errores[actual.oferta_id] || decisionIncierta) && (
               <p className={styles.errorAccion} role="alert">
-                {errores[actual.oferta_id]}
+                {errores[actual.oferta_id] ?? (fallo && mensajeErrorIntegracion(fallo.fallo))}
               </p>
             )}
           </li>

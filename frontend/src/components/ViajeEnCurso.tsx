@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import type {
   EstadoConductorRequest,
@@ -56,6 +56,7 @@ export interface ViajeEnCursoProps {
   error?: string | null;
   ubicacion?: UbicacionConductor | null;
   finalizarViaje?: FinalizarViajeFn;
+  consultarEstadoReal?: () => Promise<ResultadoAccionViaje>;
   registrarLlegada?: () => Promise<ResultadoAccionViaje>;
   cancelarViajeReal?: (motivo: string) => Promise<ResultadoAccionViaje>;
   completarViajeReal?: (coordenadas: UbicacionConductorRequest) => Promise<ResultadoAccionViaje>;
@@ -72,6 +73,7 @@ export function ViajeEnCurso({
   error = null,
   ubicacion,
   finalizarViaje,
+  consultarEstadoReal,
   registrarLlegada,
   cancelarViajeReal,
   completarViajeReal,
@@ -82,6 +84,30 @@ export function ViajeEnCurso({
   etapaInicial = "aceptado",
 }: ViajeEnCursoProps) {
   const router = useRouter();
+  const [consultando, setConsultando] = useState(false);
+  const consultaEnCurso = useRef(false);
+  const [estadoRecuperado, setEstadoRecuperado] = useState<EstadoViajeM6>();
+  const [requiereConsulta, setRequiereConsulta] = useState(false);
+  const [bloqueoAccionHasta, setBloqueoAccionHasta] = useState<number | null>(null);
+  const [bloqueoCalificacionHasta, setBloqueoCalificacionHasta] = useState<number | null>(null);
+
+  useEffect(() => {
+    const timers = [
+      [bloqueoAccionHasta, setBloqueoAccionHasta],
+      [bloqueoCalificacionHasta, setBloqueoCalificacionHasta],
+    ] as const;
+    const pendientes = timers.flatMap(([hasta, limpiar]) => {
+      if (hasta === null) return [];
+      const programar = (): ReturnType<typeof setTimeout> =>
+        setTimeout(() => {
+          if (Date.now() >= hasta) limpiar(null);
+          else temporizador = programar();
+        }, Math.min(2_147_483_647, Math.max(0, hasta - Date.now())));
+      let temporizador = programar();
+      return [() => clearTimeout(temporizador)];
+    });
+    return () => pendientes.forEach((cancelar) => cancelar());
+  }, [bloqueoAccionHasta, bloqueoCalificacionHasta]);
   const [etapaDemo, setEtapaDemo] = useState<EtapaViajeDemo>(etapaInicial);
   const [pasajeroSubio, setPasajeroSubio] = useState(false);
   const accionEnCurso = useRef(false);
@@ -92,6 +118,7 @@ export function ViajeEnCurso({
   const [puntaje, setPuntaje] = useState<number | null>(null);
   const [comentario, setComentario] = useState("");
   const envioCalificacionEnCurso = useRef(false);
+  const [calificacionIncierta, setCalificacionIncierta] = useState(false);
   const [conflictoCalificacion, setConflictoCalificacion] = useState(false);
   const [enviandoCalificacion, setEnviandoCalificacion] = useState(false);
   const [errorCalificacion, setErrorCalificacion] = useState<string | null>(null);
@@ -126,7 +153,7 @@ export function ViajeEnCurso({
     completado: "Viaje completado",
     cancelado: "Viaje cancelado",
   };
-  const estadoConsultado = "estado_m6" in viaje ? viaje.estado_m6 : undefined;
+  const estadoConsultado = estadoRecuperado ?? ("estado_m6" in viaje ? viaje.estado_m6 : undefined);
   // /viaje pasa false explícitamente. El prototipo omite la prop.
   const esViajeReal = modoSimulado === false ||
     (!modoSimulado && "estado_m6" in viaje);
@@ -139,6 +166,7 @@ export function ViajeEnCurso({
       ? confirmacion.estado
       : estadoConsultado
     : undefined;
+  const bloqueadaAccionReal = finalizando || consultando || requiereConsulta || bloqueoAccionHasta !== null;
   const cierreM6 = estadoM6 === "COMPLETED" || estadoM6 === "CANCELLED";
   const etapaActual = estadoM6 ?? (esViajeReal
     ? "Sin confirmar en M6"
@@ -146,8 +174,36 @@ export function ViajeEnCurso({
   const viajeTerminado =
     modoSimulado && (etapaDemo === "completado" || etapaDemo === "cancelado");
 
+  async function consultarEstado() {
+    if (!consultarEstadoReal || consultaEnCurso.current || accionEnCurso.current || bloqueoAccionHasta !== null) return;
+    consultaEnCurso.current = true;
+    setConsultando(true);
+    setRequiereConsulta(true);
+    try {
+      const resultado = await consultarEstadoReal();
+      if (!resultado.ok) {
+        setErrorFinalizar(resultado.mensaje);
+        setBloqueoAccionHasta(resultado.error?.reintentarDesde ?? null);
+        return;
+      }
+      if (!esEstadoViajeM6(resultado.estado)) {
+        setErrorFinalizar("M6 no devolvió un estado de viaje válido.");
+        return;
+      }
+      setEstadoRecuperado(resultado.estado);
+      setConfirmacion(null);
+      setErrorFinalizar(null);
+      setRequiereConsulta(false);
+    } catch {
+      setErrorFinalizar("No se pudo consultar el estado de M6. Volvé a consultar antes de operar.");
+    } finally {
+      consultaEnCurso.current = false;
+      setConsultando(false);
+    }
+  }
+
   async function enviarAccionReal(accion: () => Promise<ResultadoAccionViaje>) {
-    if (accionEnCurso.current) return;
+    if (accionEnCurso.current || requiereConsulta || consultaEnCurso.current || bloqueoAccionHasta !== null) return;
     accionEnCurso.current = true;
     setFinalizando(true);
     setErrorFinalizar(null);
@@ -156,11 +212,18 @@ export function ViajeEnCurso({
       const resultado = await accion();
       if (!resultado.ok) {
         setErrorFinalizar(resultado.mensaje);
+        setBloqueoAccionHasta(resultado.error?.reintentarDesde ?? null);
+        setRequiereConsulta(Boolean(resultado.error && (
+          resultado.error.incierto || resultado.error.status === 412 || resultado.error.status === 409 ||
+          resultado.error.codigo === "IDEMPOTENCY_KEY_REUSED"
+        )));
         return;
       }
+      setEstadoRecuperado(undefined);
       setConfirmacion(resultado);
       if (resultado.estado === "DRIVER_ARRIVED") router.refresh();
     } catch {
+      setRequiereConsulta(true);
       setErrorFinalizar("No se pudo confirmar la acción. Actualizá la página y verificá el estado del viaje.");
     } finally {
       accionEnCurso.current = false;
@@ -275,7 +338,7 @@ export function ViajeEnCurso({
     event.preventDefault();
     if (
       !mostrarCalificacion || !formularioDisponible || puntaje === null ||
-      envioCalificacionEnCurso.current || calificacionEnviada || conflictoCalificacion
+      envioCalificacionEnCurso.current || calificacionEnviada || conflictoCalificacion || bloqueoCalificacionHasta !== null
     ) return;
 
     envioCalificacionEnCurso.current = true;
@@ -296,11 +359,16 @@ export function ViajeEnCurso({
         if (!resultado.ok) {
           setErrorCalificacion(resultado.mensaje);
           setConflictoCalificacion(resultado.conflicto);
+          if (resultado.error.modulo === "M3" && resultado.error.incierto) {
+            setCalificacionIncierta(true);
+          }
+          setBloqueoCalificacionHasta(resultado.error.reintentarDesde);
           return;
         }
       }
       setCalificacionEnviada(true);
     } catch (error) {
+      if (!modoSimulado) setCalificacionIncierta(true);
       setErrorCalificacion(modoSimulado && error instanceof Error
         ? error.message
         : "No se pudo confirmar la calificación. Podés reenviar la misma calificación.");
@@ -406,8 +474,8 @@ export function ViajeEnCurso({
         <button
           type="button"
           className={styles.btnDemo}
-          disabled={finalizando}
-          onClick={() => router.refresh()}
+          disabled={!consultarEstadoReal || finalizando || consultando || bloqueoAccionHasta !== null}
+          onClick={consultarEstado}
         >
           Consultar estado en M6
         </button>
@@ -420,7 +488,7 @@ export function ViajeEnCurso({
               type="button"
               className={styles.btnDemo}
               onClick={handleRegistrarLlegada}
-              disabled={finalizando || !registrarLlegada}
+              disabled={bloqueadaAccionReal || !registrarLlegada}
               aria-busy={finalizando}
             >
               {finalizando ? "Registrando llegada..." : "Registrar llegada"}
@@ -440,7 +508,7 @@ export function ViajeEnCurso({
                     .map(({ valor, etiqueta }) => <option key={valor} value={valor}>{etiqueta}</option>)}
                 </select>
               </label>
-              <button type="submit" className={styles.btnCancelar} disabled={finalizando || !motivo}>
+              <button type="submit" className={styles.btnCancelar} disabled={bloqueadaAccionReal || !motivo}>
                 Cancelar viaje
               </button>
             </form>
@@ -448,7 +516,7 @@ export function ViajeEnCurso({
           {estadoM6 === "DRIVER_ARRIVED" && (
             <>
               <p className={styles.notaInfo}>Esperando que M6 confirme el inicio del viaje.</p>
-              <button type="button" className={styles.btnDemo} disabled={finalizando} onClick={() => router.refresh()}>
+              <button type="button" className={styles.btnDemo} disabled={!consultarEstadoReal || finalizando || consultando || bloqueoAccionHasta !== null} onClick={consultarEstado}>
                 Actualizar estado
               </button>
             </>
@@ -457,7 +525,7 @@ export function ViajeEnCurso({
             <button
               type="button"
               className={styles.btnFinalizar}
-              disabled={finalizando || !completarViajeReal}
+              disabled={bloqueadaAccionReal || !completarViajeReal}
               onClick={handleCompletarViajeReal}
             >
               Finalizar viaje
@@ -582,7 +650,7 @@ export function ViajeEnCurso({
                   <h3 id="titulo-calificacion" className={styles.tituloCalificacion}>
                     Calificá al cliente
                   </h3>
-                  <fieldset className={styles.grupoPuntaje} disabled={enviandoCalificacion || conflictoCalificacion}>
+                  <fieldset className={styles.grupoPuntaje} disabled={enviandoCalificacion || conflictoCalificacion || calificacionIncierta}>
                     <legend>Puntaje</legend>
                     {[1, 2, 3, 4, 5].map((valor) => (
                       <label key={valor} className={styles.opcionPuntaje}>
@@ -606,7 +674,7 @@ export function ViajeEnCurso({
                       onChange={(event) => setComentario(event.target.value)}
                       maxLength={modoSimulado ? 500 : undefined}
                       rows={3}
-                      disabled={enviandoCalificacion || conflictoCalificacion}
+                      disabled={enviandoCalificacion || conflictoCalificacion || calificacionIncierta}
                     />
                   </label>
                   {errorCalificacion && (
@@ -618,7 +686,7 @@ export function ViajeEnCurso({
                     <button
                       type="submit"
                       className={styles.btnFinalizar}
-                      disabled={puntaje === null || enviandoCalificacion || conflictoCalificacion}
+                      disabled={puntaje === null || enviandoCalificacion || conflictoCalificacion || bloqueoCalificacionHasta !== null}
                       aria-busy={enviandoCalificacion}
                     >
                       {enviandoCalificacion
