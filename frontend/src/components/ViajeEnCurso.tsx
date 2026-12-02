@@ -17,7 +17,7 @@ import { idCorto } from "../lib/ids";
 import { esEstadoViajeM6, etiquetasEstadoViajeM6, motivosCancelacionConductor, puedeCancelarViajeM6, type ResultadoAccionViaje } from "../lib/accionesViaje";
 import type { EstadoViajeM6 } from "../lib/api.m6";
 import { UbicacionActual } from "./UbicacionActual";
-import type { UbicacionConductor, UbicacionConductorRequest } from "../lib/tipos";
+import type { UbicacionConductor } from "../lib/tipos";
 
 export interface ViajeInfo {
   estado_m6?: EstadoViajeM6;
@@ -50,6 +50,16 @@ export type CalificarClienteFn = (
   calificacion: CalificacionClienteRequest,
 ) => Promise<unknown> | unknown;
 
+type AccionIdempotente = "llegada" | "cancelar" | "finalizar";
+
+/** Clave estable para un intento lógico; el servidor la usa para deduplicar. */
+function nuevaClaveIdempotencia(accion: AccionIdempotente): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `m6-${accion}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
 export interface ViajeEnCursoProps {
   viaje?: ViajeDetalle | null;
   cargando?: boolean;
@@ -57,9 +67,9 @@ export interface ViajeEnCursoProps {
   ubicacion?: UbicacionConductor | null;
   finalizarViaje?: FinalizarViajeFn;
   consultarEstadoReal?: () => Promise<ResultadoAccionViaje>;
-  registrarLlegada?: () => Promise<ResultadoAccionViaje>;
-  cancelarViajeReal?: (motivo: string) => Promise<ResultadoAccionViaje>;
-  completarViajeReal?: (coordenadas: UbicacionConductorRequest) => Promise<ResultadoAccionViaje>;
+  registrarLlegada?: (idempotencyKey: string) => Promise<ResultadoAccionViaje>;
+  cancelarViajeReal?: (motivo: string, idempotencyKey: string) => Promise<ResultadoAccionViaje>;
+  completarViajeReal?: (idempotencyKey: string) => Promise<ResultadoAccionViaje>;
   calificarCliente?: CalificarClienteFn;
   calificarClienteReal?: (datos: DatosCalificacionCliente) => Promise<ResultadoCalificacionCliente>;
   onFinalizado?: () => void;
@@ -111,6 +121,16 @@ export function ViajeEnCurso({
   const [etapaDemo, setEtapaDemo] = useState<EtapaViajeDemo>(etapaInicial);
   const [pasajeroSubio, setPasajeroSubio] = useState(false);
   const accionEnCurso = useRef(false);
+  /**
+   * #163.6: una clave por intento lógico. Se reutiliza mientras el resultado
+   * siga incierto y se descarta cuando hay un resultado definitivo. Nunca se
+   * deriva del cuerpo (ni del `verificationToken` ni de las coordenadas).
+   */
+  const clavesIdempotencia = useRef<Record<AccionIdempotente, string | null>>({
+    llegada: null,
+    cancelar: null,
+    finalizar: null,
+  });
   const [motivo, setMotivo] = useState("");
   const [confirmacion, setConfirmacion] = useState<Extract<ResultadoAccionViaje, { ok: true }> | null>(null);
   const [finalizando, setFinalizando] = useState(false);
@@ -194,6 +214,8 @@ export function ViajeEnCurso({
       setConfirmacion(null);
       setErrorFinalizar(null);
       setRequiereConsulta(false);
+      // La consulta ya dio un estado definitivo: el próximo intento es nuevo.
+      clavesIdempotencia.current = { llegada: null, cancelar: null, finalizar: null };
     } catch {
       setErrorFinalizar("No se pudo consultar el estado de M6. Volvé a consultar antes de operar.");
     } finally {
@@ -202,27 +224,47 @@ export function ViajeEnCurso({
     }
   }
 
-  async function enviarAccionReal(accion: () => Promise<ResultadoAccionViaje>) {
+  function claveDeAccion(accion: AccionIdempotente): string {
+    const existente = clavesIdempotencia.current[accion];
+    if (existente) return existente;
+    const nueva = nuevaClaveIdempotencia(accion);
+    clavesIdempotencia.current[accion] = nueva;
+    return nueva;
+  }
+
+  function limpiarClave(accion: AccionIdempotente): void {
+    clavesIdempotencia.current[accion] = null;
+  }
+
+  async function enviarAccionReal(
+    tipo: AccionIdempotente,
+    accion: (idempotencyKey: string) => Promise<ResultadoAccionViaje>,
+  ) {
     if (accionEnCurso.current || requiereConsulta || consultaEnCurso.current || bloqueoAccionHasta !== null) return;
     accionEnCurso.current = true;
     setFinalizando(true);
     setErrorFinalizar(null);
 
     try {
-      const resultado = await accion();
+      const resultado = await accion(claveDeAccion(tipo));
       if (!resultado.ok) {
         setErrorFinalizar(resultado.mensaje);
         setBloqueoAccionHasta(resultado.error?.reintentarDesde ?? null);
-        setRequiereConsulta(Boolean(resultado.error && (
+        const incierto = Boolean(resultado.error && (
           resultado.error.incierto || resultado.error.status === 412 || resultado.error.status === 409 ||
           resultado.error.codigo === "IDEMPOTENCY_KEY_REUSED"
-        )));
+        ));
+        // Solo se descarta la clave cuando el resultado es definitivo.
+        if (!incierto) limpiarClave(tipo);
+        setRequiereConsulta(incierto);
         return;
       }
+      limpiarClave(tipo);
       setEstadoRecuperado(undefined);
       setConfirmacion(resultado);
       if (resultado.estado === "DRIVER_ARRIVED") router.refresh();
     } catch {
+      // Resultado incierto: se conserva la clave para el reintento.
       setRequiereConsulta(true);
       setErrorFinalizar("No se pudo confirmar la acción. Actualizá la página y verificá el estado del viaje.");
     } finally {
@@ -234,30 +276,16 @@ export function ViajeEnCurso({
   function handleCompletarViajeReal() {
     if (estadoM6 !== "IN_PROGRESS" || !completarViajeReal) return;
 
-    void enviarAccionReal(async () => {
-      const coordenadas = await new Promise<UbicacionConductorRequest | null>((resolve) => {
-        if (!navigator.geolocation) {
-          resolve(null);
-          return;
-        }
-        navigator.geolocation.getCurrentPosition(
-          ({ coords }) => resolve({ latitud: coords.latitude, longitud: coords.longitude }),
-          () => resolve(null),
-          { maximumAge: 0, timeout: 10_000 },
-        );
-      });
-      if (!coordenadas) {
-        return { ok: false, mensaje: "No se pudo obtener la ubicación del dispositivo. Revisá los permisos de ubicación e intentá de nuevo." };
-      }
-      return completarViajeReal(coordenadas);
-    });
+    // #163.5: el servidor toma la última ubicación de M3; el navegador ya no
+    // envía coordenadas.
+    void enviarAccionReal("finalizar", (clave) => completarViajeReal(clave));
   }
 
   function handleRegistrarLlegada() {
     if (modoSimulado && etapaDemo === "aceptado" && !finalizando) {
       setEtapaDemo("llegada");
     } else if (estadoM6 === "PENDING_ARRIVAL" && registrarLlegada) {
-      void enviarAccionReal(registrarLlegada);
+      void enviarAccionReal("llegada", (clave) => registrarLlegada(clave));
     }
   }
 
@@ -291,8 +319,9 @@ export function ViajeEnCurso({
       onFinalizado?.();
       if (!modoSimulado) router.push("/solicitudes");
     } catch (err: unknown) {
+      // #163.10: en el flujo real integrado no se muestra el mensaje interno.
       const msg =
-        err instanceof Error
+        !esViajeReal && err instanceof Error
           ? err.message
           : "Error al finalizar el viaje. Intente nuevamente.";
       setErrorFinalizar(msg);
@@ -318,8 +347,9 @@ export function ViajeEnCurso({
       setEtapaDemo("cancelado");
       onFinalizado?.();
     } catch (err: unknown) {
+      // #163.10: en el flujo real integrado no se muestra el mensaje interno.
       const msg =
-        err instanceof Error
+        !esViajeReal && err instanceof Error
           ? err.message
           : "Error al cancelar el viaje. Intente nuevamente.";
       setErrorFinalizar(msg);
@@ -497,7 +527,7 @@ export function ViajeEnCurso({
           {puedeCancelarViajeM6(estadoM6) && cancelarViajeReal && (
             <form onSubmit={(evento) => {
               evento.preventDefault();
-              if (motivo) void enviarAccionReal(() => cancelarViajeReal(motivo));
+              if (motivo) void enviarAccionReal("cancelar", (clave) => cancelarViajeReal(motivo, clave));
             }}>
               <label>
                 Motivo de cancelación

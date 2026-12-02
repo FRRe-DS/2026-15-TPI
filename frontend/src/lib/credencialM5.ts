@@ -47,15 +47,17 @@ function errorConfiguracion(mensaje: string): ErrorApi {
 }
 
 function resolverConfiguracion(config: ConfigCredencialM5) {
+  // #163.7: sin fallback a KEYCLOAK_URL. Ese valor apunta al Keycloak local de
+  // M3, y mandarle el secreto de servicio de `grupo-02` (realm compartido) a
+  // otro emisor filtra la credencial al servidor y a los logs equivocados.
   const keycloakUrl = (
     config.keycloakUrl?.trim() ||
     process.env.M5_KEYCLOAK_URL?.trim() ||
-    process.env.KEYCLOAK_URL?.trim() ||
     ""
   ).replace(/\/+$/, "");
   if (!keycloakUrl) {
     throw errorConfiguracion(
-      "Falta configurar M5_KEYCLOAK_URL (o KEYCLOAK_URL) para obtener la credencial de M5."
+      "Falta configurar M5_KEYCLOAK_URL (explícito) para obtener la credencial de M5."
     );
   }
 

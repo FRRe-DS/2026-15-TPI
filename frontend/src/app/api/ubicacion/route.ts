@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { ErrorApi, actualizarEstado } from "../../../lib/api";
-import { NOMBRE_COOKIE_SESION, leerSesion } from "../../../lib/sesion";
+import { NOMBRE_COOKIE_SESION } from "../../../lib/sesion";
+import { verificarSesion } from "../../../lib/sesion-verificada";
 
 function leerTokenDeCookie(cabecera: string | null): string | null {
   if (!cabecera) return null;
@@ -73,7 +74,7 @@ export async function POST(request: Request) {
   }
 
   const token = leerTokenDeCookie(request.headers.get("cookie"));
-  const sesion = leerSesion(token);
+  const sesion = await verificarSesion(token);
   if (!token || !sesion) {
     return NextResponse.json(
       { codigo: "SIN_SESION", mensaje: "No hay una sesión de conductor activa." },

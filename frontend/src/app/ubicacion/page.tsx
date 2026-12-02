@@ -2,7 +2,9 @@ import React from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { obtenerUbicacion } from "../../lib/api";
-import { NOMBRE_COOKIE_SESION, leerSesion } from "../../lib/sesion";
+import { mensajeErrorIntegracion, normalizarError } from "../../lib/errorIntegracion";
+import { NOMBRE_COOKIE_SESION } from "../../lib/sesion";
+import { verificarSesion } from "../../lib/sesion-verificada";
 import { MOCK_UBICACION } from "../../mocks/conductor.mock";
 import { UbicacionActual } from "../../components/UbicacionActual";
 import type { UbicacionConductor } from "../../lib/tipos";
@@ -22,7 +24,7 @@ export default async function Page() {
   } else {
     const cookieStore = await cookies();
     const token = cookieStore.get(NOMBRE_COOKIE_SESION)?.value;
-    const sesion = leerSesion(token);
+    const sesion = await verificarSesion(token);
 
     if (!token || !sesion) {
       redirect("/login");
@@ -31,7 +33,7 @@ export default async function Page() {
     try {
       ubicacion = await obtenerUbicacion(sesion.idConductor, { token });
     } catch (err: unknown) {
-      error = err instanceof Error ? err.message : String(err);
+      error = mensajeErrorIntegracion(normalizarError(err, "M3"));
     }
   }
 

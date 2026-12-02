@@ -5,8 +5,10 @@ import { redirect } from "next/navigation";
 import {
   ErrorApi,
   calificarCliente as calificarClienteM3,
+  obtenerUbicacion,
 } from "../../lib/api";
-import { NOMBRE_COOKIE_SESION, leerSesion } from "../../lib/sesion";
+import { NOMBRE_COOKIE_SESION } from "../../lib/sesion";
+import { verificarSesion } from "../../lib/sesion-verificada";
 import {
   buscarViajePorSolicitud,
   ErrorM6,
@@ -20,7 +22,7 @@ import {
 } from "../../lib/api.m6";
 import { ErrorM5 } from "../../lib/api.m5";
 import { esEstadoViajeM6, motivosCancelacionConductor, puedeCancelarViajeM6 } from "../../lib/accionesViaje";
-import { mismoUuid } from "../../lib/ids";
+import { esUuid, mismoUuid } from "../../lib/ids";
 import {
   obtenerCredencialM6,
   verificarOfertaAceptadaM5,
@@ -37,7 +39,6 @@ import type {
   ResultadoCalificacionCliente,
   EstadoConductorRequest,
   UbicacionConductor,
-  UbicacionConductorRequest,
 } from "../../lib/tipos";
 
 export const dynamic = "force-dynamic";
@@ -107,7 +108,7 @@ async function verificarOfertaParaViaje(ofertaId: string, conductorId: string) {
 
 async function autorizarAccionViaje(ofertaId: string, tripId: string) {
   const token = (await cookies()).get(NOMBRE_COOKIE_SESION)?.value;
-  const sesion = leerSesion(token);
+  const sesion = await verificarSesion(token);
 
   if (!token || !sesion) {
     throw new ErrorApi(401, "La sesión venció. Volvé a iniciar sesión.", "SESION_REQUERIDA");
@@ -156,7 +157,7 @@ async function autorizarAccionViaje(ofertaId: string, tripId: string) {
     );
   }
 
-  return { actual, credencial, token };
+  return { actual, credencial, token, idConductor: sesion.idConductor };
 }
 
 async function consultarEstadoViajeAction(ofertaId: string, tripId: string) {
@@ -179,12 +180,12 @@ async function ejecutarAccionViaje(
   tripId: string,
   accion: "llegada" | "cancelar" | "finalizar",
   motivo?: string,
-  coordenadas?: UbicacionConductorRequest,
+  idempotencyKey?: string,
 ) {
   try {
-    const { actual, credencial } = await autorizarAccionViaje(ofertaId, tripId);
+    const { actual, credencial, token, idConductor } = await autorizarAccionViaje(ofertaId, tripId);
     const viaje = actual.datos;
-    const opciones = { ...credencial, ifMatch: actual.etag };
+    const opciones = { ...credencial, ifMatch: actual.etag, idempotencyKey };
 
     if (accion === "llegada" && viaje.state === "DRIVER_ARRIVED") {
       return { ok: true, estado: viaje.state } as const;
@@ -215,12 +216,15 @@ async function ejecutarAccionViaje(
         resultado = await cancelarViaje(tripId, { reason: motivo }, opciones);
         break;
       case "finalizar": {
-        const { latitud, longitud } = coordenadas ?? {};
+        // #163.5: la coordenada final sale de la última ubicación que M3
+        // conoce del conductor, no del navegador.
+        const ubicacion = await obtenerUbicacion(idConductor, { token });
+        const { latitud, longitud } = ubicacion ?? {};
         if (
           typeof latitud !== "number" || !Number.isFinite(latitud) || Math.abs(latitud) > 90 ||
           typeof longitud !== "number" || !Number.isFinite(longitud) || Math.abs(longitud) > 180
         ) {
-          throw new ErrorApi(409, "Se necesita una ubicación válida del dispositivo para finalizar el viaje.", "UBICACION_NO_DISPONIBLE");
+          throw new ErrorApi(409, "M3 no tiene una ubicación reciente del conductor para finalizar el viaje.", "UBICACION_NO_DISPONIBLE");
         }
         estadoEsperado = "COMPLETED";
         resultado = await completarViaje(tripId, {
@@ -246,23 +250,32 @@ async function ejecutarAccionViaje(
   }
 }
 
-async function registrarLlegadaAction(ofertaId: string, tripId: string) {
+async function registrarLlegadaAction(
+  ofertaId: string,
+  tripId: string,
+  idempotencyKey: string,
+) {
   "use server";
-  return ejecutarAccionViaje(ofertaId, tripId, "llegada");
+  return ejecutarAccionViaje(ofertaId, tripId, "llegada", undefined, idempotencyKey);
 }
 
-async function cancelarViajeAction(ofertaId: string, tripId: string, motivo: string) {
+async function cancelarViajeAction(
+  ofertaId: string,
+  tripId: string,
+  motivo: string,
+  idempotencyKey: string,
+) {
   "use server";
-  return ejecutarAccionViaje(ofertaId, tripId, "cancelar", motivo);
+  return ejecutarAccionViaje(ofertaId, tripId, "cancelar", motivo, idempotencyKey);
 }
 
 async function completarViajeAction(
   ofertaId: string,
   tripId: string,
-  coordenadas: UbicacionConductorRequest,
+  idempotencyKey: string,
 ) {
   "use server";
-  return ejecutarAccionViaje(ofertaId, tripId, "finalizar", undefined, coordenadas);
+  return ejecutarAccionViaje(ofertaId, tripId, "finalizar", undefined, idempotencyKey);
 }
 
 async function finalizarViajeDemoAction(
@@ -369,7 +382,7 @@ export default async function Page({
     }
   } else {
     const token = (await cookies()).get(NOMBRE_COOKIE_SESION)?.value;
-    const sesion = leerSesion(token);
+    const sesion = await verificarSesion(token);
 
     if (!token || !sesion) {
       redirect("/login");
@@ -383,6 +396,10 @@ export default async function Page({
       if (!oferta) {
         error =
           "No se puede mostrar el viaje real: falta la oferta aceptada verificable. Abrí el viaje desde la oferta aceptada.";
+      } else if (!esUuid(oferta)) {
+        // #163.9: el parámetro no se usa para armar rutas si no es un UUID.
+        error =
+          "No se puede mostrar el viaje real: la oferta no es un identificador válido.";
       } else {
         const aceptada = await verificarOfertaParaViaje(
           oferta,
@@ -402,8 +419,9 @@ export default async function Page({
           const credencial = obtenerCredencialM6(token);
           const correlacion = await buscarViajePorSolicitud(
             aceptada.solicitud_id,
+            sesion.idConductor,
             credencial,
-          ) ?? await buscarViajePorSolicitud(aceptada.solicitud_id, credencial, [
+          ) ?? await buscarViajePorSolicitud(aceptada.solicitud_id, sesion.idConductor, credencial, [
             "COMPLETED", "CANCELLED",
           ]);
 

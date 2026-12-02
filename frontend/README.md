@@ -25,18 +25,23 @@ Las variables se leen en el servidor de Next. No llegan al navegador y no deben 
 |---|---|
 | `USE_MOCK` | `true` usa datos simulados deterministas; `false` intenta llamadas reales a M3. |
 | `API_URL` | URL base de la API de M3. Por defecto `http://localhost:8080/api/v1`. |
-| `KEYCLOAK_URL` | URL de Keycloak para el login y la API de M3. Por defecto `http://localhost:8081`. |
+| `KEYCLOAK_URL` | URL **interna** de Keycloak para el login y la API de M3. Por defecto `http://localhost:8081`. |
+| `KEYCLOAK_PUBLIC_URL` | URL pública con la que Keycloak firma el `iss` del token. En Compose, `http://localhost:8081`. |
+| `KEYCLOAK_ISSUER` | Emisor esperado al verificar la cookie (`iss`). Si falta, se deriva de `KEYCLOAK_PUBLIC_URL`/`KEYCLOAK_URL` y `KEYCLOAK_REALM`. |
+| `KEYCLOAK_JWKS_URL` | JWKS para verificar la firma RS256 de la cookie. Si falta, se deriva de `KEYCLOAK_URL` y el realm. |
 | `KEYCLOAK_REALM` | Realm de login. Por defecto `m3` en el stack local; `ds-2026-realm` para el realm compartido. |
-| `KEYCLOAK_CLIENT_ID` | Cliente de login. `m3-api` (confidencial) en local o `m3-desarrollo` (público, password grant) en el realm compartido. `m3-front` es el cliente público de Authorization Code + PKCE S256 y no se usa en este login server-side. |
+| `KEYCLOAK_CLIENT_ID` | Cliente de login. `m3-api` (confidencial) en local o `m3-desarrollo` (público, password grant) en el realm compartido. `m3-front` es el cliente público de Authorization Code + PKCE S256 y no se usa en este login server-side. La cookie se acepta solo si `azp` coincide con este valor. |
 | `KEYCLOAK_CLIENT_SECRET` | Secreto de `m3-api`. Debe quedar vacío con `m3-desarrollo`; `m3-front` no se usa para password grant. |
 | `TEST_USER` / `TEST_PASSWORD` | Usuario de servicio u operador que usa el listado de conductores (`GET /conductores`). No es el login del conductor. |
-| `M5_KEYCLOAK_URL` | **Server-only (BFF).** Keycloak que emite el token de servicio de M5. Si está vacío usa `KEYCLOAK_URL`. |
+| `M5_KEYCLOAK_URL` | **Server-only (BFF).** Keycloak que emite el token de servicio de M5. **Obligatorio**: no cae a `KEYCLOAK_URL` para no enviar el secreto a otro emisor (#163.7). |
 | `M5_KEYCLOAK_REALM` | Realm del token de servicio. Por defecto `ds-2026-realm`. |
 | `M5_CLIENT_ID` | Cliente de servicio de M5. Por defecto `grupo-02`. |
 | `M5_CLIENT_SECRET` | Secreto de `grupo-02`. Obligatorio para responder ofertas reales; nunca se expone al navegador. |
 | `M5_AUDIENCE` | Audiencia exigida en el token de servicio. Por defecto `grupo-13`. |
-| `M5_API_URL` | **Server-only (BFF).** URL base de M5 para responder ofertas, con o sin el sufijo `/api/v1` (el cliente lo completa, como fija `servers` del contrato 1.5.3). La respuesta usa la credencial de servicio; la verificación de pertenencia sigue pendiente en T002. |
+| `M5_API_URL` | **Server-only (BFF).** URL base de M5 para responder ofertas, con o sin el sufijo `/api/v1` (el cliente lo completa, como fija `servers` del contrato 1.5.3). La respuesta usa la credencial de servicio; la verificación de pertenencia se hace antes contra M3. |
+| `M5_RESPUESTA_HABILITADA` | **Server-only (BFF).** `true` habilita la escritura real en M5. Por defecto `false` hasta que T002 cierre (#163.11). |
 | `M6_API_URL` | **Server-only (BFF).** URL base de M6 para ciclo de vida de viajes. Incluir el prefijo `/api/v1` (ruta canónica; el alias sin prefijo puede retirarse). La credencial del conductor se toma de la sesión, pero la autenticación real de M6 no está validada (T001) y el flujo sigue bloqueado por T003/T005. |
+| `M6_AUDIENCE` | **Server-only (BFF).** Audiencia o `azp` que M6 confirme para el token del conductor. Sin valor, la credencial de M6 queda bloqueada (#163.4). |
 
 ## Modo demo (`USE_MOCK=true`)
 
@@ -78,6 +83,9 @@ Configurá `.env.local` para apuntar a esos servicios (valores server-only, sin 
 USE_MOCK=false
 API_URL=http://localhost:8080/api/v1
 KEYCLOAK_URL=http://localhost:8081
+KEYCLOAK_PUBLIC_URL=http://localhost:8081
+KEYCLOAK_ISSUER=http://localhost:8081/realms/m3
+KEYCLOAK_JWKS_URL=http://localhost:8081/realms/m3/protocol/openid-connect/certs
 KEYCLOAK_REALM=m3
 KEYCLOAK_CLIENT_ID=m3-api
 KEYCLOAK_CLIENT_SECRET=<mismo valor que KEYCLOAK_M3_CLIENT_SECRET>
@@ -90,19 +98,28 @@ M5_CLIENT_ID=grupo-02
 M5_CLIENT_SECRET=<secreto de servicio, fuera del repo>
 M5_AUDIENCE=grupo-13
 M5_API_URL=<URL de M5>
+M5_RESPUESTA_HABILITADA=false
 M6_API_URL=<URL de M6>
+M6_AUDIENCE=<audiencia confirmada por M6>
 ```
 
 Para autenticar al conductor contra el realm compartido `ds-2026-realm`, cambiá el bloque de login:
 
 ```env
 KEYCLOAK_URL=<URL del Keycloak compartido>
+KEYCLOAK_PUBLIC_URL=<URL pública del Keycloak compartido>
+KEYCLOAK_ISSUER=<URL pública del Keycloak compartido>/realms/ds-2026-realm
+KEYCLOAK_JWKS_URL=<URL del Keycloak compartido>/realms/ds-2026-realm/protocol/openid-connect/certs
 KEYCLOAK_REALM=ds-2026-realm
 KEYCLOAK_CLIENT_ID=m3-desarrollo
 KEYCLOAK_CLIENT_SECRET=
 ```
 
-> `m3-desarrollo` es el cliente público de password grant que usa este BFF. `m3-front` es el cliente público de Authorization Code + PKCE S256; no se configura para este login ni se mezcla con el flujo password. El flujo PKCE no se implementó en esta rama.
+> `KEYCLOAK_ISSUER` y `KEYCLOAK_REALM` deben corresponder al mismo realm. Si se
+> dejan vacíos, el BFF deriva el issuer de `KEYCLOAK_PUBLIC_URL` y el JWKS de
+> `KEYCLOAK_URL`.
+
+> `m3-desarrollo` es el cliente público de password grant que usa este BFF **solo para desarrollo**. ROPC está desaconsejado en OAuth 2.1 y un cliente público permite probar contraseñas contra el token endpoint sin pasar por el BFF (#163.8). Para producción hace falta un cliente confidencial del BFF o migrar a Authorization Code + PKCE. `m3-front` es el cliente público de Authorization Code + PKCE S256; no se configura para este login ni se mezcla con el flujo password. El flujo PKCE no se implementó en esta rama.
 
 > Si el frontend corre en Docker y Keycloak/M5/M6 en el host, usá `http://host.docker.internal:<puerto>` en las URLs, no `localhost`.
 
@@ -121,8 +138,8 @@ Abrí `http://localhost:3000/login`. El formulario envía credenciales al route 
 | Integración | Estado | Notas |
 |---|---|---|
 | M3 estado/ubicación/solicitudes (contrato 3.0.1) | Parcial según backend disponible | La app consume M3 por BFF; no llama M4/M2 desde navegador. |
-| M5 responder oferta | **Credencial implementada; verificación pendiente (T002)** | Usa `client_credentials` con `grupo-02`, audiencia `grupo-13` y rol `SERVICIO`. La verificación de que la oferta pertenece al conductor sigue bloqueada; no se validó contra M5 real. |
-| M6 ciclo de viaje | **Credencial preparada; autenticación real no validada (T001/T003/T005)** | Toma el token de la sesión y exige rol `CONDUCTOR` + `id_conductor`, pero no se considera validada hasta confirmar la correspondencia `sub` ↔ `id_conductor` y un JWT real. La correlación oferta→tripId y el `verificationToken` real siguen pendientes. La forma 4.1.0 con `finalLatitude`/`finalLongitude` está tipada, pero el contrato aún no está mergeado. |
+| M5 responder oferta | **Credencial implementada; escritura tras gate y verificación de pertenencia (T002 pendiente)** | Usa `client_credentials` con `grupo-02`, audiencia `grupo-13` y rol `SERVICIO`. Antes de llamar a M5 lista las ofertas `PENDIENTE` del conductor con su token y exige coincidencia de `oferta_id`/`solicitud_id` (#163.2). La escritura real queda apagada salvo `M5_RESPUESTA_HABILITADA=true` (#163.11). No se validó contra M5 real. |
+| M6 ciclo de viaje | **Credencial preparada; autenticación real no validada (T001/T003/T005)** | Toma el token de la sesión, exige rol `CONDUCTOR` + `id_conductor` y valida `iss` + `M6_AUDIENCE` (#163.4); sin `M6_AUDIENCE` falla cerrado. La correlación solicitud→viaje exige coincidencia de `driverId` (#163.3). La finalización usa la última ubicación de M3 (#163.5) y la clave de idempotencia no deriva del cuerpo (#163.6). Sigue pendiente confirmar `sub` ↔ `id_conductor` y un JWT real. |
 | M4 consulta estado/ubicación en M3 | **Contrato M4 pendiente de actualizar (T004)** | El flujo confirmado es M4→M3; M4 1.0.0 está desactualizado. La app actualiza M3 y no llama M4. |
 
 ## Gates pendientes (no resueltos)
@@ -130,7 +147,7 @@ Abrí `http://localhost:3000/login`. El formulario envía credenciales al route 
 Las decisiones T001-T005 están registradas en `specs/frontend-integraciones-modulos/research.md` y **no se inventan** en código/UI:
 
 - **T001**: correspondencia `sub` ↔ `id_conductor` para M6. La credencial ya sale de la sesión con rol `CONDUCTOR` e `id_conductor`; no se usa `sub` como reemplazo. **La autenticación real de M6 no está validada** hasta confirmar esa correspondencia con un JWT real.
-- **T002**: verificación autorizada de que la oferta pertenece al conductor antes de correlacionar el viaje. La respuesta a M5 ya usa la credencial de servicio `grupo-02`.
+- **T002**: verificación autorizada de que la oferta pertenece al conductor antes de correlacionar el viaje. M3 ya se consulta con el token del conductor antes de M5 y la escritura real en M5 está detrás de `M5_RESPUESTA_HABILITADA`; falta confirmar que M5 valida al destinatario cuando el emisor es una cuenta de servicio.
 - **T003**: camino autorizado para obtener el `tripId` M6 exacto de la oferta aceptada.
 - **T004**: el equipo M4 debe actualizar su contrato 1.0.0 para reflejar que consulta estado/ubicación desde M3.
 - **T005**: flujo UI real para `verificationToken` y finalización de M6. El contrato 4.1.0 (`finalLatitude`/`finalLongitude`) sigue pendiente de merge.

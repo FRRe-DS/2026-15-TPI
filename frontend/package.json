@@ -11,6 +11,7 @@
     "test:report": "vitest run --coverage --reporter=default --reporter=junit --reporter=json --outputFile.junit=reports/junit-frontend.xml --outputFile.json=reports/vitest-results.json"
   },
   "dependencies": {
+    "jose": "^6.2.19",
     "next": "16.4.6",
     "react": "19.3.1",
     "react-dom": "19.3.1"
