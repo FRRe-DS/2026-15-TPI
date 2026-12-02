@@ -234,41 +234,100 @@ describe("ListadoSolicitudes con ofertas M3 3.0.1", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("conserva la sincronización pendiente si el reintento real está bloqueado", async () => {
+  it("en modo real ofrece reintentar contra M3 y no manda a /viaje", async () => {
+    const reintentar = crearReintentar().mockResolvedValue({
+      oferta_id: uid(341),
+      solicitud_id: uid(741),
+      estado: "OCUPADO",
+      error_estado: null,
+    });
+    const aceptada = {
+      ...crearOferta(341, "PENDIENTE", "2026-11-13T12:00:30Z"),
+      estado: "ACEPTADO",
+      hora_rta: "2026-11-13T11:59:59Z",
+      error_estado: "Asignación confirmada por M5. El estado operativo en M3 sigue pendiente de sincronización.",
+    } as Solicitud;
+
+    render(<ListadoSolicitudes modoReal solicitudes={[aceptada]} reintentarActualizacion={reintentar} />);
+
+    expect(screen.queryByRole("button", { name: /consultar aceptación/i })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /reintentar actualización/i }));
+
+    await waitFor(() => expect(reintentar).toHaveBeenCalledWith(uid(341), uid(741)));
+    await waitFor(() => expect(screen.getByText("OCUPADO")).toBeInTheDocument());
+    expect(pushMock).toHaveBeenCalledWith(`/viaje?oferta=${uid(341)}`);
+  });
+
+  it("si el reintento devuelve el fallo de M3 con espera, muestra el motivo y deshabilita el botón", async () => {
+    const reintentar = crearReintentar().mockResolvedValue({
+      oferta_id: uid(341),
+      solicitud_id: uid(741),
+      estado: "ACEPTADO",
+      error_estado: "Asignación confirmada por M5. El estado operativo en M3 sigue pendiente de sincronización. Demasiadas solicitudes.",
+      falloEstado: {
+        modulo: "M3", status: 429, codigo: "TOO_MANY_REQUESTS",
+        mensaje: "Demasiadas solicitudes.", reintentarDesde: Date.now() + 60_000, incierto: false,
+      },
+    });
+    const aceptada = {
+      ...crearOferta(341, "PENDIENTE", "2026-11-13T12:00:30Z"),
+      estado: "ACEPTADO",
+      hora_rta: "2026-11-13T11:59:59Z",
+      error_estado: "Asignación confirmada por M5. El estado operativo en M3 sigue pendiente de sincronización.",
+    } as Solicitud;
+
+    render(<ListadoSolicitudes modoReal solicitudes={[aceptada]} reintentarActualizacion={reintentar} />);
+    fireEvent.click(screen.getByRole("button", { name: /reintentar actualización/i }));
+
+    expect(await screen.findByText(/la espera hasta las .* aplica a M3/i)).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent(/demasiadas solicitudes/i);
+    expect(screen.getByRole("button", { name: /reintentar actualización/i })).toBeDisabled();
+    expect(pushMock).not.toHaveBeenCalled();
+  });
+
+  it("si M5 no confirma la aceptación lo dice y no habla de M3", async () => {
+    const reintentar = crearReintentar().mockResolvedValue({
+      oferta_id: uid(341),
+      solicitud_id: uid(741),
+      estado: "ACEPTADO",
+      error_estado: "No se pudo verificar la aceptación en M5. M5 no confirma que esta oferta esté aceptada por vos.",
+      falloEstado: {
+        modulo: "M5", status: 409, codigo: "ACEPTACION_NO_VERIFICADA",
+        mensaje: "M5 no confirma que esta oferta esté aceptada por vos.", reintentarDesde: null, incierto: false,
+      },
+    });
+    const aceptada = {
+      ...crearOferta(341, "PENDIENTE", "2026-11-13T12:00:30Z"),
+      estado: "ACEPTADO",
+      hora_rta: "2026-11-13T11:59:59Z",
+      error_estado: "Asignación confirmada por M5. El estado operativo en M3 sigue pendiente de sincronización.",
+    } as Solicitud;
+
+    render(<ListadoSolicitudes modoReal solicitudes={[aceptada]} reintentarActualizacion={reintentar} />);
+    fireEvent.click(screen.getByRole("button", { name: /reintentar actualización/i }));
+
+    expect(await screen.findByText(/no se pudo verificar la aceptación en m5/i)).toBeInTheDocument();
+    expect(screen.queryByText(/sigue pendiente de verificación/i)).not.toBeInTheDocument();
+  });
+
+  it("conserva la sincronización pendiente si el reintento falla", async () => {
     const reintentar = crearReintentar().mockRejectedValue(
-      new ErrorApi(
-        501,
-        "El reintento de sincronización con M3 está bloqueado.",
-        "REINTENTO_NO_HABILITADO",
-      ),
+      new ErrorApi(503, "M3 no disponible", "SERVICIO_NO_DISPONIBLE"),
     );
     const aceptada = {
       ...crearOferta(341, "PENDIENTE", "2026-11-13T12:00:30Z"),
       estado: "ACEPTADO",
       hora_rta: "2026-11-13T11:59:59Z",
-      error_estado:
-        "Asignación confirmada por M5. El estado operativo en M3 sigue pendiente de sincronización.",
+      error_estado: "Asignación confirmada por M5. El estado operativo en M3 sigue pendiente de sincronización.",
     } as Solicitud;
 
-    render(
-      <ListadoSolicitudes
-        solicitudes={[aceptada]}
-        reintentarActualizacion={reintentar}
-      />,
-    );
+    render(<ListadoSolicitudes solicitudes={[aceptada]} reintentarActualizacion={reintentar} />);
 
-    fireEvent.click(
-      screen.getByRole("button", { name: /reintentar actualización/i }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: /reintentar actualización/i }));
 
-    expect(
-      await screen.findByText(/reintento de sincronización con M3 está bloqueado/i),
-    ).toBeInTheDocument();
+    expect(await screen.findByText(/M3 no disponible/i)).toBeInTheDocument();
     expect(screen.getByText("ACEPTADO")).toBeInTheDocument();
-    expect(screen.queryByText("OCUPADO")).not.toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: /reintentar actualización/i }),
-    ).toBeEnabled();
+    expect(screen.getByRole("button", { name: /reintentar actualización/i })).toBeEnabled();
   });
 
   it("mantiene el estado PENDIENTE y el error cuando M5 responde 503", async () => {
