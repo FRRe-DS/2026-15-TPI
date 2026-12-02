@@ -43,6 +43,32 @@ vi.mock("next/headers", () => ({
   cookies: cookiesMock,
 }));
 
+const { verificarSesionMock } = vi.hoisted(() => ({
+  verificarSesionMock: vi.fn(),
+}));
+
+vi.mock("../../lib/sesion-verificada", () => ({
+  verificarSesion: verificarSesionMock,
+}));
+
+function leerPayload(token: string | null | undefined): Record<string, unknown> | null {
+  if (!token) return null;
+  try {
+    return JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString("utf8"));
+  } catch {
+    return null;
+  }
+}
+
+/** Simula la verificación criptográfica: acepta el token vigente y rechaza el vencido. */
+function verificarSesionDePrueba(token: string | null | undefined) {
+  const payload = leerPayload(token);
+  const exp = payload?.exp;
+  if (!payload || typeof exp !== "number" || exp * 1000 <= Date.now()) return null;
+  if (typeof payload.id_conductor !== "string") return null;
+  return { idConductor: payload.id_conductor, token: token!, roles: ["CONDUCTOR"] };
+}
+
 function crearToken(payload: Record<string, unknown>): string {
   const parte = (objeto: unknown) =>
     Buffer.from(JSON.stringify(objeto)).toString("base64url");
@@ -58,6 +84,7 @@ function simularSesion(): void {
     nombre === "sesion_m3" ? { name: nombre, value: token } : undefined,
   );
   cookiesMock.mockResolvedValue({ get: getCookieMock });
+  verificarSesionMock.mockImplementation(verificarSesionDePrueba);
 }
 
 /** Oferta M3 3.0.1; el cast desaparece cuando T010 actualiza `Solicitud`. */
@@ -186,9 +213,12 @@ function obtenerAccionReintentar(
 
 describe("Página de solicitudes", () => {
   const originalUseMock = process.env.USE_MOCK;
+  const originalGate = process.env.M5_RESPUESTA_HABILITADA;
 
   beforeEach(() => {
     process.env.USE_MOCK = "false";
+    // La mayoría de los tests ejercitan el camino posterior al gate de #163.11.
+    process.env.M5_RESPUESTA_HABILITADA = "true";
     simularSesion();
     vi.clearAllMocks();
     redirectMock.mockReset();
@@ -200,6 +230,11 @@ describe("Página de solicitudes", () => {
       delete process.env.USE_MOCK;
     } else {
       process.env.USE_MOCK = originalUseMock;
+    }
+    if (originalGate === undefined) {
+      delete process.env.M5_RESPUESTA_HABILITADA;
+    } else {
+      process.env.M5_RESPUESTA_HABILITADA = originalGate;
     }
     vi.unstubAllGlobals();
     vi.useRealTimers();
@@ -616,5 +651,70 @@ describe("Página de solicitudes", () => {
     );
     expect(servidores.actualizarEstado).not.toHaveBeenCalled();
     expect(await itemDeLaOferta()).toHaveTextContent("RECHAZADO");
+  });
+
+  it("no llega a M5 con una cookie cuya firma no se pudo verificar (#163.1)", async () => {
+    const servidores = simularServidores();
+    // Se obtiene la acción con una sesión válida y luego se simula que la
+    // verificación criptográfica de la cookie devuelve null (token alg:none).
+    const responder = obtenerAccionResponder(await Page());
+    verificarSesionMock.mockResolvedValue(null);
+    redirectMock.mockImplementation(() => {
+      throw new Error("REDIRECT");
+    });
+
+    await expect(
+      responder(uid(341), {
+        oferta_id: uid(341),
+        solicitud_id: uid(401),
+        id_conductor: uid(1),
+        respuesta: "aceptado",
+      }),
+    ).rejects.toThrow("REDIRECT");
+
+    expect(servidores.obtenerCredencialM5).not.toHaveBeenCalled();
+    expect(servidores.responderOferta).not.toHaveBeenCalled();
+    expect(servidores.actualizarEstado).not.toHaveBeenCalled();
+  });
+
+  it("rechaza una oferta que no está pendiente para el conductor sin llamar a M5 (#163.2)", async () => {
+    const servidores = simularServidores();
+    vi.spyOn(apiModule, "listarSolicitudes").mockResolvedValue([
+      { ...ofertaPendiente(), oferta_id: uid(999) },
+    ]);
+    const responder = obtenerAccionResponder(await Page());
+
+    const resultado = await responder(uid(341), {
+      oferta_id: uid(341),
+      solicitud_id: uid(401),
+      id_conductor: uid(1),
+      respuesta: "aceptado",
+    });
+
+    expect(resultado).toMatchObject({
+      fallo: { codigo: "OFERTA_NO_PERTENECE", status: 403 },
+    });
+    expect(servidores.obtenerCredencialM5).not.toHaveBeenCalled();
+    expect(servidores.responderOferta).not.toHaveBeenCalled();
+    expect(servidores.actualizarEstado).not.toHaveBeenCalled();
+  });
+
+  it("no escribe en M5 sin el gate explícito de #163.11", async () => {
+    process.env.M5_RESPUESTA_HABILITADA = "false";
+    const servidores = simularServidores();
+    const responder = obtenerAccionResponder(await Page());
+
+    const resultado = await responder(uid(341), {
+      oferta_id: uid(341),
+      solicitud_id: uid(401),
+      id_conductor: uid(1),
+      respuesta: "aceptado",
+    });
+
+    expect(resultado).toMatchObject({
+      fallo: { codigo: "M5_NO_CONECTADO", status: 503 },
+    });
+    expect(servidores.obtenerCredencialM5).not.toHaveBeenCalled();
+    expect(servidores.responderOferta).not.toHaveBeenCalled();
   });
 });

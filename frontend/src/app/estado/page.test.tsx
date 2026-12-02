@@ -26,6 +26,26 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: pushMock, replace: vi.fn() }),
 }));
 
+const { verificarSesionMock } = vi.hoisted(() => ({
+  verificarSesionMock: vi.fn(),
+}));
+
+vi.mock("../../lib/sesion-verificada", () => ({
+  verificarSesion: verificarSesionMock,
+}));
+
+function verificarSesionDePrueba(token: string | null | undefined) {
+  if (!token) return null;
+  try {
+    const payload = JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString("utf8"));
+    if (typeof payload.exp !== "number" || payload.exp * 1000 <= Date.now()) return null;
+    if (typeof payload.id_conductor !== "string") return null;
+    return { idConductor: payload.id_conductor, token, roles: ["CONDUCTOR"] };
+  } catch {
+    return null;
+  }
+}
+
 function crearToken(payload: Record<string, unknown>): string {
   const parte = (objeto: unknown) =>
     Buffer.from(JSON.stringify(objeto)).toString("base64url");
@@ -45,6 +65,7 @@ function simularCookie(token: string | null) {
       : undefined
   );
   cookiesMock.mockResolvedValue({ get: getCookieMock });
+  verificarSesionMock.mockImplementation(verificarSesionDePrueba);
 }
 
 describe("Página de Estado (Server Component)", () => {
@@ -86,5 +107,22 @@ describe("Página de Estado (Server Component)", () => {
     expect(actualizarEstado).not.toHaveBeenCalled();
     expect(pushMock).not.toHaveBeenCalled();
     expect(screen.getByTestId("estado-actual")).toHaveTextContent("OCUPADO");
+  });
+
+  it("no muestra el mensaje crudo de M3 al cargar el estado (#163.10)", async () => {
+    process.env.USE_MOCK = "false";
+    simularCookie(tokenVigente());
+    vi.spyOn(apiModule, "obtenerEstado").mockRejectedValue(
+      new apiModule.ErrorApi(500, "Detalle interno de la base"),
+    );
+    vi.spyOn(apiModule, "obtenerConductor").mockResolvedValue(
+      MOCK_CONDUCTORES[0],
+    );
+
+    render(await Page());
+
+    const alerta = await screen.findByRole("alert");
+    expect(alerta).not.toHaveTextContent(/Detalle interno de la base/i);
+    expect(alerta).toHaveTextContent(/M3 no disponible/i);
   });
 });

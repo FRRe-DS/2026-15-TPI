@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("next/dist/compiled/server-only", () => ({}));
 
@@ -23,13 +23,23 @@ function crearToken(payload: Record<string, unknown>): string {
   return `${parte({ alg: "none", typ: "JWT" })}.${parte(payload)}.firma`;
 }
 
+const ISSUER = "http://keycloak.test/realms/m3";
+const AUDIENCIA_M6 = "m6-api";
+
 const tokenConductor = (payload: Record<string, unknown> = {}) =>
   crearToken({
     id_conductor: uid(1),
     realm_access: { roles: ["CONDUCTOR"] },
+    iss: ISSUER,
+    azp: AUDIENCIA_M6,
     exp: Math.floor(Date.now() / 1000) + 300,
     ...payload,
   });
+
+beforeEach(() => {
+  vi.stubEnv("KEYCLOAK_ISSUER", ISSUER);
+  vi.stubEnv("M6_AUDIENCE", AUDIENCIA_M6);
+});
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -44,6 +54,53 @@ describe("obtenerCredencialM6", () => {
       token,
       apiUrl: "http://m6.test/api/v1",
     });
+  });
+
+  it("rechaza un token de otro emisor (#163.4)", () => {
+    const token = tokenConductor({ iss: "http://otro.test/realms/m3" });
+
+    expect(() => obtenerCredencialM6(token)).toThrow(
+      expect.objectContaining({
+        status: 403,
+        codigo: "M6_EMISOR_INVALIDO",
+      })
+    );
+  });
+
+  it("rechaza un token que no está dirigido a M6 (#163.4)", () => {
+    const token = tokenConductor({ azp: "otro-cliente", aud: ["account"] });
+
+    expect(() => obtenerCredencialM6(token)).toThrow(
+      expect.objectContaining({
+        status: 403,
+        codigo: "M6_AUDIENCIA_INVALIDA",
+      })
+    );
+  });
+
+  it("acepta la audiencia cuando viene en aud aunque azp sea otro", () => {
+    const token = tokenConductor({ azp: "m3-api", aud: [AUDIENCIA_M6] });
+
+    expect(obtenerCredencialM6(token).token).toBe(token);
+  });
+
+  it("falla cerrado si no se configuró M6_AUDIENCE (#163.4)", () => {
+    vi.stubEnv("M6_AUDIENCE", "");
+
+    expect(() => obtenerCredencialM6(tokenConductor())).toThrow(
+      expect.objectContaining({
+        status: 503,
+        codigo: "M6_AUDIENCIA_NO_CONFIGURADA",
+      })
+    );
+  });
+
+  it("acepta el rol en minúsculas del realm local", () => {
+    const token = tokenConductor({
+      realm_access: { roles: ["conductor"] },
+    });
+
+    expect(obtenerCredencialM6(token).token).toBe(token);
   });
 
   it("rechaza una sesión sin rol CONDUCTOR", () => {
