@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { ErrorApi } from "../lib/api";
 import type {
   EstadoConductor,
@@ -19,6 +20,9 @@ export interface ControlEstadoProps {
   estadoInicial?: EstadoOperativo | EstadoConductor | null;
   cargando?: boolean;
   error?: string | null;
+  puntajePromedio?: number | null;
+  cantidadCalificaciones?: number;
+  errorPuntaje?: string | null;
   cambiarEstado?: CambiarEstado;
 }
 
@@ -66,8 +70,12 @@ export function ControlEstado({
   estadoInicial = null,
   cargando = false,
   error = null,
+  puntajePromedio,
+  cantidadCalificaciones,
+  errorPuntaje = null,
   cambiarEstado,
 }: ControlEstadoProps) {
+  const router = useRouter();
   const estadoDeProp = extraerEstado(estado ?? estadoInicial);
   const [estadoLocal, setEstadoLocal] = useState<EstadoOperativo | null>(null);
   const [prevEstadoProp, setPrevEstadoProp] = useState(estadoDeProp);
@@ -86,6 +94,10 @@ export function ControlEstado({
   }
 
   const errorVisible = errorLocal ?? (error ? normalizarError(error) : null);
+  const mostrarPuntaje =
+    puntajePromedio !== undefined ||
+    cantidadCalificaciones !== undefined ||
+    errorPuntaje !== null;
 
   if (!estadoActual && !guardando) {
     if (errorVisible) {
@@ -115,6 +127,9 @@ export function ControlEstado({
         const respuesta = await cambiarEstado(nuevoEstado);
         const proximo = extraerEstado(respuesta) ?? nuevoEstado;
         setEstadoLocal(proximo);
+        if (proximo === "DISPONIBLE") {
+          router.push("/solicitudes");
+        }
       } else {
         setEstadoLocal(nuevoEstado);
       }
@@ -152,6 +167,33 @@ export function ControlEstado({
           {estadoActual ?? "DESCONOCIDO"}
         </span>
       </div>
+
+      {mostrarPuntaje && (
+        <section
+          aria-label="Puntaje del conductor"
+          className={styles.seccionPuntaje}
+        >
+          <span className={styles.etiquetaActual}>Puntaje del conductor</span>
+          {errorPuntaje ? (
+            <p role="alert" className={styles.mensajePuntaje}>
+              No se pudo cargar el puntaje: {errorPuntaje}
+            </p>
+          ) : cantidadCalificaciones === 0 ||
+            (puntajePromedio === null && cantidadCalificaciones === undefined) ? (
+            <p className={styles.mensajePuntaje}>Sin calificaciones</p>
+          ) : typeof puntajePromedio === "number" ? (
+            <p className={styles.mensajePuntaje}>
+              <strong>{puntajePromedio.toFixed(1)}</strong>
+              <span> / 5</span>
+              {cantidadCalificaciones !== undefined && (
+                <span> ({cantidadCalificaciones} calificaciones)</span>
+              )}
+            </p>
+          ) : (
+            <p className={styles.mensajePuntaje}>Puntaje no disponible</p>
+          )}
+        </section>
+      )}
 
       {guardando && (
         <div

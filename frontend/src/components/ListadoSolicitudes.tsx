@@ -1,11 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { ErrorApi } from "../lib/api";
 import type {
   EstadoSolicitud,
-  RespuestaSolicitud,
-  RespuestaSolicitudRequest,
+  RespuestaOferta,
+  RespuestaOfertaRequest,
+  ResultadoResponderOferta,
   Solicitud,
 } from "../lib/tipos";
 import { EstadoCarga, EstadoError, EstadoVacio } from "./estados/estados";
@@ -13,22 +15,28 @@ import styles from "./ListadoSolicitudes.module.css";
 import { idCorto } from "../lib/ids";
 
 export type ResponderSolicitud = (
-  idSolicitud: string,
-  cuerpo: RespuestaSolicitudRequest,
-) => Promise<Solicitud>;
+  oferta_id: string,
+  cuerpo: RespuestaOfertaRequest,
+) => Promise<ResultadoResponderOferta>;
+
+export type ReintentarActualizacion = (
+  oferta_id: string,
+) => Promise<ResultadoResponderOferta>;
 
 export interface ListadoSolicitudesProps {
   solicitudes?: Solicitud[];
   cargando?: boolean;
   error?: string | null;
   responder?: ResponderSolicitud;
+  reintentarActualizacion?: ReintentarActualizacion;
 }
 
 const CLASE_ESTADO: Record<EstadoSolicitud, string> = {
   PENDIENTE: styles.pendiente,
+  VENCIDA: styles.vencida,
   ACEPTADO: styles.aceptado,
   RECHAZADO: styles.rechazado,
-  VENCIDA: styles.vencida,
+  OCUPADO: styles.ocupado,
 };
 
 function segundosRestantes(venceEn: string, ahora: number): number {
@@ -61,7 +69,21 @@ function mensajeDeError(error: unknown): string {
   }
 
   if (error instanceof Error) return error.message;
-  return "No se pudo responder la solicitud.";
+  return "No se pudo responder la oferta.";
+}
+
+function fusionar(
+  solicitud: Solicitud,
+  resultado: ResultadoResponderOferta,
+): Solicitud {
+  return {
+    ...solicitud,
+    ...resultado,
+    oferta_id: solicitud.oferta_id,
+    solicitud_id: resultado.solicitud_id ?? solicitud.solicitud_id,
+    id_conductor: resultado.id_conductor ?? solicitud.id_conductor,
+    error_estado: resultado.error_estado ?? null,
+  };
 }
 
 export function ListadoSolicitudes({
@@ -69,9 +91,12 @@ export function ListadoSolicitudes({
   cargando = false,
   error = null,
   responder,
+  reintentarActualizacion,
 }: ListadoSolicitudesProps) {
+  const router = useRouter();
   const [ahora, setAhora] = useState(() => Date.now());
   const [respondiendo, setRespondiendo] = useState<string | null>(null);
+  const [reintentando, setReintentando] = useState<string | null>(null);
   const [errores, setErrores] = useState<Record<string, string>>({});
   const [respuestas, setRespuestas] = useState<Record<string, Solicitud>>({});
 
@@ -82,83 +107,143 @@ export function ListadoSolicitudes({
   }, []);
 
   if (cargando) {
-    return <EstadoCarga mensaje="Cargando solicitudes..." />;
+    return <EstadoCarga mensaje="Cargando ofertas..." />;
   }
 
   if (error) {
     return (
-      <EstadoError mensaje={`No se pudieron cargar las solicitudes: ${error}`} />
+      <EstadoError mensaje={`No se pudieron cargar las ofertas: ${error}`} />
     );
   }
 
   if (solicitudes.length === 0) {
-    return <EstadoVacio mensaje="No hay solicitudes" />;
+    return <EstadoVacio mensaje="No hay ofertas" />;
   }
 
-  async function responderSolicitud(
-    idSolicitud: string,
-    respuesta: RespuestaSolicitud,
-  ) {
-    if (!responder) return;
-
-    const cuerpo: RespuestaSolicitudRequest = {
-      respuesta,
-      hora_rta: new Date().toISOString(),
-    };
-
-    setRespondiendo(idSolicitud);
+  function limpiarError(oferta_id: string) {
     setErrores((anteriores) => {
       const siguientes = { ...anteriores };
-      delete siguientes[idSolicitud];
+      delete siguientes[oferta_id];
       return siguientes;
     });
+  }
+
+  async function responderOferta(
+    solicitud: Solicitud,
+    respuesta: RespuestaOferta,
+  ) {
+    if (!responder || respondiendo !== null) return;
+
+    const cuerpo: RespuestaOfertaRequest = {
+      solicitud_id: solicitud.solicitud_id,
+      oferta_id: solicitud.oferta_id,
+      id_conductor: solicitud.id_conductor,
+      respuesta,
+    };
+
+    setRespondiendo(solicitud.oferta_id);
+    limpiarError(solicitud.oferta_id);
 
     try {
-      const actualizada = await responder(idSolicitud, cuerpo);
+      const resultado = await responder(solicitud.oferta_id, cuerpo);
+      const actualizada = fusionar(solicitud, resultado);
       setRespuestas((anteriores) => ({
         ...anteriores,
-        [idSolicitud]: actualizada,
+        [solicitud.oferta_id]: actualizada,
       }));
+
+      if (actualizada.estado === "ACEPTADO" || actualizada.estado === "OCUPADO") {
+        router.push(`/viaje?oferta=${encodeURIComponent(solicitud.oferta_id)}`);
+      }
     } catch (err: unknown) {
       setErrores((anteriores) => ({
         ...anteriores,
-        [idSolicitud]: mensajeDeError(err),
+        [solicitud.oferta_id]: mensajeDeError(err),
       }));
     } finally {
       setRespondiendo(null);
     }
   }
 
+  async function reintentar(solicitud: Solicitud) {
+    if (!reintentarActualizacion || reintentando !== null) return;
+
+    setReintentando(solicitud.oferta_id);
+    limpiarError(solicitud.oferta_id);
+    // Quita el error anterior en el mismo evento: si el reintento vuelve a
+    // fallar, el catch lo vuelve a mostrar.
+    setRespuestas((anteriores) => ({
+      ...anteriores,
+      [solicitud.oferta_id]: { ...solicitud, error_estado: null },
+    }));
+
+    try {
+      const resultado = await reintentarActualizacion(solicitud.oferta_id);
+      const actualizada = fusionar(solicitud, resultado);
+      setRespuestas((anteriores) => ({
+        ...anteriores,
+        [solicitud.oferta_id]: {
+          ...actualizada,
+          // El reintento no repite el texto del primer fallo: mantiene visible
+          // que M3 sigue pendiente y deja el botón disponible.
+          error_estado: resultado.error_estado
+            ? "La actualización en M3 sigue pendiente de verificación."
+            : null,
+        },
+      }));
+    } catch (err: unknown) {
+      setErrores((anteriores) => ({
+        ...anteriores,
+        [solicitud.oferta_id]: mensajeDeError(err),
+      }));
+    } finally {
+      setReintentando(null);
+    }
+  }
+
   return (
     <ul className={styles.lista}>
       {solicitudes.map((solicitud) => {
-        const actual = respuestas[solicitud.id] ?? solicitud;
-        const pendiente = actual.estado === "PENDIENTE";
+        const actual = respuestas[solicitud.oferta_id] ?? solicitud;
         const restantes = segundosRestantes(actual.vence_en, ahora);
-        const vencida = pendiente && restantes <= 0;
-        const respondiendoEsta = respondiendo === actual.id;
+        const vencidaPorTiempo = restantes <= 0;
+        const pendiente = actual.estado === "PENDIENTE";
+        const estado =
+          pendiente && vencidaPorTiempo ? "VENCIDA" : actual.estado;
+        const respondiendoEsta = respondiendo === actual.oferta_id;
+        const reintentandoEsta = reintentando === actual.oferta_id;
 
         return (
           <li
-            key={actual.id}
+            key={solicitud.oferta_id}
             className={styles.solicitud}
-            aria-label={`Solicitud ${idCorto(actual.id)}`}
+            aria-label={`Solicitud ${idCorto(actual.oferta_id)}`}
           >
             <div className={styles.encabezado}>
-              <h2 className={styles.titulo}>Solicitud #{idCorto(actual.id)}</h2>
-              <span className={`${styles.estado} ${CLASE_ESTADO[actual.estado]}`}>
-                {actual.estado}
+              <h2 className={styles.titulo}>
+                Oferta #{idCorto(actual.oferta_id)}
+              </h2>
+              <span className={`${styles.estado} ${CLASE_ESTADO[estado]}`}>
+                {estado}
               </span>
             </div>
 
-            {actual.id_viaje != null && (
-              <p className={styles.detalle}>Viaje #{idCorto(actual.id_viaje)}</p>
-            )}
+            <p className={styles.detalle}>
+              Solicitud #{idCorto(actual.solicitud_id)}
+            </p>
+            <p className={styles.detalle}>
+              Tipo de vehículo: {actual.tipo_vehiculo}
+            </p>
+            <p className={styles.detalle}>
+              Conductor: {idCorto(actual.id_conductor)}
+            </p>
 
             {pendiente ? (
               <>
                 <p
-                  className={vencida ? styles.contadorVencido : styles.contador}
+                  className={
+                    vencidaPorTiempo ? styles.contadorVencido : styles.contador
+                  }
                   role="timer"
                 >
                   {formatearRestante(restantes)}
@@ -167,18 +252,18 @@ export function ListadoSolicitudes({
                   <button
                     type="button"
                     className={styles.aceptar}
-                    aria-label={`Aceptar solicitud ${idCorto(actual.id)}`}
-                    onClick={() => responderSolicitud(actual.id, "ACEPTADO")}
-                    disabled={vencida || respondiendoEsta || !responder}
+                    aria-label={`Aceptar solicitud ${idCorto(actual.oferta_id)}`}
+                    onClick={() => responderOferta(actual, "aceptado")}
+                    disabled={vencidaPorTiempo || respondiendoEsta || !responder}
                   >
                     Aceptar
                   </button>
                   <button
                     type="button"
                     className={styles.rechazar}
-                    aria-label={`Rechazar solicitud ${idCorto(actual.id)}`}
-                    onClick={() => responderSolicitud(actual.id, "RECHAZADO")}
-                    disabled={vencida || respondiendoEsta || !responder}
+                    aria-label={`Rechazar solicitud ${idCorto(actual.oferta_id)}`}
+                    onClick={() => responderOferta(actual, "rechazado")}
+                    disabled={vencidaPorTiempo || respondiendoEsta || !responder}
                   >
                     Rechazar
                   </button>
@@ -193,9 +278,31 @@ export function ListadoSolicitudes({
               )
             )}
 
-            {errores[actual.id] && (
+            {actual.error_estado && (
               <p className={styles.errorAccion} role="alert">
-                {errores[actual.id]}
+                {actual.error_estado}
+              </p>
+            )}
+
+            {actual.estado === "OCUPADO" &&
+              actual.error_estado &&
+              reintentarActualizacion && (
+                <div className={styles.acciones}>
+                  <button
+                    type="button"
+                    className={`${styles.reintentar} ${styles.aceptar}`}
+                    aria-label={`Reintentar actualización de la solicitud ${idCorto(actual.oferta_id)}`}
+                    onClick={() => reintentar(actual)}
+                    disabled={reintentandoEsta}
+                  >
+                    Reintentar actualización
+                  </button>
+                </div>
+              )}
+
+            {errores[actual.oferta_id] && (
+              <p className={styles.errorAccion} role="alert">
+                {errores[actual.oferta_id]}
               </p>
             )}
           </li>

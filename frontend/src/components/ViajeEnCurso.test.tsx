@@ -1,8 +1,9 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ViajeEnCurso, type ViajeDetalle } from "./ViajeEnCurso";
 import { uid } from "../mocks/ids.mock";
+import { MOCK_UBICACION } from "../mocks/conductor.mock";
 
 const { pushMock } = vi.hoisted(() => ({
   pushMock: vi.fn(),
@@ -18,6 +19,7 @@ vi.mock("next/navigation", () => ({
 const viajeEjemplo: ViajeDetalle = {
   id: uid(340),
   id_viaje: uid(5521),
+  id_cliente: uid(501),
   id_conductor: uid(1),
   estado: "ACEPTADO",
   pasajero: "Laura Gómez",
@@ -53,6 +55,20 @@ describe("ViajeEnCurso (T727)", () => {
     // Botones iniciales
     expect(screen.getByRole("button", { name: /pasajero subió/i })).toBeEnabled();
     expect(screen.getByRole("button", { name: /finalizar viaje/i })).toBeDisabled();
+  });
+
+  it("muestra la ubicación actual dentro del viaje", () => {
+    render(
+      <ViajeEnCurso viaje={viajeEjemplo} ubicacion={MOCK_UBICACION} />,
+    );
+
+    expect(screen.getByText("Ubicación actual")).toBeInTheDocument();
+    expect(
+      screen.getByText(String(MOCK_UBICACION.latitud)),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(String(MOCK_UBICACION.longitud)),
+    ).toBeInTheDocument();
   });
 
   it("«Pasajero subió» cambia el paso mostrado y habilita «Finalizar viaje»", async () => {
@@ -160,5 +176,201 @@ describe("ViajeEnCurso (T727)", () => {
     expect(
       screen.queryByRole("button", { name: /finalizar viaje/i })
     ).not.toBeInTheDocument();
+  });
+});
+
+describe("ViajeEnCurso — flujo simulado de viaje (T016)", () => {
+  it("registra la llegada y avanza el estado", async () => {
+    const user = userEvent.setup();
+    render(<ViajeEnCurso viaje={viajeEjemplo} modoSimulado />);
+
+    expect(screen.getByRole("status")).toHaveTextContent("Oferta aceptada");
+    await user.click(screen.getByRole("button", { name: /registrar llegada/i }));
+
+    expect(screen.getByRole("status")).toHaveTextContent("Llegada registrada");
+    expect(screen.getByRole("button", { name: /iniciar viaje/i })).toBeEnabled();
+  });
+
+  it("solo permite iniciar después de registrar llegada", async () => {
+    const user = userEvent.setup();
+    render(<ViajeEnCurso viaje={viajeEjemplo} modoSimulado />);
+
+    expect(screen.queryByRole("button", { name: /iniciar viaje/i })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /registrar llegada/i }));
+    await user.click(screen.getByRole("button", { name: /iniciar viaje/i }));
+
+    expect(screen.getByRole("status")).toHaveTextContent("Viaje en curso");
+    expect(screen.getByRole("button", { name: /pasajero subió/i })).toBeEnabled();
+  });
+
+  it("no permite finalizar mientras el pasajero no haya subido", async () => {
+    const user = userEvent.setup();
+    render(<ViajeEnCurso viaje={viajeEjemplo} modoSimulado />);
+
+    await user.click(screen.getByRole("button", { name: /registrar llegada/i }));
+    await user.click(screen.getByRole("button", { name: /iniciar viaje/i }));
+
+    expect(screen.getByRole("button", { name: /finalizar viaje/i })).toBeDisabled();
+  });
+
+  it("completa el viaje, pide DISPONIBLE y ofrece calificar sin salir de la pantalla", async () => {
+    const user = userEvent.setup();
+    let resolverFinalizacion: (() => void) | undefined;
+    const finalizarViaje = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          resolverFinalizacion = resolve;
+        }),
+    );
+    const calificarCliente = vi.fn().mockResolvedValue(undefined);
+    render(
+      <ViajeEnCurso
+        viaje={viajeEjemplo}
+        modoSimulado
+        finalizarViaje={finalizarViaje}
+        calificarCliente={calificarCliente}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: /registrar llegada/i }));
+    await user.click(screen.getByRole("button", { name: /iniciar viaje/i }));
+    await user.click(screen.getByRole("button", { name: /pasajero subió/i }));
+    await user.click(screen.getByRole("button", { name: /finalizar viaje/i }));
+
+    expect(screen.getByRole("button", { name: /finalizar viaje/i })).toHaveAttribute(
+      "aria-busy",
+      "true",
+    );
+    expect(screen.getByRole("button", { name: /finalizar viaje/i })).toBeDisabled();
+    resolverFinalizacion?.();
+
+    await waitFor(() => {
+      expect(screen.getByRole("status")).toHaveTextContent("Viaje completado");
+    });
+    expect(finalizarViaje).toHaveBeenCalledWith({ estado: "DISPONIBLE" });
+    expect(screen.queryByRole("button", { name: /cancelar viaje/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /finalizar viaje/i })).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /calificá al cliente/i })).toBeInTheDocument();
+    expect(pushMock).not.toHaveBeenCalled();
+  });
+
+  it("envía la calificación del viaje completado y vuelve a solicitudes", async () => {
+    const user = userEvent.setup();
+    let resolverCalificacion: (() => void) | undefined;
+    const calificarCliente = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          resolverCalificacion = resolve;
+        }),
+    );
+    render(
+      <ViajeEnCurso
+        viaje={viajeEjemplo}
+        modoSimulado
+        etapaInicial="completado"
+        calificarCliente={calificarCliente}
+      />,
+    );
+
+    const enviar = screen.getByRole("button", { name: /enviar calificación/i });
+    expect(enviar).toBeDisabled();
+    await user.click(screen.getByRole("radio", { name: "4 estrellas" }));
+    await user.type(
+      screen.getByRole("textbox", { name: /comentario opcional/i }),
+      "Muy buen viaje",
+    );
+    expect(enviar).toBeEnabled();
+
+    await user.click(enviar);
+    await act(async () => {
+      resolverCalificacion?.();
+    });
+
+    await waitFor(() => {
+      expect(calificarCliente).toHaveBeenCalledWith({
+        id_viaje: uid(5521),
+        id_cliente: uid(501),
+        puntaje_cli: 4,
+        comentario_cli: "Muy buen viaje",
+      });
+    });
+    expect(screen.getByText(/gracias por calificar/i)).toBeInTheDocument();
+    expect(pushMock).toHaveBeenCalledWith("/solicitudes");
+  });
+
+  it("conserva el formulario y permite reintentar si falla el envío de la calificación", async () => {
+    const user = userEvent.setup();
+    const calificarCliente = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("M3 no disponible"));
+    render(
+      <ViajeEnCurso
+        viaje={viajeEjemplo}
+        modoSimulado
+        etapaInicial="completado"
+        calificarCliente={calificarCliente}
+      />,
+    );
+
+    await user.click(screen.getByRole("radio", { name: "5 estrellas" }));
+    await user.click(screen.getByRole("button", { name: /enviar calificación/i }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("M3 no disponible");
+    expect(screen.getByRole("heading", { name: /calificá al cliente/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /enviar calificación/i })).toBeEnabled();
+    expect(pushMock).not.toHaveBeenCalled();
+  });
+
+  it("permite omitir la calificación y volver a solicitudes", async () => {
+    const user = userEvent.setup();
+    render(
+      <ViajeEnCurso
+        viaje={viajeEjemplo}
+        modoSimulado
+        etapaInicial="completado"
+        calificarCliente={vi.fn()}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: /ahora no/i }));
+
+    expect(pushMock).toHaveBeenCalledWith("/solicitudes");
+  });
+
+  it("cancela el viaje y elimina los controles de acción", async () => {
+    const user = userEvent.setup();
+    const finalizarViaje = vi.fn().mockResolvedValue(undefined);
+    render(
+      <ViajeEnCurso
+        viaje={viajeEjemplo}
+        modoSimulado
+        finalizarViaje={finalizarViaje}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: /cancelar viaje/i }));
+
+    expect(screen.getByRole("status")).toHaveTextContent("Viaje cancelado");
+    expect(finalizarViaje).toHaveBeenCalledWith({ estado: "DISPONIBLE" });
+    expect(screen.queryByRole("button", { name: /registrar llegada/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /cancelar viaje/i })).not.toBeInTheDocument();
+  });
+
+  it("conserva el estado y muestra el error si falla la cancelación", async () => {
+    const user = userEvent.setup();
+    const finalizarViaje = vi.fn().mockRejectedValue(new Error("M3 no disponible"));
+    render(
+      <ViajeEnCurso
+        viaje={viajeEjemplo}
+        modoSimulado
+        finalizarViaje={finalizarViaje}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: /cancelar viaje/i }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("M3 no disponible");
+    expect(screen.getByRole("status")).toHaveTextContent("Oferta aceptada");
+    expect(screen.getByRole("button", { name: /registrar llegada/i })).toBeEnabled();
   });
 });

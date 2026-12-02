@@ -27,6 +27,12 @@ function esCoordenada(valor: unknown, minimo: number, maximo: number): valor is 
   );
 }
 
+const CAMPOS_TIMESTAMP = [
+  "timestamp",
+  "timestamp_ubicacion",
+  "fecha_act_ubic",
+] as const;
+
 export async function POST(request: Request) {
   let cuerpo: unknown;
   try {
@@ -35,10 +41,26 @@ export async function POST(request: Request) {
     cuerpo = null;
   }
 
-  const { latitud, longitud } = (cuerpo ?? {}) as {
+  const cuerpoObjeto =
+    cuerpo && typeof cuerpo === "object"
+      ? (cuerpo as Record<string, unknown>)
+      : null;
+
+  const { latitud, longitud } = (cuerpoObjeto ?? {}) as {
     latitud?: unknown;
     longitud?: unknown;
   };
+
+  if (CAMPOS_TIMESTAMP.some((campo) => cuerpoObjeto?.[campo] !== undefined)) {
+    return NextResponse.json(
+      {
+        codigo: "TIMESTAMP_NO_SOPORTADO",
+        mensaje:
+          "M3 3.0.1 registra fecha_act_ubic con la hora del servidor; el frontend no debe enviar timestamp.",
+      },
+      { status: 400 }
+    );
+  }
 
   if (!esCoordenada(latitud, -90, 90) || !esCoordenada(longitud, -180, 180)) {
     return NextResponse.json(

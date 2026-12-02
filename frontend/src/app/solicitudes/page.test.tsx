@@ -1,0 +1,310 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Children, type ReactElement, type ReactNode } from "react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import Page from "./page";
+import * as apiModule from "../../lib/api";
+import {
+  MOCK_M3_RESPUESTAS,
+  MOCK_M5_RESPUESTAS,
+} from "../../mocks/conductor.mock";
+import { uid } from "../../mocks/ids.mock";
+import type {
+  RespuestaOfertaRequest,
+  ResultadoResponderOferta,
+  Solicitud,
+} from "../../lib/tipos";
+
+const { pushMock, redirectMock, getCookieMock, cookiesMock } = vi.hoisted(() => ({
+  pushMock: vi.fn(),
+  redirectMock: vi.fn(),
+  getCookieMock: vi.fn(),
+  cookiesMock: vi.fn(),
+}));
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: pushMock }),
+  redirect: redirectMock,
+}));
+
+vi.mock("next/headers", () => ({
+  cookies: cookiesMock,
+}));
+
+function crearToken(payload: Record<string, unknown>): string {
+  const parte = (objeto: unknown) =>
+    Buffer.from(JSON.stringify(objeto)).toString("base64url");
+  return `${parte({ alg: "none", typ: "JWT" })}.${parte(payload)}.firma`;
+}
+
+function simularSesion(): void {
+  const token = crearToken({
+    id_conductor: uid(1),
+    exp: Math.floor(Date.now() / 1000) + 300,
+  });
+  getCookieMock.mockImplementation((nombre: string) =>
+    nombre === "sesion_m3" ? { name: nombre, value: token } : undefined,
+  );
+  cookiesMock.mockResolvedValue({ get: getCookieMock });
+}
+
+/** Oferta M3 3.0.1; el cast desaparece cuando T010 actualiza `Solicitud`. */
+function ofertaPendiente(): Solicitud {
+  return {
+    oferta_id: uid(341),
+    solicitud_id: uid(401),
+    id_conductor: uid(1),
+    tipo_vehiculo: "AUTO",
+    origen_latitud: -34.6037,
+    origen_longitud: -58.3816,
+    destino_latitud: -34.6083,
+    destino_longitud: -58.3712,
+    estado: "PENDIENTE",
+    vence_en: new Date(Date.now() + 60_000).toISOString(),
+  } as unknown as Solicitud;
+}
+
+interface ServidoresStub {
+  responderOferta: ReturnType<typeof vi.fn>;
+  actualizarEstado: ReturnType<typeof vi.fn>;
+  orden: string[];
+  liberarM5: () => void;
+}
+
+function simularServidores(
+  opciones: {
+    m5?: "ok" | "error";
+    m3?: "ok" | "error";
+    demorarM5?: boolean;
+  } = {},
+): ServidoresStub {
+  const orden: string[] = [];
+  let liberar: () => void = () => undefined;
+  const m5Listo = new Promise<void>((resolve) => {
+    liberar = resolve;
+  });
+
+  const responderOferta = vi.fn(async () => {
+    orden.push("m5");
+    if (opciones.demorarM5) await m5Listo;
+    if (opciones.m5 === "error") {
+      throw new apiModule.ErrorApi(
+        MOCK_M5_RESPUESTAS.errores[503].status,
+        MOCK_M5_RESPUESTAS.errores[503].mensaje,
+        MOCK_M5_RESPUESTAS.errores[503].codigo,
+      );
+    }
+    return MOCK_M5_RESPUESTAS.aceptar;
+  });
+
+  const actualizarEstado = vi.fn(async () => {
+    orden.push("m3");
+    if (opciones.m3 === "error") {
+      throw new apiModule.ErrorApi(
+        MOCK_M3_RESPUESTAS.error409.status,
+        MOCK_M3_RESPUESTAS.error409.mensaje,
+        MOCK_M3_RESPUESTAS.error409.codigo,
+      );
+    }
+    return {
+      ...MOCK_M3_RESPUESTAS.estado.datos,
+      estado: "OCUPADO" as const,
+    };
+  });
+
+  vi.spyOn(apiModule, "listarSolicitudes").mockResolvedValue([
+    ofertaPendiente(),
+  ]);
+  vi.stubGlobal("__responderOfertaM5" as never, responderOferta);
+  vi.stubGlobal("__actualizarEstadoM3" as never, actualizarEstado);
+
+  return {
+    responderOferta,
+    actualizarEstado,
+    orden,
+    liberarM5: () => liberar(),
+  };
+}
+
+async function itemDeLaOferta() {
+  return await screen.findByRole("listitem", {
+    name: new RegExp(`solicitud ${uid(341).slice(-8)}`, "i"),
+  });
+}
+
+function obtenerAccionResponder(
+  pagina: ReactElement<{ children?: ReactNode }>,
+): (
+  ofertaId: string,
+  cuerpo: RespuestaOfertaRequest,
+) => Promise<ResultadoResponderOferta> {
+  const listado = Children.toArray(pagina.props.children)[1] as ReactElement<{
+    responder: (
+      ofertaId: string,
+      cuerpo: RespuestaOfertaRequest,
+    ) => Promise<ResultadoResponderOferta>;
+  }>;
+  return listado.props.responder;
+}
+
+describe("Página de solicitudes", () => {
+  const originalUseMock = process.env.USE_MOCK;
+
+  beforeEach(() => {
+    process.env.USE_MOCK = "false";
+    simularSesion();
+    vi.clearAllMocks();
+  });
+
+  afterEach(() => {
+    if (originalUseMock === undefined) {
+      delete process.env.USE_MOCK;
+    } else {
+      process.env.USE_MOCK = originalUseMock;
+    }
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it("en modo demo muestra solo las ofertas que se pueden aceptar", async () => {
+    process.env.USE_MOCK = "true";
+
+    render(await Page());
+
+    expect(screen.getAllByRole("listitem")).toHaveLength(1);
+    expect(await itemDeLaOferta()).toBeInTheDocument();
+    expect(screen.getByText("PENDIENTE")).toBeInTheDocument();
+    expect(screen.queryByText("ACEPTADO")).not.toBeInTheDocument();
+    expect(screen.queryByText("RECHAZADO")).not.toBeInTheDocument();
+    expect(screen.queryByText("VENCIDA")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "cambiá tu estado" }),
+    ).toHaveAttribute("href", "/estado");
+  });
+
+  it("confirma la aceptación en M5 antes de pasar a OCUPADO en M3", async () => {
+    const servidores = simularServidores();
+
+    render(await Page());
+    await itemDeLaOferta();
+
+    fireEvent.click(screen.getByRole("button", { name: /aceptar/i }));
+
+    await waitFor(() => expect(servidores.responderOferta).toHaveBeenCalledTimes(1));
+    expect(servidores.responderOferta).toHaveBeenCalledWith(
+      uid(341),
+      expect.objectContaining({
+        solicitud_id: uid(401),
+        id_conductor: uid(1),
+        respuesta: "aceptado",
+      }),
+    );
+    expect(servidores.actualizarEstado).toHaveBeenCalledWith(
+      uid(1),
+      expect.objectContaining({ estado: "OCUPADO" }),
+      expect.objectContaining({ token: expect.any(String) }),
+    );
+    expect(servidores.orden).toEqual(["m5", "m3"]);
+    expect(await itemDeLaOferta()).toHaveTextContent("OCUPADO");
+  });
+
+  it("bloquea un doble envío mientras M5 todavía no confirma", async () => {
+    const servidores = simularServidores({ demorarM5: true });
+
+    render(await Page());
+    const item = await itemDeLaOferta();
+    const aceptar = within(item).getByRole("button", { name: /aceptar/i });
+    const rechazar = within(item).getByRole("button", { name: /rechazar/i });
+
+    fireEvent.click(aceptar);
+    await waitFor(() => expect(aceptar).toBeDisabled());
+    expect(rechazar).toBeDisabled();
+
+    fireEvent.click(aceptar);
+    fireEvent.click(rechazar);
+    expect(servidores.responderOferta).toHaveBeenCalledTimes(1);
+
+    servidores.liberarM5();
+
+    await waitFor(() => expect(servidores.actualizarEstado).toHaveBeenCalledTimes(1));
+    expect(servidores.responderOferta).toHaveBeenCalledTimes(1);
+  });
+
+  it("no pasa a OCUPADO si M5 rechaza la respuesta", async () => {
+    const servidores = simularServidores({ m5: "error" });
+
+    render(await Page());
+    fireEvent.click(screen.getByRole("button", { name: /aceptar/i }));
+
+    expect(
+      await screen.findByRole("alert"),
+    ).toHaveTextContent(/M5 no disponible/i);
+    expect(servidores.responderOferta).toHaveBeenCalledTimes(1);
+    expect(servidores.actualizarEstado).not.toHaveBeenCalled();
+    expect(screen.queryByText("OCUPADO")).not.toBeInTheDocument();
+  });
+
+  it("conserva la asignación y permite recuperarse si falla el PATCH a M3", async () => {
+    const servidores = simularServidores({ m3: "error" });
+
+    render(await Page());
+    fireEvent.click(screen.getByRole("button", { name: /aceptar/i }));
+
+    expect(
+      await screen.findByRole("alert"),
+    ).toHaveTextContent(/no se pudo actualizar el estado|actualizar el estado/i);
+
+    const item = await itemDeLaOferta();
+    expect(item).toHaveTextContent("OCUPADO");
+    expect(
+      within(item).getByRole("button", { name: /reintentar actualización/i }),
+    ).toBeInTheDocument();
+    expect(servidores.responderOferta).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(
+      within(item).getByRole("button", { name: /reintentar actualización/i }),
+    );
+
+    await waitFor(() => expect(servidores.actualizarEstado).toHaveBeenCalledTimes(2));
+    expect(servidores.responderOferta).toHaveBeenCalledTimes(1);
+    expect(await itemDeLaOferta()).not.toHaveTextContent(/no se pudo/i);
+  });
+
+  it("devuelve un resultado serializable si falla M3 después de confirmar M5", async () => {
+    simularServidores({ m3: "error" });
+    const pagina = await Page();
+    const responder = obtenerAccionResponder(pagina);
+
+    const resultado = await responder(uid(341), {
+      oferta_id: uid(341),
+      solicitud_id: uid(401),
+      id_conductor: uid(1),
+      respuesta: "aceptado",
+    });
+
+    expect(JSON.parse(JSON.stringify(resultado))).toEqual(
+      expect.objectContaining({
+        oferta_id: uid(341),
+        estado: "OCUPADO",
+        error_estado: expect.stringMatching(/estado del conductor cambió/i),
+      }),
+    );
+  });
+
+  it("reenvía una respuesta idéntica sin actualizar el estado de M3", async () => {
+    const servidores = simularServidores();
+
+    render(await Page());
+    fireEvent.click(screen.getByRole("button", { name: /rechazar/i }));
+
+    await waitFor(() => expect(servidores.responderOferta).toHaveBeenCalledTimes(1));
+    expect(servidores.actualizarEstado).not.toHaveBeenCalled();
+    expect(await itemDeLaOferta()).toHaveTextContent("RECHAZADO");
+  });
+});

@@ -13,8 +13,24 @@ const pantallas = [
   { nombre: "Ubicación", ruta: "/ubicacion" },
 ];
 
+const rutasFlujoConductor = [
+  "/login",
+  "/estado",
+  "/solicitudes",
+  "/viaje",
+  "/ubicacion",
+];
+
 export function Navegacion() {
   const pathname = usePathname();
+
+  if (
+    rutasFlujoConductor.some(
+      (ruta) => pathname === ruta || pathname.startsWith(`${ruta}/`),
+    )
+  ) {
+    return null;
+  }
 
   return (
     <nav className={styles.navegacion} aria-label="Navegación principal">

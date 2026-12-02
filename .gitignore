@@ -56,6 +56,10 @@ coverage/
 .pytest_cache/
 .ruff_cache/
 
+# Spec Kit: herramienta local, no se versiona
+.specify/
+.github/skills/speckit-*/
+
 # Terraform
 **/.terraform/
 **/.terraform.lock.hcl
