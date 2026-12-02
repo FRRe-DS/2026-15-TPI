@@ -7,6 +7,17 @@ Módulo **M3** de la plataforma distribuida de movilidad.
 |---|---|---|---|
 | **M3** | **Conductores y Vehículos** | Perfil, habilitación, vehículos, documentación y estado operativo. | M1, M4, M5, M6. |
 
+### URLs desplegadas en Azure (Container Apps)
+
+| Servicio | URL pública (HTTPS) |
+|---|---|
+| **Frontend (Web M3)** | https://ca-m3equipo15-prod-web.redpond-316e9ab8.chilecentral.azurecontainerapps.io |
+| **Backend (API M3)** | https://ca-m3equipo15-prod-api.redpond-316e9ab8.chilecentral.azurecontainerapps.io |
+| **Healthcheck API** | https://ca-m3equipo15-prod-api.redpond-316e9ab8.chilecentral.azurecontainerapps.io/salud |
+| **Keycloak (M1 · Realm `m3`)** | https://ca-m3equipo15-prod-keycloak.redpond-316e9ab8.chilecentral.azurecontainerapps.io |
+
+> Infraestructura como código (Terraform + Azure) y despliegue continuo (GitHub Actions OIDC): ver [`infra/terraform/README.md`](./infra/terraform/README.md).
+
 > Este README es la documentación del módulo y se va completando a medida que avanza el trabajo. Todo lo que figura acá sale del contrato [`openapi.yaml`](./docs/contract/openapi.yaml) y del documento de planificación de la Iteración 1. Lo que todavía no está definido está marcado como **Pendiente**.
 
 ---
@@ -18,12 +29,12 @@ Módulo **M3** de la plataforma distribuida de movilidad.
 - Registra conductores y vehículos (autos y motos) y guarda la licencia del conductor.
 - Un operador puede aprobar, observar, suspender o rechazar a un conductor o a un vehículo, siempre con un motivo y con historial.
 - Un conductor solo se aprueba si tiene la licencia vigente.
-- Expone una API REST de 17 endpoints ([ver contrato](#contrato-de-la-api)): 10 se construyeron en la Iteración 1 ([ver alcance](#alcance-de-la-iteración-1)) y los 7 restantes en la Iteración 2. Con la Iteración 2 el backend implementa los 17.
-- Cada pedido se autentica con un token JWT emitido por Keycloak, con roles de operador, de conductor y de servicio (cuenta técnica de lectura para M4) ([ver autenticación](#autenticación-y-roles)).
+- Expone una API REST de 19 endpoints ([ver contrato](#contrato-de-la-api)): 10 se construyeron en la Iteración 1 ([ver alcance](#alcance-de-la-iteración-1)) y los 9 restantes en la Iteración 2. Con la Iteración 2 el backend implementa los 19.
+- Cada pedido se autentica con un token JWT emitido por Keycloak, con roles de operador, de conductor y de servicio (cuenta técnica compartida por M4, M5 y M2) ([ver autenticación](#autenticación-y-roles)).
 - Tiene su propia base de datos PostgreSQL y no consulta datos de otros módulos ([ver base de datos](#base-de-datos)).
 - La web incluye listado de conductores y pantallas de login, estado, solicitudes y viaje ([ver frontend](#frontend)).
 - Todo se levanta con Docker Compose ([ver arranque rápido](#arranque-rápido)), y cada cambio pasa por un CI antes de integrarse.
-- Se integra con los módulos M1, M4, M5 y M6 ([ver integración](#integración-con-otros-módulos)).
+- Se integra con los módulos M1, M2, M4, M5 y M6 ([ver integración](#integración-con-otros-módulos)).
 
 
 ---
@@ -50,7 +61,7 @@ Módulo **M3** de la plataforma distribuida de movilidad.
 
 ## Alcance de la Iteración 1
 
-La API de M3 tiene **17 endpoints propios**. La Iteración 1 cubrió **10** y la Iteración 2 sumó los otros **7** (tipos de servicio y documentación del vehículo, estado, ubicación y solicitudes); la tabla de endpoints los marca con su iteración.
+La API de M3 tiene **19 endpoints propios**. La Iteración 1 cubrió **10** y la Iteración 2 sumó los otros **9** (tipos de servicio y documentación del vehículo, estado, ubicación, solicitudes y calificaciones); la tabla de endpoints los marca con su iteración.
 
 Los 10 endpoints de la Iteración 1:
 
@@ -157,10 +168,10 @@ El backend se divide en dos mitades que se comunican por interfaces (puertos) de
 | `GET` | `/conductores/{id_conductor}/ubicacion` | Consultar la última ubicación registrada y su fecha (`null` si no hay). Lo consulta M4. | 2 |
 | `GET` | `/conductores/{id_conductor}/solicitudes` | Listar solicitudes del conductor. | 2 |
 | `POST` | `/solicitudes/ofertas/lotes` | Recibir el lote de ofertas de una solicitud (lo invoca M5). Contrato 3.0.1. | 2 |
-| `POST` | `/conductores/{id_conductor}/calificaciones` | Registrar la calificación de un cliente al conductor (lo invoca M2). Contrato 3.0.0, pendiente de implementar. | 2 |
-| `POST` | `/conductores/{id_conductor}/calificaciones-cliente` | Guardar la calificación del conductor al cliente. Contrato 3.0.0, pendiente de implementar. | 2 |
+| `POST` | `/conductores/{id_conductor}/calificaciones` | Registrar la calificación de un cliente al conductor (lo invoca M2). Contrato 3.0.1. | 2 |
+| `POST` | `/conductores/{id_conductor}/calificaciones-cliente` | Guardar la calificación del conductor al cliente. Contrato 3.0.1. | 2 |
 
-Aceptar o rechazar una oferta lo hace el conductor en M5: `POST /solicitudes/{id_solicitud}` se retiró del contrato 3.0.0 y se retira del código en una PR siguiente.
+Aceptar o rechazar una oferta lo hace el conductor en M5: `POST /solicitudes/{id_solicitud}` se retiró del contrato y ya no existe en el código (responde `404`).
 
 El contrato 1.2.0 reemplaza `conectado` y `disponible` por un único campo `estado`. La API ya devuelve solo `estado`, junto con `puntaje_promedio`, `cantidad_calificaciones` y, en la lectura, `id_vehiculo_activo`.
 
@@ -275,9 +286,9 @@ El catálogo completo está en `specs/iteracion1/contracts/errores.md`.
 
 - Todos los endpoints requieren `Authorization: Bearer <JWT>`.
 - Los tokens los emite **Keycloak** y la API los valida localmente con PyJWT y el JWKS (con caché).
-- Roles: **`operador`**, **`conductor`** y **`servicio`** (cuenta técnica de M4, solo lectura).
+- Roles: **`operador`**, **`conductor`** y **`servicio`** (cuenta técnica compartida por M4, M5 y M2).
 - Las acciones de habilitación solo pueden hacerlas usuarios con rol `operador`.
-- El rol `servicio` solo puede leer conductores, vehículos, estado y ubicación; cualquier escritura responde `403 SIN_PERMISOS`.
+- El rol `servicio` lee conductores, vehículos, estado y ubicación; envía ofertas (`POST /solicitudes/ofertas/lotes`, M5) y registra calificaciones al conductor (`POST /conductores/{id}/calificaciones`, M2). Cualquier otra escritura responde `403 SIN_PERMISOS`.
 - Un conductor solo accede a lo suyo en todos los endpoints con `{id_conductor}` y al responder solicitudes. El `id_conductor` sale del claim UUID del token, no de lo que envíe el cliente; si pide datos de otro conductor, responde `403 ACCESO_PROHIBIDO`. El operador y el servicio no tienen esa restricción.
 - `GET /conductores` es solo de operador y servicio. El alta de conductor la hacen el operador o el conductor.
 - El usuario operador tiene un atributo `id_operador` (UUID), que Keycloak incluye en el token como un claim de texto. La API lo usa para registrar quién hizo cada acción.
@@ -418,12 +429,12 @@ npm run test
 
 ## Integración con otros módulos
 
-Según la consigna, las integraciones clave de M3 son **M1, M4, M5 y M6**. Esta tabla muestra qué aparece hoy en el contrato.
+Según la consigna, las integraciones clave de M3 son **M1, M2, M4, M5 y M6**. Esta tabla muestra qué aparece hoy en el contrato.
 
 | Módulo | Qué aparece en el contrato | Qué recibimos / qué entregamos |
 |---|---|---|
 | **M1 - Identidad y Acceso** | Todos los endpoints usan seguridad `bearerAuth` (JWT). | ⚠️ *Por definir.* |
-| **M4 - Ubicación y Disponibilidad** | Consulta `GET /conductores/{id_conductor}/estado` y `GET /conductores/{id_conductor}/ubicacion`, con rol `servicio` de solo lectura. | M4 lee estado y ubicación de M3; no hay operaciones de escritura de M4 en el contrato. |
+| **M4 - Ubicación y Disponibilidad** | Consulta `GET /conductores/{id_conductor}/estado` y `GET /conductores/{id_conductor}/ubicacion`, con rol `servicio` (solo lectura para M4). | M4 lee estado y ubicación de M3; no hay operaciones de escritura de M4 en el contrato. |
 | **M5 - Solicitud y Despacho** | `POST /solicitudes/ofertas/lotes` (M5 envía el lote de ofertas) y `GET /conductores/{id_conductor}/solicitudes`. | M5 origina las ofertas; M3 las guarda y las lista. El conductor las acepta o rechaza en M5 y la app informa `OCUPADO` por `PATCH`. |
 | **M6 - Viajes y Ciclo de Vida** | Sin operaciones de M3: la app del conductor llama directo a M6 (llegada, finalización y cancelación) y después informa el estado a M3. | M3 no consume ni expone operaciones de viaje. |
 | **M2 - Clientes** | `POST /conductores/{id_conductor}/calificaciones` (rol `servicio`). | M2 registra la calificación que un cliente le da al conductor. |

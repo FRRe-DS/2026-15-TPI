@@ -6,6 +6,7 @@ on:
     branches:
       - dev
       - main
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -26,7 +27,7 @@ jobs:
         working-directory: backend
     steps:
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           enable-cache: true
@@ -46,7 +47,7 @@ jobs:
         working-directory: backend
     steps:
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           enable-cache: true
@@ -67,12 +68,27 @@ jobs:
       - name: Pruebas de contrato
         run: |
           set -o pipefail
+          mkdir -p reports
           uv run pytest tests/contrato --strict-config --strict-markers -v -rs \
-            | tee /tmp/contrato.log
-          if grep -Eq '[0-9]+ skipped' /tmp/contrato.log; then
+            --junitxml=reports/junit-contrato.xml \
+            | tee reports/contrato.log
+          if grep -Eq '[0-9]+ skipped' reports/contrato.log; then
             echo "::error::Las pruebas de contrato no pueden omitirse."
             exit 1
           fi
+      - name: Publicar resumen de contrato
+        if: always()
+        run: |
+          python3 ../.github/scripts/resumen_ci.py \
+            --titulo "Contrato OpenAPI (Pytest)" \
+            --junit reports/junit-contrato.xml >> "$GITHUB_STEP_SUMMARY"
+      - name: Subir artefactos de contrato
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reportes-contrato
+          path: backend/reports/
+          if-no-files-found: warn
 
   test:
     name: Suite API y PostgreSQL (T611-T615)
@@ -97,11 +113,12 @@ jobs:
       RATE_LIMIT_TEST_REDIS_URL: redis://localhost:6379/0
       RATE_LIMIT_ANON_REQUESTS: "60"
       RATE_LIMIT_PREAUTH_REQUESTS: "1000"
+      RATE_LIMIT_AUTH_INVALIDA_REQUESTS: "60"
       RATE_LIMIT_AUTH_REQUESTS: "1000"
       RATE_LIMIT_WINDOW_SECONDS: "60"
     steps:
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           enable-cache: true
@@ -113,13 +130,32 @@ jobs:
       - name: Pruebas API, contrato e integración PostgreSQL con cobertura
         run: |
           set -o pipefail
+          mkdir -p reports
           uv run pytest --ignore=tests/e2e --strict-config --strict-markers \
+            --junitxml=reports/junit-backend.xml \
             --cov=app --cov-report=term-missing \
-            --cov-fail-under=65 -rs | tee /tmp/test.log
-          if grep -Eq '[0-9]+ skipped' /tmp/test.log; then
+            --cov-report=xml:reports/coverage.xml \
+            --cov-report=html:reports/htmlcov \
+            --cov-report=json:reports/coverage.json \
+            --cov-fail-under=65 -rs | tee reports/test.log
+          if grep -Eq '[0-9]+ skipped' reports/test.log; then
             echo "::error::La suite no puede omitir pruebas."
             exit 1
           fi
+      - name: Publicar resumen de pruebas y cobertura
+        if: always()
+        run: |
+          python3 ../.github/scripts/resumen_ci.py \
+            --titulo "Backend (Pytest + Cobertura)" \
+            --junit reports/junit-backend.xml \
+            --coverage-py reports/coverage.json >> "$GITHUB_STEP_SUMMARY"
+      - name: Subir artefactos de backend
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reportes-backend
+          path: backend/reports/
+          if-no-files-found: warn
 
   entorno:
     name: Humo del entorno
@@ -145,6 +181,7 @@ jobs:
             -e "s|^RATE_LIMIT_HMAC_SECRET=.*|RATE_LIMIT_HMAC_SECRET=$(openssl rand -hex 32)|" \
             -e "s|^RATE_LIMIT_ANON_REQUESTS=.*|RATE_LIMIT_ANON_REQUESTS=60|" \
             -e "s|^RATE_LIMIT_PREAUTH_REQUESTS=.*|RATE_LIMIT_PREAUTH_REQUESTS=1000|" \
+            -e "s|^RATE_LIMIT_AUTH_INVALIDA_REQUESTS=.*|RATE_LIMIT_AUTH_INVALIDA_REQUESTS=60|" \
             -e "s|^RATE_LIMIT_AUTH_REQUESTS=.*|RATE_LIMIT_AUTH_REQUESTS=1000|" \
             -e "s|^RATE_LIMIT_WINDOW_SECONDS=.*|RATE_LIMIT_WINDOW_SECONDS=60|" \
             .env
@@ -152,7 +189,7 @@ jobs:
         env:
           CONSERVAR_ENTORNO: "1"
         run: bash .github/scripts/humo.sh --preparar
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           enable-cache: true
@@ -164,14 +201,37 @@ jobs:
         working-directory: backend
         run: |
           set -o pipefail
+          mkdir -p reports
           uv run pytest tests/e2e --strict-config --strict-markers -v -rs \
-            | tee /tmp/e2e.log
-          if grep -Eq '[0-9]+ skipped' /tmp/e2e.log; then
+            --junitxml=reports/junit-e2e.xml \
+            | tee reports/e2e.log
+          if grep -Eq '[0-9]+ skipped' reports/e2e.log; then
             echo "::error::Las pruebas E2E no pueden omitirse."
             exit 1
           fi
       - name: Ejecutar prueba de humo del entorno
-        run: bash .github/scripts/humo.sh
+        run: |
+          set -o pipefail
+          mkdir -p backend/reports
+          bash .github/scripts/humo.sh 2>&1 | tee backend/reports/humo.log
+      - name: Guardar logs de Compose ante fallo
+        if: failure()
+        run: |
+          mkdir -p backend/reports
+          docker compose --env-file .env -f docker-compose.yml logs --no-color > backend/reports/compose-logs.txt || true
+      - name: Publicar resumen E2E
+        if: always()
+        run: |
+          python3 .github/scripts/resumen_ci.py \
+            --titulo "Pruebas E2E (Compose + Keycloak + PostgreSQL)" \
+            --junit backend/reports/junit-e2e.xml >> "$GITHUB_STEP_SUMMARY"
+      - name: Subir artefactos E2E
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reportes-e2e
+          path: backend/reports/
+          if-no-files-found: warn
       - name: Bajar Compose
         if: always()
         run: docker compose --env-file .env -f docker-compose.yml down --volumes --remove-orphans
@@ -207,11 +267,27 @@ jobs:
         if: steps.detectar.outputs.existe == 'true'
         working-directory: frontend
         run: npm run lint --if-present
-      - name: Pruebas
+      - name: Pruebas con reporte y cobertura
         if: steps.detectar.outputs.existe == 'true'
         working-directory: frontend
-        run: npm run test --if-present -- --run
-
+        run: |
+          set -o pipefail
+          mkdir -p reports
+          npm run test:report | tee reports/vitest.log
+      - name: Publicar resumen de frontend
+        if: always() && steps.detectar.outputs.existe == 'true'
+        run: |
+          python3 .github/scripts/resumen_ci.py \
+            --titulo "Frontend (Vitest + Cobertura V8)" \
+            --junit frontend/reports/junit-frontend.xml \
+            --coverage-js frontend/reports/coverage/coverage-summary.json >> "$GITHUB_STEP_SUMMARY"
+      - name: Subir artefactos de frontend
+        if: always() && steps.detectar.outputs.existe == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: reportes-frontend
+          path: frontend/reports/
+          if-no-files-found: warn
       - name: Compilar frontend
         if: steps.detectar.outputs.existe == 'true'
         working-directory: frontend

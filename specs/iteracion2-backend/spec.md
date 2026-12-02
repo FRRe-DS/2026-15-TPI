@@ -97,7 +97,7 @@ M4 consulta el estado, el vehículo activo y la ubicación de un conductor. El c
 5. **Dado** un conductor disponible, **cuando** informa `CONECTADO` o `DESCONECTADO`, **entonces** queda en ese estado. Estos dos valores se aceptan siempre.
 6. **Dado** un conductor `DISPONIBLE`, **cuando** quita su vehículo activo o lo cambia a uno que no está `APROBADA`, **entonces** pasa a `CONECTADO`.
 7. **Dado** un conductor `OCUPADO` (por haber aceptado una solicitud), **cuando** pide `DISPONIBLE` y cumple las reglas, **entonces** queda disponible; si pide `CONECTADO` o `DESCONECTADO`, queda en ese estado.
-8. **Dado** un pedido con `estado: OCUPADO`, **cuando** se intenta aplicar, **entonces** se rechaza con `400`: ese valor lo asigna M3.
+8. **Dado** un pedido con `estado: OCUPADO`, **cuando** se aplica, **entonces** desde `DISPONIBLE` queda `OCUPADO`, desde `OCUPADO` responde `200` sin cambios, desde `DESCONECTADO`/`CONECTADO` responde `409 TRANSICION_INVALIDA` y, si se pide junto con otro vehículo activo, `422`.
 9. **Dado** una actualización con `latitud` y `longitud`, **cuando** se aplica, **entonces** M3 guarda la ubicación y fija `fecha_act_ubic` con la hora del servidor. Si se informa una sola de las dos, se rechaza.
 10. **Dado** un conductor que ya tiene ubicación, **cuando** se aplica una actualización sin ubicación, **entonces** la ubicación guardada no cambia.
 11. **Dado** un conductor `DESCONECTADO` que todavía no tiene ubicación, **cuando** pasa a otro estado sin informar ubicación, **entonces** M3 le asigna una ubicación simulada fija (nunca `0,0`) con `fecha_act_ubic` igual a la hora del servidor, y a partir de ahí las actualizaciones sin ubicación no la cambian.

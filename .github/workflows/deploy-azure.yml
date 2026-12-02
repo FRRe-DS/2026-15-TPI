@@ -1,0 +1,217 @@
+name: Deploy · M3 a Azure Container Apps
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Componente a desplegar"
+        required: true
+        type: choice
+        default: all
+        options:
+          - all
+          - backend
+          - frontend
+      image_tag:
+        description: "Tag de imagen Docker a publicar (por defecto: commit SHA)"
+        required: false
+        default: ""
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: deploy-azure-m3
+  cancel-in-progress: false
+
+env:
+  PYTHON_VERSION: "3.12"
+  NODE_VERSION: "24"
+
+jobs:
+  validate-backend:
+    name: Validar backend (lint y tests)
+    if: inputs.target == 'all' || inputs.target == 'backend'
+    runs-on: ubuntu-latest
+    services:
+      redis:
+        image: redis:7.4.3-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 12
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      REDIS_URL: redis://localhost:6379/0
+      REDIS_PASSWORD: ""
+      RATE_LIMIT_HMAC_SECRET: 0123456789abcdef0123456789abcdef-test-ci
+      RATE_LIMIT_TEST_REDIS_URL: redis://localhost:6379/0
+      RATE_LIMIT_ANON_REQUESTS: "60"
+      RATE_LIMIT_PREAUTH_REQUESTS: "1000"
+      RATE_LIMIT_AUTH_REQUESTS: "1000"
+      RATE_LIMIT_WINDOW_SECONDS: "60"
+    steps:
+      - name: Clonar repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar uv y Python ${{ env.PYTHON_VERSION }}
+        uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - name: Instalar dependencias del backend
+        run: uv sync --frozen --all-groups
+
+      - name: Verificar lint y formato (ruff)
+        run: |
+          uv run ruff check .
+          uv run ruff format --check .
+
+      - name: Ejecutar pruebas del backend
+        run: uv run pytest --ignore=tests/e2e --strict-config --strict-markers -rs
+
+  validate-frontend:
+    name: Validar frontend (lint, tests y build)
+    if: inputs.target == 'all' || inputs.target == 'frontend'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Clonar repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js ${{ env.NODE_VERSION }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Instalar dependencias del frontend
+        run: npm ci
+
+      - name: Lint, pruebas y compilación del frontend
+        run: |
+          npm run lint --if-present
+          npm run test --if-present -- --run
+          npm run build
+
+  deploy:
+    name: Construir imágenes y desplegar en Azure
+    needs: [validate-backend, validate-frontend]
+    if: >-
+      always() &&
+      (needs.validate-backend.result == 'success' || needs.validate-backend.result == 'skipped') &&
+      (needs.validate-frontend.result == 'success' || needs.validate-frontend.result == 'skipped')
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Clonar repositorio
+        uses: actions/checkout@v4
+
+      - name: Iniciar sesión en Azure (OIDC)
+        uses: azure/login@a457da9ea143d694b1b9c7c869ebb04ebe844ef5 # v2.3.0
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Iniciar sesión en Azure Container Registry
+        run: az acr login --name "${{ vars.AZURE_ACR_NAME }}"
+
+      - name: Construir y publicar imagen del backend en ACR
+        if: inputs.target == 'all' || inputs.target == 'backend'
+        env:
+          ACR_LOGIN_SERVER: ${{ vars.AZURE_ACR_LOGIN_SERVER }}
+          IMAGE_NAME: ${{ vars.AZURE_API_IMAGE_NAME || 'm3-backend' }}
+          IMAGE_TAG: ${{ inputs.image_tag || github.sha }}
+        run: |
+          docker build -f backend/Dockerfile \
+            -t "${ACR_LOGIN_SERVER}/${IMAGE_NAME}:${IMAGE_TAG}" \
+            -t "${ACR_LOGIN_SERVER}/${IMAGE_NAME}:latest" \
+            .
+          docker push "${ACR_LOGIN_SERVER}/${IMAGE_NAME}:${IMAGE_TAG}"
+          docker push "${ACR_LOGIN_SERVER}/${IMAGE_NAME}:latest"
+
+      - name: Actualizar Azure Container App del backend
+        if: inputs.target == 'all' || inputs.target == 'backend'
+        env:
+          RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+          CONTAINER_APP_NAME: ${{ vars.AZURE_API_APP_NAME }}
+          ACR_LOGIN_SERVER: ${{ vars.AZURE_ACR_LOGIN_SERVER }}
+          IMAGE_NAME: ${{ vars.AZURE_API_IMAGE_NAME || 'm3-backend' }}
+          IMAGE_TAG: ${{ inputs.image_tag || github.sha }}
+        run: |
+          az containerapp update \
+            --name "${CONTAINER_APP_NAME}" \
+            --resource-group "${RESOURCE_GROUP}" \
+            --container-name m3-api \
+            --image "${ACR_LOGIN_SERVER}/${IMAGE_NAME}:${IMAGE_TAG}"
+
+      - name: Verificar healthcheck del backend
+        if: inputs.target == 'all' || inputs.target == 'backend'
+        env:
+          RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+          CONTAINER_APP_NAME: ${{ vars.AZURE_API_APP_NAME }}
+        run: |
+          FQDN=$(az containerapp show \
+            --name "${CONTAINER_APP_NAME}" \
+            --resource-group "${RESOURCE_GROUP}" \
+            --query properties.configuration.ingress.fqdn \
+            -o tsv)
+          echo "Verificando https://${FQDN}/salud ..."
+          curl --fail --silent --show-error --retry 12 --retry-delay 5 --retry-all-errors \
+            "https://${FQDN}/salud"
+
+      - name: Construir y publicar imagen del frontend en ACR
+        if: inputs.target == 'all' || inputs.target == 'frontend'
+        env:
+          ACR_LOGIN_SERVER: ${{ vars.AZURE_ACR_LOGIN_SERVER }}
+          IMAGE_NAME: ${{ vars.AZURE_FRONTEND_IMAGE_NAME || 'm3-frontend' }}
+          IMAGE_TAG: ${{ inputs.image_tag || github.sha }}
+        run: |
+          docker build \
+            -t "${ACR_LOGIN_SERVER}/${IMAGE_NAME}:${IMAGE_TAG}" \
+            -t "${ACR_LOGIN_SERVER}/${IMAGE_NAME}:latest" \
+            ./frontend
+          docker push "${ACR_LOGIN_SERVER}/${IMAGE_NAME}:${IMAGE_TAG}"
+          docker push "${ACR_LOGIN_SERVER}/${IMAGE_NAME}:latest"
+
+      - name: Actualizar Azure Container App del frontend
+        if: inputs.target == 'all' || inputs.target == 'frontend'
+        env:
+          RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+          CONTAINER_APP_NAME: ${{ vars.AZURE_FRONTEND_APP_NAME }}
+          ACR_LOGIN_SERVER: ${{ vars.AZURE_ACR_LOGIN_SERVER }}
+          IMAGE_NAME: ${{ vars.AZURE_FRONTEND_IMAGE_NAME || 'm3-frontend' }}
+          IMAGE_TAG: ${{ inputs.image_tag || github.sha }}
+        run: |
+          az containerapp update \
+            --name "${CONTAINER_APP_NAME}" \
+            --resource-group "${RESOURCE_GROUP}" \
+            --container-name m3-frontend \
+            --image "${ACR_LOGIN_SERVER}/${IMAGE_NAME}:${IMAGE_TAG}"
+
+      - name: Verificar healthcheck del frontend
+        if: inputs.target == 'all' || inputs.target == 'frontend'
+        env:
+          RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+          CONTAINER_APP_NAME: ${{ vars.AZURE_FRONTEND_APP_NAME }}
+        run: |
+          FQDN=$(az containerapp show \
+            --name "${CONTAINER_APP_NAME}" \
+            --resource-group "${RESOURCE_GROUP}" \
+            --query properties.configuration.ingress.fqdn \
+            -o tsv)
+          echo "Verificando https://${FQDN}/ ..."
+          curl --fail --silent --show-error --retry 12 --retry-delay 5 --retry-all-errors \
+            -o /dev/null "https://${FQDN}/"

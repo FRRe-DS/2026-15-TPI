@@ -15,8 +15,9 @@ from app.api.esquemas.estado import (
     estado_desde_dominio,
     ubicacion_desde_dominio,
 )
+from app.api.observabilidad import medir_operacion
 from app.api.seguridad import (
-    requerir_conductor_propio_operador_o_servicio,
+    requerir_conductor_propio_operador_servicio_o_m4,
     requerir_conductor_propio_u_operador,
 )
 from app.aplicacion.casos_de_uso.actualizar_estado_conductor import ActualizarEstadoConductor
@@ -32,7 +33,7 @@ router = APIRouter(tags=["Disponibilidad"])
     "/conductores/{id_conductor}/estado",
     response_model=EstadoConductor,
     operation_id="obtenerEstadoConductor",
-    dependencies=[Depends(requerir_conductor_propio_operador_o_servicio)],
+    dependencies=[Depends(requerir_conductor_propio_operador_servicio_o_m4)],
 )
 def obtener_estado(
     id_conductor: UUID,
@@ -53,13 +54,16 @@ def actualizar_estado(
     caso: Annotated[ActualizarEstadoConductor, Depends(obtener_caso_actualizar_estado_conductor)],
 ) -> EstadoConductor:
     informa_vehiculo = "id_vehiculo_activo" in datos.model_fields_set
-    resultado = caso.ejecutar(
-        id_conductor=id_conductor,
-        estado=EstadoConductorDominio(datos.estado.value) if datos.estado is not None else None,
-        id_vehiculo_activo=datos.id_vehiculo_activo if informa_vehiculo else NO_INFORMADO,
-        latitud=datos.latitud,
-        longitud=datos.longitud,
-    )
+    with medir_operacion(
+        "operational_state.update", enabled=datos.estado is not None or informa_vehiculo
+    ):
+        resultado = caso.ejecutar(
+            id_conductor=id_conductor,
+            estado=EstadoConductorDominio(datos.estado.value) if datos.estado is not None else None,
+            id_vehiculo_activo=datos.id_vehiculo_activo if informa_vehiculo else NO_INFORMADO,
+            latitud=datos.latitud,
+            longitud=datos.longitud,
+        )
     return estado_desde_dominio(resultado)
 
 
@@ -67,7 +71,7 @@ def actualizar_estado(
     "/conductores/{id_conductor}/ubicacion",
     response_model=UbicacionConductor,
     operation_id="obtenerUbicacionConductor",
-    dependencies=[Depends(requerir_conductor_propio_operador_o_servicio)],
+    dependencies=[Depends(requerir_conductor_propio_operador_servicio_o_m4)],
 )
 def obtener_ubicacion(
     id_conductor: UUID,

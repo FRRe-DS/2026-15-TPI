@@ -18,8 +18,9 @@ from app.api.esquemas.conductor import (
     conductor_desde_detalle,
 )
 from app.api.esquemas.vehiculo import TipoServicio, TipoVehiculo
+from app.api.observabilidad import medir_operacion
 from app.api.seguridad import (
-    requerir_conductor_propio_operador_o_servicio,
+    requerir_conductor_propio_operador_servicio_o_m4,
     requerir_operador_o_conductor,
     requerir_operador_o_servicio,
 )
@@ -45,7 +46,8 @@ def crear_conductor(
     response: Response,
     caso: Annotated[CrearConductor, Depends(obtener_caso_crear_conductor)],
 ) -> Conductor:
-    detalle = caso.ejecutar(**datos.model_dump())
+    with medir_operacion("registration"):
+        detalle = caso.ejecutar(**datos.model_dump())
     creado = conductor_creado(detalle)
     response.headers["Location"] = f"/api/v1/conductores/{creado.id}"
     return creado
@@ -100,7 +102,7 @@ def listar_conductores(
     "/conductores/{id_conductor}",
     response_model=ConductorConUbicacion,
     operation_id="obtenerConductor",
-    dependencies=[Depends(requerir_conductor_propio_operador_o_servicio)],
+    dependencies=[Depends(requerir_conductor_propio_operador_servicio_o_m4)],
 )
 def obtener_conductor(
     id_conductor: UUID,

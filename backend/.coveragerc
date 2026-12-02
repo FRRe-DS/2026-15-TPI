@@ -5,3 +5,12 @@ branch = True
 [report]
 fail_under = 65
 show_missing = True
+
+[html]
+directory = reports/htmlcov
+
+[xml]
+output = reports/coverage.xml
+
+[json]
+output = reports/coverage.json

@@ -1,6 +1,8 @@
 # Plan de Implementación: Iteración 2 — Plataforma y Seguridad
 
-**Rama**: `juampa1503-iteracion-2-plataforma-seguridad` | **Contrato**: [OpenAPI 3.0.0](../../docs/contract/openapi.yaml)
+> **Nota (2026-11-29):** este plan describe la Iteración 2. El contrato 3.0.1 y las PRs #128/#129 agregaron las calificaciones y las ofertas con el rol `servicio`. Donde este documento dice que `servicio` es de solo lectura, que no se implementan calificaciones o que M6 no se integra, vale el contrato vigente ([OpenAPI 3.0.1](../../docs/contract/openapi.yaml)) y el issue #131.
+
+**Rama**: `juampa1503-iteracion-2-plataforma-seguridad` | **Contrato**: [OpenAPI 3.0.1](../../docs/contract/openapi.yaml)
 
 **Entrada**: alcance de datos y seguridad solicitado para la Iteración 2, coordinado con el plan del [Backend](../iteracion2-backend/plan.md), el modelo de datos y el contrato vigente.
 

@@ -10,8 +10,11 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy
 
-# Usuario sin privilegios para ejecutar la API.
-RUN groupadd --system app \
+# Usuario sin privilegios para ejecutar la API (y redis-server local opcional en nube).
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends redis-server \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --system app \
     && useradd --system --gid app --home-dir /app --shell /usr/sbin/nologin app
 
 WORKDIR /app/backend
@@ -20,7 +23,7 @@ COPY --from=uv /uv /uvx /bin/
 COPY backend/pyproject.toml backend/uv.lock ./
 
 # Solo dependencias de ejecución: API (FastAPI, Uvicorn, PyJWT) y base de datos.
-RUN uv sync --frozen --no-dev --group api --group db
+RUN uv sync --frozen --no-dev --group api --group db --group observability
 
 COPY backend/app ./app
 COPY infra/migraciones /app/infra/migraciones
