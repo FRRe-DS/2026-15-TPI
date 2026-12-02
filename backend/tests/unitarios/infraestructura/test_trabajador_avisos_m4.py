@@ -85,3 +85,45 @@ def test_iniciar_dos_veces_no_crea_otro_hilo() -> None:
 
 def test_detener_sin_haber_iniciado_no_falla() -> None:
     TrabajadorAvisosM4(CasoFalso(), intervalo_segundos=0.01).detener()
+
+
+def test_detener_avisa_a_quien_comparta_la_senal_de_parada() -> None:
+    parada = Event()
+    trabajador = TrabajadorAvisosM4(CasoFalso(), intervalo_segundos=0.01, parada=parada)
+
+    trabajador.iniciar()
+    trabajador.detener()
+
+    assert parada.is_set()
+
+
+def test_si_el_hilo_sigue_ocupado_al_agotarse_la_espera_no_se_cierran_sus_recursos(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("app.infraestructura.m4.trabajador.ESPERA_AL_DETENER_SEGUNDOS", 0.05)
+    liberar = Event()
+
+    class CasoTrabado:
+        def __init__(self) -> None:
+            self.entro = Event()
+
+        def ejecutar(self) -> int:
+            self.entro.set()
+            liberar.wait(ESPERA_MAXIMA)
+            return 0
+
+    caso = CasoTrabado()
+    cerrado: list[bool] = []
+    trabajador = TrabajadorAvisosM4(
+        caso, intervalo_segundos=0.01, al_detener=lambda: cerrado.append(True)
+    )
+    trabajador.iniciar()
+    assert caso.entro.wait(ESPERA_MAXIMA)
+
+    try:
+        trabajador.detener()
+        # Cerrar el cliente HTTP con un envío en curso haría fallar los avisos que quedan.
+        assert cerrado == []
+        assert trabajador.activo is True
+    finally:
+        liberar.set()

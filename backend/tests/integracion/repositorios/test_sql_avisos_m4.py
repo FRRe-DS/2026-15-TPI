@@ -242,22 +242,19 @@ def test_dos_instancias_no_toman_el_mismo_aviso(fabrica_sesiones, sesion_bd) -> 
     assert del_primero[0].id != del_segundo[0].id
 
 
-# Es la sentencia de docs/integraciones/m4-avisos.md para reencolar los avisos FALLIDOS.
+# Es la sentencia de docs/integraciones/m4-avisos.md: reencola el FALLIDO que es el último aviso
+# de su conductor y tipo.
 REENCOLAR_FALLIDOS = """
 UPDATE aviso_m4
 SET estado = 'PENDIENTE', intentos = 0, proximo_intento = now(), reservado_hasta = NULL,
     ultimo_error = NULL, id_evento = gen_random_uuid(), fecha_act = now()
 WHERE id_aviso IN (
-    SELECT DISTINCT ON (id_conductor, tipo) id_aviso
-    FROM aviso_m4 AS fallido
-    WHERE estado = 'FALLIDO'
-      AND NOT EXISTS (
-          SELECT 1 FROM aviso_m4 AS pendiente
-          WHERE pendiente.id_conductor = fallido.id_conductor
-            AND pendiente.tipo = fallido.tipo
-            AND pendiente.estado = 'PENDIENTE'
-      )
-    ORDER BY id_conductor, tipo, ocurrido_en DESC
+    SELECT id_aviso FROM (
+        SELECT DISTINCT ON (id_conductor, tipo) id_aviso, estado
+        FROM aviso_m4
+        ORDER BY id_conductor, tipo, ocurrido_en DESC, fecha_alta DESC
+    ) AS ultimo
+    WHERE ultimo.estado = 'FALLIDO'
 )
 """
 
@@ -291,3 +288,70 @@ def test_el_sql_documentado_reencola_solo_el_ultimo_fallido_de_cada_conductor_y_
     ]
     assert reencolado.ocurrido_en == AHORA + timedelta(seconds=10)
     assert reencolado.ultimo_error is None
+
+
+def _entregar(repositorio, ocurrido_en):
+    [aviso] = repositorio.reclamar(ahora=ocurrido_en, limite=1, reservado_hasta=ocurrido_en)
+    aviso.marcar_entregado()
+    repositorio.registrar_resultado(aviso)
+
+
+def test_el_sql_documentado_no_reencola_un_fallido_si_despues_hubo_un_aviso_entregado(
+    repositorio, sesion_bd
+) -> None:
+    conductor = sembrar_conductor(sesion_bd)
+    repositorio.encolar(nuevo_aviso(conductor, contenido={"connected": True, "available": True}))
+    _fallar(repositorio, AHORA)
+    desconexion = AHORA + timedelta(minutes=5)
+    repositorio.encolar(
+        nuevo_aviso(
+            conductor, contenido={"connected": False, "available": False}, ocurrido_en=desconexion
+        )
+    )
+    _entregar(repositorio, desconexion)
+
+    sesion_bd.execute(text(REENCOLAR_FALLIDOS))
+
+    estados = [a.estado for a in repositorio.listar_por_conductor(conductor)]
+    assert estados == [EstadoAviso.FALLIDO, EstadoAviso.ENVIADO]
+
+
+def _cerrar(repositorio, ocurrido_en, estado):
+    [aviso] = repositorio.reclamar(ahora=ocurrido_en, limite=1, reservado_hasta=ocurrido_en)
+    aviso.estado = estado
+    repositorio.registrar_resultado(aviso)
+
+
+def test_purgar_cerrados_borra_por_tipo_y_antiguedad_y_deja_los_pendientes(
+    repositorio, sesion_bd
+) -> None:
+    conductor = sembrar_conductor(sesion_bd)
+    limite_estados = AHORA - timedelta(days=7)
+    limite_ubicaciones = AHORA - timedelta(minutes=10)
+    viejo_estado = limite_estados - timedelta(seconds=1)
+    nuevo_estado = limite_estados + timedelta(seconds=1)
+    viejo_ubicacion = limite_ubicaciones - timedelta(seconds=1)
+    nuevo_ubicacion = limite_ubicaciones + timedelta(seconds=1)
+    for tipo, instante, estado in (
+        (ESTADO, viejo_estado, EstadoAviso.ENVIADO),
+        (ESTADO, nuevo_estado, EstadoAviso.DESCARTADO),
+        (UBICACION, viejo_ubicacion, EstadoAviso.FALLIDO),
+        (UBICACION, nuevo_ubicacion, EstadoAviso.ENVIADO),
+    ):
+        repositorio.encolar(nuevo_aviso(conductor, tipo=tipo, ocurrido_en=instante))
+        _cerrar(repositorio, instante, estado)
+    repositorio.encolar(nuevo_aviso(conductor, ocurrido_en=AHORA - timedelta(days=30)))
+
+    borrados = repositorio.purgar_cerrados(
+        estados_antes_de=limite_estados, ubicaciones_antes_de=limite_ubicaciones
+    )
+
+    assert borrados == 2
+    quedan = [
+        (a.tipo, a.estado, a.ocurrido_en) for a in repositorio.listar_por_conductor(conductor)
+    ]
+    assert quedan == [
+        (ESTADO, EstadoAviso.PENDIENTE, AHORA - timedelta(days=30)),
+        (ESTADO, EstadoAviso.DESCARTADO, nuevo_estado),
+        (UBICACION, EstadoAviso.ENVIADO, nuevo_ubicacion),
+    ]

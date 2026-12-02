@@ -218,6 +218,18 @@ def test_un_404_en_la_ubicacion_se_reintenta_porque_puede_faltar_el_estado_previ
     assert resultado.detalle == "404"
 
 
+def test_un_404_en_la_ubicacion_avisa_que_m4_no_tiene_el_estado_del_conductor() -> None:
+    cliente, _, _ = _armar(httpx2.Response(404))
+
+    assert cliente.enviar(aviso_de_ubicacion(_conductor())).m4_sin_estado is True
+
+
+def test_otro_reintento_no_dice_que_a_m4_le_falte_el_estado() -> None:
+    cliente, _, _ = _armar(httpx2.Response(503))
+
+    assert cliente.enviar(aviso_de_ubicacion(_conductor())).m4_sin_estado is False
+
+
 @pytest.mark.parametrize("estado", [408, 429, 500, 502, 503])
 def test_limite_de_solicitudes_y_errores_del_servidor_se_reintentan(estado: int) -> None:
     cliente, _, _ = _armar(httpx2.Response(estado))

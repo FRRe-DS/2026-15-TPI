@@ -25,11 +25,13 @@ class TrabajadorAvisosM4:
         *,
         intervalo_segundos: float,
         al_detener: Callable[[], None] | None = None,
+        parada: Event | None = None,
     ) -> None:
+        """`parada` se puede compartir con el caso de uso para que corte un lote a medias."""
         self._caso = caso
         self._al_detener = al_detener
         self._intervalo = intervalo_segundos
-        self._detener = Event()
+        self._detener = parada if parada is not None else Event()
         self._hilo: Thread | None = None
 
     @property
@@ -46,6 +48,11 @@ class TrabajadorAvisosM4:
         self._detener.set()
         if self._hilo is not None:
             self._hilo.join(timeout=ESPERA_AL_DETENER_SEGUNDOS)
+            if self._hilo.is_alive():
+                # Sigue en un envío: cerrar ahora el cliente HTTP haría fallar lo que le queda.
+                # Como el hilo es daemon, el proceso lo corta igual al terminar.
+                logger.warning("El trabajador de avisos a M4 sigue ocupado tras detenerlo")
+                return
             self._hilo = None
         if self._al_detener is not None:
             self._al_detener()

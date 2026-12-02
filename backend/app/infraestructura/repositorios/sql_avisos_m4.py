@@ -1,7 +1,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import and_, delete, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as insertar_pg
 from sqlalchemy.orm import Session
 
@@ -106,6 +106,22 @@ class SqlRepositorioAvisosM4(RepositorioAvisosM4):
             .execution_options(synchronize_session=False)
         )
         return self._sesion.execute(sentencia).rowcount == 1
+
+    def purgar_cerrados(self, *, estados_antes_de: datetime, ubicaciones_antes_de: datetime) -> int:
+        sentencia = delete(AvisoM4Orm).where(
+            AvisoM4Orm.estado != _PENDIENTE,
+            or_(
+                and_(
+                    AvisoM4Orm.tipo == TipoAviso.ESTADO_OPERATIVO.value,
+                    AvisoM4Orm.ocurrido_en < estados_antes_de,
+                ),
+                and_(
+                    AvisoM4Orm.tipo == TipoAviso.UBICACION.value,
+                    AvisoM4Orm.ocurrido_en < ubicaciones_antes_de,
+                ),
+            ),
+        )
+        return self._sesion.execute(sentencia).rowcount
 
     def listar_por_conductor(self, id_conductor: UUID) -> list[AvisoM4]:
         consulta = (

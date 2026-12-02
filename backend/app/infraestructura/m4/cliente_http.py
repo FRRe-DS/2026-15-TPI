@@ -70,7 +70,7 @@ class ClienteM4Http(ClienteM4):
             return ResultadoEnvio(Veredicto.DESCARTADO, detalle)
         if estado == 404 and aviso.tipo is TipoAviso.UBICACION:
             # M4 puede no tener todavía al conductor: llega con el estado operativo previo.
-            return ResultadoEnvio(Veredicto.REINTENTAR, detalle)
+            return ResultadoEnvio(Veredicto.REINTENTAR, detalle, m4_sin_estado=True)
         if estado >= 500 or estado in _ESTADOS_PASAJEROS:
             return ResultadoEnvio(Veredicto.REINTENTAR, detalle)
         return ResultadoEnvio(Veredicto.RECHAZADO, detalle)
