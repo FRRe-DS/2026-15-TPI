@@ -589,6 +589,41 @@ describe("Acciones del viaje real", () => {
     expect(guardar.mock.calls[0][1]).toMatchObject({ comentario_cli: undefined });
   });
 
+  it("[T923] rechaza la calificación sin datos sin llamar a M3", async () => {
+    const { cargarPagina } = await abrir("COMPLETED");
+    const pagina = await cargarPagina();
+    const componente = pagina.props.children[1];
+    const guardar = vi.spyOn(apiM3, "calificarCliente");
+
+    await expect(
+      componente.props.calificarClienteReal(null),
+    ).resolves.toMatchObject({
+      ok: false,
+      conflicto: false,
+      error: { modulo: "M3", status: 400, codigo: "DATOS_INVALIDOS" },
+    });
+    expect(guardar).not.toHaveBeenCalled();
+  });
+
+  it("[T923] acepta la confirmación de M3 con comentario_cli null si no se envió comentario", async () => {
+    const { cargarPagina } = await abrir("COMPLETED");
+    const pagina = await cargarPagina();
+    const componente = pagina.props.children[1];
+    const guardar = vi.spyOn(apiM3, "calificarCliente").mockResolvedValue({
+      ...respuestaCalificacion,
+      comentario_cli: null,
+    });
+
+    await expect(
+      componente.props.calificarClienteReal({ puntaje_cli: 4 }),
+    ).resolves.toEqual({ ok: true });
+    expect(guardar).toHaveBeenCalledWith(
+      uid(1),
+      { id_viaje: tripId, id_cliente: uid(501), puntaje_cli: 4, comentario_cli: undefined },
+      { token: expect.any(String) },
+    );
+  });
+
   it.each([
     ["sesión", /sesión venció/i],
     ["oferta", /oferta aceptada autorizada/i],

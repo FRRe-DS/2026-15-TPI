@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ViajeEnCurso, type ViajeDetalle } from "./ViajeEnCurso";
+import { ViajeEnCurso, type ViajeDetalle, type ViajeEnCursoProps } from "./ViajeEnCurso";
+import type { ErrorIntegracion } from "../lib/errorIntegracion";
 import { uid } from "../mocks/ids.mock";
 import { MOCK_UBICACION } from "../mocks/conductor.mock";
 
@@ -372,5 +373,153 @@ describe("ViajeEnCurso — flujo simulado de viaje (T016)", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("M3 no disponible");
     expect(screen.getByRole("status")).toHaveTextContent("Oferta aceptada");
     expect(screen.getByRole("button", { name: /registrar llegada/i })).toBeEnabled();
+  });
+});
+
+describe("ViajeEnCurso — calificación real (T922-T925)", () => {
+  const viajeCompletado: ViajeDetalle = {
+    id_viaje: uid(5521),
+    id_cliente: uid(501),
+    id_conductor: uid(1),
+    estado_m6: "COMPLETED",
+    pasajero: "Laura Gómez",
+    origen: "Av. San Martín 1540",
+    destino: "Maipú 850",
+  };
+
+  function errorM3(overrides: Partial<ErrorIntegracion> = {}): ErrorIntegracion {
+    return {
+      modulo: "M3",
+      status: 502,
+      codigo: "CALIFICACION_NO_CONFIRMADA",
+      mensaje: "M3 devolvió una calificación inconsistente.",
+      reintentarDesde: null,
+      incierto: true,
+      ...overrides,
+    };
+  }
+
+  function renderizarReal(
+    calificarClienteReal: ViajeEnCursoProps["calificarClienteReal"],
+    viaje: ViajeDetalle = viajeCompletado,
+  ) {
+    render(
+      <ViajeEnCurso
+        viaje={viaje}
+        modoSimulado={false}
+        calificarClienteReal={calificarClienteReal}
+      />,
+    );
+  }
+
+  function enviarCalificacion(estrellas = 4, comentario?: string) {
+    fireEvent.click(screen.getByRole("radio", { name: `${estrellas} estrellas` }));
+    if (comentario !== undefined) {
+      fireEvent.change(
+        screen.getByRole("textbox", { name: /comentario opcional/i }),
+        { target: { value: comentario } },
+      );
+    }
+    const boton = screen.getByRole("button", { name: /enviar calificación/i });
+    fireEvent.submit(boton.closest("form")!);
+    return boton;
+  }
+
+  it("[T922] rechaza un comentario de 501 puntos de código sin llamar a la acción", async () => {
+    const calificarClienteReal = vi.fn();
+    renderizarReal(calificarClienteReal);
+
+    enviarCalificacion(4, "👍".repeat(501));
+
+    expect(
+      await screen.findByText(/no puede superar 500 caracteres/i),
+    ).toBeInTheDocument();
+    expect(calificarClienteReal).not.toHaveBeenCalled();
+  });
+
+  it("[T924] ante un conflicto de M3 muestra el error y bloquea el reenvío", async () => {
+    const calificarClienteReal = vi.fn().mockResolvedValue({
+      ok: false,
+      conflicto: true,
+      mensaje: "Este viaje ya tiene una calificación distinta.",
+      error: errorM3({
+        status: 409,
+        codigo: "CALIFICACION_DUPLICADA",
+        incierto: false,
+        mensaje: "Este viaje ya tiene una calificación distinta.",
+      }),
+    });
+    renderizarReal(calificarClienteReal);
+
+    const boton = enviarCalificacion();
+
+    expect(
+      await screen.findByText(/ya tiene una calificación distinta/i),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: /puntaje/i })).toBeDisabled();
+    expect(boton).toBeDisabled();
+
+    fireEvent.submit(boton.closest("form")!);
+    expect(calificarClienteReal).toHaveBeenCalledTimes(1);
+  });
+
+  it("[T924] con Retry-After bloquea el envío hasta que venza el plazo", async () => {
+    const calificarClienteReal = vi.fn().mockResolvedValue({
+      ok: false,
+      conflicto: false,
+      mensaje:
+        "Se alcanzó el límite de solicitudes. Esperá antes de volver a consultar.",
+      error: errorM3({
+        status: 429,
+        codigo: null,
+        incierto: false,
+        reintentarDesde: Date.now() + 60_000,
+      }),
+    });
+    renderizarReal(calificarClienteReal);
+
+    const boton = enviarCalificacion();
+
+    expect(
+      await screen.findByText(/límite de solicitudes/i),
+    ).toBeInTheDocument();
+    expect(boton).toBeDisabled();
+
+    fireEvent.submit(boton.closest("form")!);
+    expect(calificarClienteReal).toHaveBeenCalledTimes(1);
+  });
+
+  it("[T924][T925] tras una respuesta incierta bloquea el formulario y permite reenviar los mismos datos", async () => {
+    const calificarClienteReal = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: false,
+        conflicto: false,
+        mensaje:
+          "M3 devolvió una calificación inconsistente. Podés reenviar la misma calificación.",
+        error: errorM3(),
+      })
+      .mockResolvedValueOnce({ ok: true });
+    renderizarReal(calificarClienteReal);
+
+    const boton = enviarCalificacion(4, "Puntual");
+
+    expect(
+      await screen.findByText(/podés reenviar la misma calificación/i),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: /puntaje/i })).toBeDisabled();
+    expect(screen.getByRole("radio", { name: "5 estrellas" })).toBeDisabled();
+    expect(boton).toBeEnabled();
+
+    fireEvent.submit(boton.closest("form")!);
+
+    await waitFor(() => expect(calificarClienteReal).toHaveBeenCalledTimes(2));
+    expect(calificarClienteReal.mock.calls[1][0]).toEqual({
+      puntaje_cli: 4,
+      comentario_cli: "Puntual",
+    });
+    expect(
+      await screen.findByText(/gracias por calificar al cliente/i),
+    ).toBeInTheDocument();
   });
 });
