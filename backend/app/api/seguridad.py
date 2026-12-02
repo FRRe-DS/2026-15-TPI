@@ -23,9 +23,13 @@ from app.aplicacion.politicas.acceso import (
     ROL_OPERADOR,
     ROL_SERVICIO,
     ROLES_ALTA_CONDUCTOR,
+    ROLES_CALIFICAR_CONDUCTOR,
     ROLES_ESCRITURA_CONDUCTOR,
     ROLES_LECTURA_CONDUCTOR,
+    ROLES_LECTURA_CONDUCTOR_M4,
     ROLES_LISTAR_CONDUCTORES,
+    ROLES_M1,
+    ROLES_RECIBIR_OFERTAS,
     ROLES_SOLO_SERVICIO,
     Identidad,
     verificar_acceso,
@@ -34,7 +38,7 @@ from app.aplicacion.politicas.acceso import (
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
-ROLES_VALIDOS = {ROL_CONDUCTOR, ROL_OPERADOR, ROL_SERVICIO}
+ROLES_VALIDOS = {ROL_CONDUCTOR, ROL_OPERADOR, ROL_SERVICIO} | ROLES_M1
 
 
 @lru_cache(maxsize=8)
@@ -83,12 +87,33 @@ def _limitar_autenticacion_invalida(
     )
 
 
+# El realm compartido de M1 define los roles de usuario en mayúscula; M3 los usa en minúscula.
+# `SERVICIO` no se mapea: M2 y M5 lo traen junto a su rol `*-be` y no deben recibir el acceso
+# del `servicio` local (que puede enviar ofertas y calificar a la vez).
+ALIAS_DE_ROLES_DEL_REALM = {
+    "CONDUCTOR": ROL_CONDUCTOR,
+    "OPERADOR": ROL_OPERADOR,
+}
+
+
 def _roles_del_payload(payload: dict[str, Any]) -> list[Any] | None:
+    """Roles del token: `realm_access.roles` (usuarios) y `roles` (módulos de M1).
+
+    Los tokens `client_credentials` de M1 traen los roles `*-be` en `roles`, de primer
+    nivel; los de usuario, en `realm_access.roles`. Devuelve `None` si ninguno de los
+    dos claims tiene el formato esperado.
+    """
     realm_access = payload.get("realm_access")
-    if not isinstance(realm_access, dict):
+    desde_realm = realm_access.get("roles") if isinstance(realm_access, dict) else None
+    de_primer_nivel = payload.get("roles")
+    listas = [lista for lista in (desde_realm, de_primer_nivel) if isinstance(lista, list)]
+    if not listas:
         return None
-    roles = realm_access.get("roles")
-    return roles if isinstance(roles, list) else None
+    return [
+        ALIAS_DE_ROLES_DEL_REALM.get(rol, rol) if isinstance(rol, str) else rol
+        for lista in listas
+        for rol in lista
+    ]
 
 
 def requerir_usuario(
@@ -129,7 +154,9 @@ def requerir_usuario(
             signing_key.key,
             algorithms=["RS256"],
             issuer=emisor,
-            options={"require": ["exp", "iss"]},
+            # El realm de M1 agrega `aud` según los scopes de cada grupo (p. ej. M5 lleva
+            # `m2-clientes`); la autorización se decide por rol, no por audiencia.
+            options={"require": ["exp", "iss"], "verify_aud": False},
         )
     except (jwt.PyJWTError, PyJWKClientError, ValueError, TypeError):
         _limitar_autenticacion_invalida(rate_limiter, settings, identidad_ip)
@@ -236,14 +263,48 @@ def requerir_conductor_propio_operador_o_servicio(
     id_conductor: Annotated[UUID, Path()],
     identidad: Annotated[Identidad, Depends(requerir_identidad)],
 ) -> Identidad:
-    """Lecturas sobre un conductor: operador, servicio o el propio conductor."""
+    """Lecturas generales: operador, servicio o el propio conductor.
+
+    No incluye a M4 (`ubicacion-be`): habilitación, vehículos y tipos de servicio
+    quedan fuera de su alcance.
+    """
     verificar_acceso(identidad, id_conductor, ROLES_LECTURA_CONDUCTOR)
+    return identidad
+
+
+def requerir_conductor_propio_operador_servicio_o_m4(
+    id_conductor: Annotated[UUID, Path()],
+    identidad: Annotated[Identidad, Depends(requerir_identidad)],
+) -> Identidad:
+    """Lecturas que también puede hacer M4: detalle, estado y ubicación."""
+    verificar_acceso(identidad, id_conductor, ROLES_LECTURA_CONDUCTOR_M4)
     return identidad
 
 
 def requerir_servicio(
     identidad: Annotated[Identidad, Depends(requerir_identidad)],
 ) -> Identidad:
-    """Operaciones internas invocadas por los otros módulos con el rol servicio."""
+    """Operaciones internas invocadas por los otros módulos con el rol servicio.
+
+    Se conserva para el entorno local. En la integración con M1 se usan
+    `requerir_recibir_ofertas` y `requerir_calificar_conductor`, que aceptan el rol
+    del módulo que llama.
+    """
     verificar_rol(identidad, ROLES_SOLO_SERVICIO)
+    return identidad
+
+
+def requerir_recibir_ofertas(
+    identidad: Annotated[Identidad, Depends(requerir_identidad)],
+) -> Identidad:
+    """POST /solicitudes/ofertas/lotes: servicio local o backend de M5."""
+    verificar_rol(identidad, ROLES_RECIBIR_OFERTAS)
+    return identidad
+
+
+def requerir_calificar_conductor(
+    identidad: Annotated[Identidad, Depends(requerir_identidad)],
+) -> Identidad:
+    """POST /conductores/{id}/calificaciones: servicio local o backend de M2."""
+    verificar_rol(identidad, ROLES_CALIFICAR_CONDUCTOR)
     return identidad

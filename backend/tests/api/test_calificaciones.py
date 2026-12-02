@@ -174,6 +174,37 @@ def test_un_token_de_conductor_no_puede_calificar_al_conductor(
     assert respuesta.json()["codigo"] == "SIN_PERMISOS"
 
 
+def test_m2_con_rol_clientes_be_califica_al_conductor(
+    client_calificaciones, casos, headers_m1, cuerpo_conductor
+) -> None:
+    esperada = calificacion()
+    casos["conductor"].resultado = esperada
+
+    respuesta = client_calificaciones.post(
+        CALIFICACIONES.format(id_conductor=ID_CONDUCTOR),
+        json=cuerpo_conductor,
+        headers=headers_m1("clientes-be"),
+    )
+
+    assert respuesta.status_code == 201
+    assert respuesta.json()["id"] == str(esperada.id)
+
+
+@pytest.mark.parametrize("rol", ["solicitud-be", "ubicacion-be", "conductores-be"])
+def test_otros_modulos_no_califican_al_conductor(
+    client_calificaciones, casos, headers_m1, cuerpo_conductor, rol
+) -> None:
+    respuesta = client_calificaciones.post(
+        CALIFICACIONES.format(id_conductor=ID_CONDUCTOR),
+        json=cuerpo_conductor,
+        headers=headers_m1(rol),
+    )
+
+    assert respuesta.status_code == 403
+    assert respuesta.json()["codigo"] == "SIN_PERMISOS"
+    assert casos["conductor"].llamadas == []
+
+
 def test_el_propio_conductor_registra_la_calificacion_al_cliente(
     client_calificaciones, casos, headers_conductor_de, cuerpo_cliente
 ) -> None:

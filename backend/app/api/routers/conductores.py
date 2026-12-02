@@ -20,7 +20,7 @@ from app.api.esquemas.conductor import (
 from app.api.esquemas.vehiculo import TipoServicio, TipoVehiculo
 from app.api.observabilidad import medir_operacion
 from app.api.seguridad import (
-    requerir_conductor_propio_operador_o_servicio,
+    requerir_conductor_propio_operador_servicio_o_m4,
     requerir_operador_o_conductor,
     requerir_operador_o_servicio,
 )
@@ -102,7 +102,7 @@ def listar_conductores(
     "/conductores/{id_conductor}",
     response_model=ConductorConUbicacion,
     operation_id="obtenerConductor",
-    dependencies=[Depends(requerir_conductor_propio_operador_o_servicio)],
+    dependencies=[Depends(requerir_conductor_propio_operador_servicio_o_m4)],
 )
 def obtener_conductor(
     id_conductor: UUID,

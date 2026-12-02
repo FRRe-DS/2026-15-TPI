@@ -133,8 +133,8 @@ services:
     image: ${M3_API_IMAGE:-m3-backend:local}
     environment:
       DATABASE_URL: *database-url
-      KEYCLOAK_URL: http://keycloak:8080
-      KEYCLOAK_PUBLIC_URL: http://localhost:${KEYCLOAK_PORT:-8081}
+      KEYCLOAK_URL: ${KEYCLOAK_URL:-http://keycloak:8080}
+      KEYCLOAK_PUBLIC_URL: ${KEYCLOAK_PUBLIC_URL:-http://localhost:${KEYCLOAK_PORT:-8081}}
       KEYCLOAK_REALM: ${KEYCLOAK_REALM:-m3}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
       REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD debe estar configurada}

@@ -81,6 +81,21 @@ def test_obtener_estado_devuelve_el_estado_sin_ubicacion(
     assert casos_estado["obtener_estado"].llamadas == [{"id_conductor": uid(1)}]
 
 
+def test_m4_lee_estado_y_ubicacion_pero_no_actualiza(client_estado, headers_m1) -> None:
+    estado = client_estado.get(ESTADO.format(id=uid(1)), headers=headers_m1("ubicacion-be"))
+    ubicacion = client_estado.get(UBICACION.format(id=uid(1)), headers=headers_m1("ubicacion-be"))
+    patch = client_estado.patch(
+        ESTADO.format(id=uid(1)),
+        json={"estado": "CONECTADO"},
+        headers=headers_m1("ubicacion-be"),
+    )
+
+    assert estado.status_code == 200
+    assert ubicacion.status_code == 200
+    assert patch.status_code == 403
+    assert patch.json()["codigo"] == "SIN_PERMISOS"
+
+
 def test_obtener_estado_lo_leen_operador_servicio_y_el_propio_conductor(
     client_estado, headers_operador, headers_servicio, headers_conductor_de
 ) -> None:

@@ -120,6 +120,21 @@ def test_el_servicio_solo_lee(
 # --- Operación 1: alta de conductor ------------------------------------------
 
 
+@pytest.mark.parametrize(("metodo", "ruta", "cuerpo", "caso", "_lee"), OPERACIONES_POR_CONDUCTOR)
+def test_m4_con_rol_ubicacion_be_solo_accede_al_detalle(
+    client, casos, headers_m1, metodo, ruta, cuerpo, caso, _lee
+) -> None:
+    respuesta = _pedir(client, metodo, ruta.format(id=uid(99)), cuerpo, headers_m1("ubicacion-be"))
+
+    if caso == "obtener_conductor":
+        assert respuesta.status_code == 200
+        assert len(casos[caso].llamadas) == 1
+    else:
+        assert respuesta.status_code == 403
+        assert respuesta.json()["codigo"] == "SIN_PERMISOS"
+        assert casos[caso].llamadas == []
+
+
 def test_el_servicio_no_da_altas(client, casos, headers_servicio) -> None:
     respuesta = client.post(BASE, json=ALTA_CONDUCTOR, headers=headers_servicio)
 
@@ -164,7 +179,7 @@ def test_las_habilitaciones_siguen_siendo_solo_del_operador(
 
 
 def test_el_listado_es_del_operador_y_del_servicio(
-    client, casos, headers_conductor_de, headers_operador, headers_servicio
+    client, casos, headers_conductor_de, headers_operador, headers_servicio, headers_m1
 ) -> None:
     rechazado = client.get(BASE, headers=headers_conductor_de(uid(1)))
 
@@ -173,3 +188,4 @@ def test_el_listado_es_del_operador_y_del_servicio(
     assert casos["listar_conductores"].llamadas == []
     assert client.get(BASE, headers=headers_operador).status_code == 200
     assert client.get(BASE, headers=headers_servicio).status_code == 200
+    assert client.get(BASE, headers=headers_m1("ubicacion-be")).status_code == 200
