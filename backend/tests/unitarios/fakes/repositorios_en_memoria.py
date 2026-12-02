@@ -6,6 +6,7 @@ from types import TracebackType
 from typing import Self
 from uuid import UUID, uuid4
 
+from app.aplicacion.puertos.repositorio_avisos_m4 import RepositorioAvisosM4
 from app.aplicacion.puertos.repositorio_calificaciones import RepositorioCalificaciones
 from app.aplicacion.puertos.repositorio_conductores import RepositorioConductores
 from app.aplicacion.puertos.repositorio_documentos import RepositorioDocumentos
@@ -18,6 +19,7 @@ from app.aplicacion.puertos.repositorio_habilitaciones import (
 from app.aplicacion.puertos.repositorio_solicitudes import RepositorioSolicitudes
 from app.aplicacion.puertos.repositorio_vehiculos import RepositorioVehiculos
 from app.aplicacion.puertos.unidad_de_trabajo import UnidadDeTrabajo
+from app.dominio.aviso_m4 import AvisoM4, EstadoAviso, TipoAviso
 from app.dominio.calificacion import Calificacion, CalificacionCliente
 from app.dominio.conductor import Conductor, EstadoConductor
 from app.dominio.documento import Documento
@@ -46,6 +48,8 @@ class _Estado:
     documentos_vehiculo: dict[UUID, tuple[UUID, DocumentoVehiculo]] = field(default_factory=dict)
     eventos_conductor: dict[UUID, list[EventoHabilitacion]] = field(default_factory=dict)
     eventos_vehiculo: dict[UUID, list[EventoHabilitacion]] = field(default_factory=dict)
+    avisos_m4: dict[UUID, AvisoM4] = field(default_factory=dict)
+    reservas_avisos_m4: dict[UUID, datetime] = field(default_factory=dict)
 
     def reemplazar_por(self, otro: "_Estado") -> None:
         self.__dict__.update(otro.__dict__)
@@ -282,6 +286,75 @@ class RepositorioDocumentosVehiculoEnMemoria(RepositorioDocumentosVehiculo):
         return por_vehiculo
 
 
+class RepositorioAvisosM4EnMemoria(RepositorioAvisosM4):
+    def __init__(self, estado: _Estado) -> None:
+        self._estado = estado
+
+    def encolar(self, aviso: AvisoM4) -> AvisoM4:
+        pendiente = next(
+            (
+                existente
+                for existente in self._estado.avisos_m4.values()
+                if existente.estado is EstadoAviso.PENDIENTE
+                and existente.id_conductor == aviso.id_conductor
+                and existente.tipo is aviso.tipo
+            ),
+            None,
+        )
+        if pendiente is None:
+            guardado = replace(aviso, id=aviso.id or uuid4())
+        else:
+            guardado = replace(aviso, id=pendiente.id)
+            self._estado.reservas_avisos_m4.pop(pendiente.id, None)
+        self._estado.avisos_m4[guardado.id] = guardado
+        return copy.copy(guardado)
+
+    def reclamar(self, *, ahora: datetime, limite: int, reservado_hasta: datetime) -> list[AvisoM4]:
+        vencidos = [
+            aviso
+            for aviso in self._estado.avisos_m4.values()
+            if aviso.estado is EstadoAviso.PENDIENTE
+            and aviso.proximo_intento <= ahora
+            and self._estado.reservas_avisos_m4.get(aviso.id, ahora) <= ahora
+        ]
+        vencidos.sort(key=lambda aviso: (aviso.ocurrido_en, aviso.tipo.value))
+        tomados = vencidos[:limite]
+        for aviso in tomados:
+            self._estado.reservas_avisos_m4[aviso.id] = reservado_hasta
+        return [copy.copy(aviso) for aviso in tomados]
+
+    def registrar_resultado(self, aviso: AvisoM4) -> bool:
+        guardado = self._estado.avisos_m4.get(aviso.id)
+        if (
+            guardado is None
+            or guardado.estado is not EstadoAviso.PENDIENTE
+            or guardado.id_evento != aviso.id_evento
+        ):
+            return False
+        self._estado.avisos_m4[aviso.id] = copy.copy(aviso)
+        self._estado.reservas_avisos_m4.pop(aviso.id, None)
+        return True
+
+    def purgar_cerrados(self, *, estados_antes_de: datetime, ubicaciones_antes_de: datetime) -> int:
+        limites = {
+            TipoAviso.ESTADO_OPERATIVO: estados_antes_de,
+            TipoAviso.UBICACION: ubicaciones_antes_de,
+        }
+        a_borrar = [
+            aviso.id
+            for aviso in self._estado.avisos_m4.values()
+            if aviso.estado is not EstadoAviso.PENDIENTE and aviso.ocurrido_en < limites[aviso.tipo]
+        ]
+        for id_aviso in a_borrar:
+            del self._estado.avisos_m4[id_aviso]
+        return len(a_borrar)
+
+    def listar_por_conductor(self, id_conductor: UUID) -> list[AvisoM4]:
+        avisos = [a for a in self._estado.avisos_m4.values() if a.id_conductor == id_conductor]
+        avisos.sort(key=lambda aviso: (aviso.ocurrido_en, aviso.tipo.value))
+        return [copy.copy(aviso) for aviso in avisos]
+
+
 class UnidadDeTrabajoEnMemoria(UnidadDeTrabajo):
     def __init__(self) -> None:
         self._estado = _Estado()
@@ -293,6 +366,7 @@ class UnidadDeTrabajoEnMemoria(UnidadDeTrabajo):
         self.solicitudes = RepositorioSolicitudesEnMemoria(self._estado)
         self.calificaciones = RepositorioCalificacionesEnMemoria(self._estado)
         self.documentos_vehiculo = RepositorioDocumentosVehiculoEnMemoria(self._estado)
+        self.avisos_m4 = RepositorioAvisosM4EnMemoria(self._estado)
 
     def __enter__(self) -> Self:
         return self

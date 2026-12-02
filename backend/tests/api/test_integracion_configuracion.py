@@ -9,7 +9,7 @@ from tests.ids import uid
 
 def test_dependencia_construye_la_unidad_sql_real(monkeypatch):
     fabrica = sessionmaker()
-    monkeypatch.setattr(dependencias, "_fabrica_de_sesiones", lambda: fabrica)
+    monkeypatch.setattr(dependencias, "fabrica_de_sesiones", lambda: fabrica)
     unidad = next(dependencias.obtener_unidad_de_trabajo())
     assert isinstance(unidad, SqlUnidadDeTrabajo)
     with unidad:

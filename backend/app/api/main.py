@@ -11,6 +11,7 @@ from redis import Redis
 
 from app.api.configuracion import obtener_configuracion
 from app.api.errores import registrar_manejadores
+from app.api.integracion_m4 import crear_trabajador_avisos_m4
 from app.api.observabilidad import habilitada
 from app.api.rate_limit import RedisRateLimiter
 from app.api.routers import (
@@ -58,9 +59,14 @@ def crear_app(*, routers: Sequence[APIRouter] | None = None) -> FastAPI:
             cliente_redis,
             settings.RATE_LIMIT_HMAC_SECRET.get_secret_value(),
         )
+        trabajador_m4 = crear_trabajador_avisos_m4(settings)
+        if trabajador_m4 is not None:
+            trabajador_m4.iniciar()
         try:
             yield
         finally:
+            if trabajador_m4 is not None:
+                trabajador_m4.detener()
             cliente_redis.close()
 
     app = FastAPI(
