@@ -181,6 +181,39 @@ describe("responderOferta (M5)", () => {
     });
   });
 
+  it.each(["ya_asignada", "solicitud_cancelada", "ya_aceptada"] as const)(
+    "conserva el 409 %s del contrato M5 1.5.3",
+    async (motivo) => {
+      simularRespuesta(409, {
+        codigo: "solicitud_no_disponible",
+        motivo,
+        title: "Solicitud no disponible",
+      });
+
+      await expect(responderOferta(cuerpo, opciones)).rejects.toMatchObject({
+        name: "ErrorM5",
+        status: 409,
+        codigo: "solicitud_no_disponible",
+        motivo,
+        origen: "documentado",
+      });
+    }
+  );
+
+  it("conserva el 410 oferta_no_vigente del contrato M5 1.5.3", async () => {
+    simularRespuesta(410, {
+      codigo: "oferta_no_vigente",
+      title: "Oferta no vigente",
+    });
+
+    await expect(responderOferta(cuerpo, opciones)).rejects.toMatchObject({
+      name: "ErrorM5",
+      status: 410,
+      codigo: "oferta_no_vigente",
+      origen: "documentado",
+    });
+  });
+
   it("rechaza un 200 cuyo resultado no incluye repetida booleana", async () => {
     simularRespuesta(200, { repetida: "false" });
 

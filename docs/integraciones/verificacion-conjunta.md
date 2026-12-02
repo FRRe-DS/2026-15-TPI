@@ -82,3 +82,42 @@ try {
 | responder con el destinatario | `200` | Pendiente | Pendiente |
 
 **Conclusión T928**: Pendiente de la corrida.
+
+### T929 — `POST /ofertas/{oferta_id}/responder`
+
+**Casos del contrato M5 1.5.3**: `200` con `repetida` falso y verdadero; `409` con
+`solicitud_no_disponible` y `motivo` `ya_asignada`, `solicitud_cancelada` o
+`ya_aceptada`; `410` con `oferta_no_vigente`.
+
+**Verificado de forma estática y con tests**:
+
+- `frontend/src/lib/api.m5.test.ts` conserva los tres `motivo` del 409 y el
+  `codigo` del 410, además de `repetida` verdadero y falso.
+- `frontend/src/components/ListadoSolicitudes.test.tsx` muestra el mensaje
+  normalizado para esos cuatro casos y no reenvía la respuesta.
+- `frontend/src/app/solicitudes/page.test.tsx` clasifica `ya_asignada` y
+  `solicitud_cancelada` como definitivos y `ya_aceptada` como aceptación incierta.
+
+**Corrida pendiente**:
+
+```powershell
+$cuerpo = @{
+  solicitud_id = $solicitud; oferta_id = $oferta
+  conductor_id = $destinatario; respuesta = "aceptado"
+} | ConvertTo-Json
+
+# 200 con repetida=false; repetir el mismo POST debe dar repetida=true
+Invoke-WebRequest -Method Post -Uri "$m5/ofertas/$oferta/responder" `
+  -Headers $headers -ContentType "application/json" -Body $cuerpo
+```
+
+| Caso | Cómo se provoca | Respuesta esperada | Observada | Conclusión |
+|---|---|---|---|---|
+| 200 nueva | primera respuesta del destinatario | `200 {"repetida": false}` | Pendiente | Pendiente |
+| 200 repetida | repetir el mismo POST | `200 {"repetida": true}` | Pendiente | Pendiente |
+| 409 `ya_asignada` | responder una oferta ya asignada a otro conductor | `409` con `motivo: "ya_asignada"` | Pendiente | Pendiente |
+| 409 `solicitud_cancelada` | cancelar la solicitud y responder | `409` con `motivo: "solicitud_cancelada"` | Pendiente | Pendiente |
+| 409 `ya_aceptada` | responder otra vez con distinta decisión | `409` con `motivo: "ya_aceptada"` | Pendiente | Pendiente |
+| 410 `oferta_no_vigente` | responder después de `vence_en` | `410` con `codigo: "oferta_no_vigente"` | Pendiente | Pendiente |
+
+**Conclusión T929**: Pendiente de la corrida.
