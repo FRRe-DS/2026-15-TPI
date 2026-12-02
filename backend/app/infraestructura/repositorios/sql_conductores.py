@@ -9,6 +9,7 @@ from app.aplicacion.puertos.repositorio_conductores import RepositorioConductore
 from app.dominio.conductor import Conductor, EstadoConductor
 from app.dominio.errores import DniDuplicado, NoEncontrado
 from app.dominio.habilitacion import EstadoHabilitacion
+from app.dominio.movimiento import ESTADOS_QUE_SE_MUEVEN
 from app.dominio.vehiculo import TipoServicio, TipoVehiculo
 from app.infraestructura.db.modelos import Conductor as ConductorOrm
 from app.infraestructura.db.modelos import Vehiculo as VehiculoOrm
@@ -18,11 +19,6 @@ from app.infraestructura.repositorios._sesion_sql import flush_aislado
 
 RESTRICCION_DNI_UNICO = "uq_conductor_dni"
 ESTADO_APROBADA = EstadoHabilitacion.APROBADA.value
-ESTADOS_QUE_SE_MUEVEN = (
-    EstadoConductor.CONECTADO.value,
-    EstadoConductor.DISPONIBLE.value,
-    EstadoConductor.OCUPADO.value,
-)
 
 
 def _condicion_de_estado(estado: EstadoConductor) -> ColumnElement[bool]:
@@ -126,7 +122,7 @@ class SqlRepositorioConductores(RepositorioConductores):
         consulta = (
             select(ConductorOrm)
             .where(
-                ConductorOrm.estado.in_(ESTADOS_QUE_SE_MUEVEN),
+                ConductorOrm.estado.in_([estado.value for estado in ESTADOS_QUE_SE_MUEVEN]),
                 ConductorOrm.latitud.is_not(None),
                 ConductorOrm.longitud.is_not(None),
                 ConductorOrm.fecha_act_ubic <= ahora - intervalo,
