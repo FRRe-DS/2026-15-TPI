@@ -51,6 +51,11 @@ const mensajesPorCodigo: Record<string, string> = {
   REQUEST_IN_PROGRESS: "La operación sigue en curso. Consultá el estado antes de continuar.",
 };
 
+/** Errores locales: la petición nunca salió, así que no hay efecto incierto en el servicio. */
+function noSalioLaPeticion(codigo: string | null): boolean {
+  return codigo === "TOKEN_REQUERIDO" || (codigo?.endsWith("_NO_CONFIGURADO") ?? false);
+}
+
 export function normalizarError(error: unknown, origen: ErrorIntegracion["modulo"]): ErrorIntegracion {
   const datos = error instanceof Error
     ? error as Error & { status?: number; codigo?: string; motivo?: string; reintentarDesde?: number }
@@ -71,7 +76,8 @@ export function normalizarError(error: unknown, origen: ErrorIntegracion["modulo
     modulo, status, codigo, mensaje, reintentarDesde,
     ...(modulo === "M5" && typeof datos?.motivo === "string" &&
       /^[a-z_]{1,64}$/.test(datos.motivo) ? { motivo: datos.motivo } : {}),
-    incierto: status === null || status >= 500 || timeout || codigo === "REQUEST_IN_PROGRESS",
+    incierto: !noSalioLaPeticion(codigo) &&
+      (status === null || status >= 500 || timeout || codigo === "REQUEST_IN_PROGRESS"),
   };
 }
 

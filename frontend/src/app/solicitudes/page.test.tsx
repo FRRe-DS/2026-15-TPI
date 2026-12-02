@@ -415,13 +415,52 @@ describe("Página de solicitudes", () => {
     expect(servidores.actualizarEstado).not.toHaveBeenCalled();
   });
 
-  it("una repetición confirmada por M5 no vuelve a escribir en M3", async () => {
+  it("una aceptación repetida confirmada por M5 igual sincroniza OCUPADO en M3 (el PATCH es idempotente)", async () => {
     const servidores = simularServidores();
     servidores.responderOferta.mockResolvedValue({ repetida: true });
     render(await Page());
     fireEvent.click(screen.getByRole("button", { name: /aceptar/i }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(/aceptación anterior/i);
-    expect(servidores.actualizarEstado).not.toHaveBeenCalled();
+    expect(await screen.findByText("OCUPADO")).toBeInTheDocument();
+    expect(servidores.actualizarEstado).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["ya_asignada", "solicitud_cancelada"])(
+    "un 409 definitivo (%s) no deja la oferta bloqueada como decisión incierta",
+    async (motivo) => {
+      const servidores = simularServidores();
+      servidores.responderOferta.mockRejectedValue(
+        new apiM5Module.ErrorM5(409, "Conflicto", { motivo, origen: "documentado" }),
+      );
+      render(await Page());
+      fireEvent.click(screen.getByRole("button", { name: /aceptar/i }));
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(/conflicto/i);
+      expect(screen.queryByRole("button", { name: /consultar aceptación/i })).not.toBeInTheDocument();
+    },
+  );
+
+  it("un 409 ya_aceptada al rechazar se trata como aceptación incierta", async () => {
+    const servidores = simularServidores();
+    servidores.responderOferta.mockRejectedValue(
+      new apiM5Module.ErrorM5(409, "Conflicto", { motivo: "ya_aceptada", origen: "documentado" }),
+    );
+    render(await Page());
+    fireEvent.click(screen.getByRole("button", { name: /rechazar/i }));
+
+    expect(await screen.findByRole("button", { name: /consultar aceptación/i })).toBeInTheDocument();
+  });
+
+  it("un error de configuración de M5 (no salió ninguna petición) no bloquea la oferta", async () => {
+    const servidores = simularServidores();
+    servidores.responderOferta.mockRejectedValue(
+      new apiM5Module.ErrorM5(0, "Falta configurar la URL de M5.", { codigo: "M5_NO_CONFIGURADO" }),
+    );
+    render(await Page());
+    fireEvent.click(screen.getByRole("button", { name: /aceptar/i }));
+
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /consultar/i })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /aceptar/i })).toBeEnabled();
   });
 
   it("distingue la asignación confirmada del estado M3 pendiente y bloquea el reintento real", async () => {
