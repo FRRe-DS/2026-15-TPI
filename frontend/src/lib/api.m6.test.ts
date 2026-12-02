@@ -1,7 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 
-vi.mock("next/dist/compiled/server-only", () => ({}));
-
 import {
   ErrorM6,
   buscarViajePorSolicitud,

@@ -49,7 +49,7 @@ describe("Page (Server Component)", () => {
     expect(apiModule.listarConductores).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("alert")).toBeInTheDocument();
     expect(
-      screen.getByText(/Error de prueba al conectar con la API/)
+      screen.getByText(/M3 no disponible/i)
     ).toBeInTheDocument();
   });
 });

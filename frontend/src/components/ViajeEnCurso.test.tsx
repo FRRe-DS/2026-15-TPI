@@ -4,6 +4,8 @@ import userEvent from "@testing-library/user-event";
 import { ViajeEnCurso, type ViajeDetalle } from "./ViajeEnCurso";
 import { uid } from "../mocks/ids.mock";
 import { MOCK_UBICACION } from "../mocks/conductor.mock";
+import { ErrorApi } from "../lib/api";
+import { normalizarError } from "../lib/errorIntegracion";
 
 const { pushMock } = vi.hoisted(() => ({
   pushMock: vi.fn(),
@@ -33,11 +35,44 @@ afterEach(() => {
 });
 
 describe("ViajeEnCurso (T727)", () => {
-  it("muestra el viaje tras la aceptación con identificador, datos y estado OCUPADO", () => {
-    render(<ViajeEnCurso viaje={viajeEjemplo} />);
+  it.each([
+    [409, "UBICACION_NO_DISPONIBLE", false],
+    [409, "MOTIVO_INVALIDO", false],
+    [409, "REQUEST_IN_PROGRESS", true],
+    [409, "CONFLICT", true],
+    [412, "PRECONDITION_FAILED", true],
+    [422, "IDEMPOTENCY_KEY_REUSED", true],
+    [0, "TIEMPO_AGOTADO", true],
+  ])("reconciliación para el error %i %s", async (status, codigo, requiereConsulta) => {
+    const user = userEvent.setup();
+    const error = normalizarError(new ErrorApi(status, "Detalle interno", codigo), "M6");
+    const registrarLlegada = vi.fn().mockResolvedValue({ ok: false, error, mensaje: error.mensaje });
+    const consultarEstadoReal = vi.fn().mockResolvedValue({ ok: true, estado: "PENDING_ARRIVAL" });
+    render(
+      <ViajeEnCurso viaje={{ ...viajeEjemplo, estado_m6: "PENDING_ARRIVAL" }} modoSimulado={false}
+        registrarLlegada={registrarLlegada} consultarEstadoReal={consultarEstadoReal} />,
+    );
+
+    const llegada = screen.getByRole("button", { name: /registrar llegada/i });
+    await user.click(llegada);
+    expect(await screen.findByRole("alert")).toHaveTextContent(error.mensaje);
+
+    if (requiereConsulta) {
+      expect(llegada).toBeDisabled();
+      await user.click(screen.getByRole("button", { name: /consultar estado en m6/i }));
+      expect(consultarEstadoReal).toHaveBeenCalledOnce();
+      expect(llegada).toBeEnabled();
+    } else {
+      expect(llegada).toBeEnabled();
+      expect(consultarEstadoReal).not.toHaveBeenCalled();
+    }
+  });
+
+  it("muestra el viaje tras la aceptación con identificador, datos y estado inicial del viaje", () => {
+    render(<ViajeEnCurso viaje={viajeEjemplo} modoSimulado etapaInicial="en_curso" />);
 
     expect(screen.getByText(/Viaje #00005521/i)).toBeInTheDocument();
-    expect(screen.getByText("OCUPADO")).toBeInTheDocument();
+    expect(screen.getByText(/estado del viaje: viaje en curso/i)).toBeInTheDocument();
     expect(screen.getByText(/Laura Gómez/i)).toBeInTheDocument();
     expect(screen.getByText(/Av\. San Martín 1540/i)).toBeInTheDocument();
     expect(screen.getByText(/Maipú 850/i)).toBeInTheDocument();
@@ -59,7 +94,7 @@ describe("ViajeEnCurso (T727)", () => {
 
   it("muestra la ubicación actual dentro del viaje", () => {
     render(
-      <ViajeEnCurso viaje={viajeEjemplo} ubicacion={MOCK_UBICACION} />,
+      <ViajeEnCurso viaje={viajeEjemplo} modoSimulado ubicacion={MOCK_UBICACION} />,
     );
 
     expect(screen.getByText("Ubicación actual")).toBeInTheDocument();
@@ -73,7 +108,7 @@ describe("ViajeEnCurso (T727)", () => {
 
   it("«Pasajero subió» cambia el paso mostrado y habilita «Finalizar viaje»", async () => {
     const user = userEvent.setup();
-    render(<ViajeEnCurso viaje={viajeEjemplo} />);
+    render(<ViajeEnCurso viaje={viajeEjemplo} modoSimulado etapaInicial="en_curso" />);
 
     const botonSubio = screen.getByRole("button", { name: /pasajero subió/i });
     const botonFinalizar = screen.getByRole("button", { name: /finalizar viaje/i });
@@ -96,34 +131,8 @@ describe("ViajeEnCurso (T727)", () => {
     expect(botonFinalizar).toBeEnabled();
   });
 
-  it("«Finalizar viaje» pide DISPONIBLE y vuelve a las solicitudes", async () => {
-    const user = userEvent.setup();
-    const finalizarViajeMock = vi.fn().mockResolvedValue(undefined);
-
-    render(
-      <ViajeEnCurso
-        viaje={viajeEjemplo}
-        finalizarViaje={finalizarViajeMock}
-      />
-    );
-
-    const botonSubio = screen.getByRole("button", { name: /pasajero subió/i });
-    await user.click(botonSubio);
-
-    const botonFinalizar = screen.getByRole("button", { name: /finalizar viaje/i });
-    expect(botonFinalizar).toBeEnabled();
-
-    await user.click(botonFinalizar);
-
-    await waitFor(() => {
-      expect(finalizarViajeMock).toHaveBeenCalledTimes(1);
-    });
-    expect(finalizarViajeMock).toHaveBeenCalledWith({ estado: "DISPONIBLE" });
-    expect(pushMock).toHaveBeenCalledWith("/solicitudes");
-  });
-
   it("nunca utiliza el texto «quedar disponible» en los botones", () => {
-    render(<ViajeEnCurso viaje={viajeEjemplo} />);
+    render(<ViajeEnCurso viaje={viajeEjemplo} modoSimulado etapaInicial="en_curso" />);
 
     expect(screen.queryByText(/quedar disponible/i)).not.toBeInTheDocument();
     expect(
@@ -141,6 +150,8 @@ describe("ViajeEnCurso (T727)", () => {
     render(
       <ViajeEnCurso
         viaje={viajeEjemplo}
+        modoSimulado
+        etapaInicial="en_curso"
         finalizarViaje={finalizarViajeMock}
       />
     );
@@ -156,13 +167,13 @@ describe("ViajeEnCurso (T727)", () => {
   });
 
   it("muestra el estado de carga", () => {
-    render(<ViajeEnCurso cargando />);
+    render(<ViajeEnCurso modoSimulado cargando />);
 
     expect(screen.getByRole("status")).toHaveTextContent(/cargando viaje en curso/i);
   });
 
   it("muestra el estado de error", () => {
-    render(<ViajeEnCurso error="No se pudo cargar el viaje en curso" />);
+    render(<ViajeEnCurso modoSimulado error="No se pudo cargar el viaje en curso" />);
 
     expect(screen.getByRole("alert")).toHaveTextContent(
       /No se pudo cargar el viaje en curso/i
@@ -170,7 +181,7 @@ describe("ViajeEnCurso (T727)", () => {
   });
 
   it("muestra el estado vacío «Sin viaje en curso» cuando no hay viaje", () => {
-    render(<ViajeEnCurso viaje={null} />);
+    render(<ViajeEnCurso modoSimulado viaje={null} />);
 
     expect(screen.getByText(/Sin viaje en curso/i)).toBeInTheDocument();
     expect(

@@ -10,7 +10,8 @@ import {
 import { NOMBRE_COOKIE_SESION, leerSesion } from "../../lib/sesion";
 import { MOCK_ESTADOS_CONDUCTOR } from "../../mocks/conductor.mock";
 import { MOCK_CONDUCTORES } from "../../mocks/conductores.mock";
-import { ControlEstado } from "../../components/ControlEstado";
+import { mensajeErrorIntegracion, normalizarError } from "../../lib/errorIntegracion";
+import { ControlEstado, type ResultadoCambiarEstado } from "../../components/ControlEstado";
 import type {
   ConductorConUbicacion,
   EstadoConductor,
@@ -29,9 +30,9 @@ let mockEstadoActual: EstadoConductor = {
 
 async function cambiarEstadoMock(
   nuevoEstado: EstadoOperativoPedible
-): Promise<EstadoConductor> {
+): Promise<ResultadoCambiarEstado> {
   if (mockEstadoActual.estado === "OCUPADO" && nuevoEstado === "DISPONIBLE") {
-    throw transicionOcupadoADisponible();
+    return { ok: false, error: normalizarError(transicionOcupadoADisponible(), "M3") };
   }
 
   mockEstadoActual = {
@@ -39,7 +40,7 @@ async function cambiarEstadoMock(
     estado: nuevoEstado,
     actualizado: new Date().toISOString(),
   };
-  return mockEstadoActual;
+  return { ok: true, estado: mockEstadoActual };
 }
 
 function transicionOcupadoADisponible(): ErrorApi {
@@ -52,7 +53,7 @@ function transicionOcupadoADisponible(): ErrorApi {
 
 async function cambiarEstado(
   nuevoEstado: EstadoOperativoPedible
-): Promise<EstadoConductor> {
+): Promise<ResultadoCambiarEstado> {
   "use server";
 
   if (usaMocks()) {
@@ -67,18 +68,17 @@ async function cambiarEstado(
     redirect("/login");
   }
 
-  if (nuevoEstado === "DISPONIBLE") {
-    const actual = await obtenerEstado(sesion.idConductor, { token });
-    if (actual.estado === "OCUPADO") {
-      throw transicionOcupadoADisponible();
+  try {
+    if (nuevoEstado === "DISPONIBLE") {
+      const actual = await obtenerEstado(sesion.idConductor, { token });
+      if (actual.estado === "OCUPADO") throw transicionOcupadoADisponible();
     }
-  }
 
-  return actualizarEstado(
-    sesion.idConductor,
-    { estado: nuevoEstado },
-    { token }
-  );
+    const estado = await actualizarEstado(sesion.idConductor, { estado: nuevoEstado }, { token });
+    return { ok: true, estado };
+  } catch (err) {
+    return { ok: false, error: normalizarError(err, "M3") };
+  }
 }
 
 export default async function Page() {
@@ -105,13 +105,13 @@ export default async function Page() {
     try {
       estado = await obtenerEstado(sesion.idConductor, { token });
     } catch (err: unknown) {
-      error = err instanceof Error ? err.message : String(err);
+      error = mensajeErrorIntegracion(normalizarError(err, "M3"));
     }
 
     try {
       perfil = await obtenerConductor(sesion.idConductor, { token });
     } catch (err: unknown) {
-      errorPuntaje = err instanceof Error ? err.message : String(err);
+      errorPuntaje = mensajeErrorIntegracion(normalizarError(err, "M3"));
     }
   }
 
