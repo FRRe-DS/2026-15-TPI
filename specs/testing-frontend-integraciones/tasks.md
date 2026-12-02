@@ -69,10 +69,10 @@
 
 **Antes de empezar**: `ViajeEnCurso.test.tsx` prueba la calificación de forma indirecta desde la página; el corte de 500 puntos de código está en `ViajeEnCurso.tsx:349` y el `fieldset` se deshabilita en `:653`.
 
-- [ ] T922 [US2] Red: el corte a 500 puntos de código en el cliente, en modo real (`"👍".repeat(501)`), no llama a `calificarClienteReal`.
-- [ ] T923 [US2] Red: `datos === null` en la acción, y respuesta de M3 con `comentario_cli: null` sin comentario enviado.
-- [ ] T924 [US2] Red: un caso con `modoSimulado={false}` y `estado_m6: "COMPLETED"` que cubra conflicto, bloqueo y reenvío (hoy todo se prueba de forma indirecta desde la página).
-- [ ] T925 [US2] Red: `calificacionIncierta` y `bloqueoCalificacionHasta` bloquean el formulario; el test "permite reenviar los mismos datos" debe fallar si se quita el `disabled` del `fieldset`.
+- [x] T922 [US2] Red: el corte a 500 puntos de código en el cliente, en modo real (`"👍".repeat(501)`), no llama a `calificarClienteReal`.
+- [x] T923 [US2] Red: `datos === null` en la acción, y respuesta de M3 con `comentario_cli: null` sin comentario enviado.
+- [x] T924 [US2] Red: un caso con `modoSimulado={false}` y `estado_m6: "COMPLETED"` que cubra conflicto, bloqueo y reenvío (hoy todo se prueba de forma indirecta desde la página).
+- [x] T925 [US2] Red: `calificacionIncierta` y `bloqueoCalificacionHasta` bloquean el formulario; el test "permite reenviar los mismos datos" debe fallar si se quita el `disabled` del `fieldset`.
 
 **Criterio independiente**: `npm test -- src/components/ViajeEnCurso.test.tsx` pasa y T925 falla al quitar el `disabled`.
 
