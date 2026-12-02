@@ -2,7 +2,9 @@ import React from "react";
 import Link from "next/link";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { ErrorApi, listarSolicitudes } from "../../lib/api";
+import { ErrorApi, actualizarEstado, listarSolicitudes } from "../../lib/api";
+import { responderOferta, type CuerpoRespuestaOferta } from "../../lib/api.m5";
+import { obtenerCredencialM5 } from "../../lib/credencialM5";
 import { NOMBRE_COOKIE_SESION, leerSesion } from "../../lib/sesion";
 import { MOCK_SOLICITUDES } from "../../mocks/conductor.mock";
 import { ListadoSolicitudes } from "../../components/ListadoSolicitudes";
@@ -14,25 +16,25 @@ import type {
 
 export const dynamic = "force-dynamic";
 
-type ResponderM5Stub = (
-  oferta_id: string,
-  cuerpo: RespuestaOfertaRequest,
-) => Promise<unknown>;
-
-type ActualizarM3Stub = (
-  idConductor: string,
-  cambios: { estado: "OCUPADO" },
-  opciones: { token: string },
-) => Promise<unknown>;
-
-/** Puentes deterministas para T008. No son el cliente M5 de T009 ni la integración real de T011. */
-function obtenerStub<T>(nombre: string): T | null {
-  const valor = (globalThis as unknown as Record<string, unknown>)[nombre];
-  return typeof valor === "function" ? (valor as T) : null;
-}
-
 function mensajeDe(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+function aCuerpoM5(
+  oferta_id: string,
+  cuerpo: RespuestaOfertaRequest,
+  conductor_id: string,
+): CuerpoRespuestaOferta {
+  return {
+    solicitud_id: cuerpo.solicitud_id,
+    oferta_id,
+    conductor_id,
+    respuesta: cuerpo.respuesta,
+  };
+}
+
+function mensajeErrorM3(error: unknown): string {
+  return `Asignación confirmada por M5. El estado operativo en M3 sigue pendiente de sincronización: ${mensajeDe(error)}`;
 }
 
 function usaMocks(): boolean {
@@ -87,21 +89,17 @@ async function responder(
     redirect("/login");
   }
 
-  const responderM5 = obtenerStub<ResponderM5Stub>("__responderOfertaM5");
-  if (!responderM5) {
-    throw new ErrorApi(
-      501,
-      "La respuesta en M5 sigue pendiente de autorización (T002).",
-      "M5_NO_CONECTADO",
-    );
-  }
+  const credencialM5 = obtenerCredencialM5();
 
-  await responderM5(oferta_id, cuerpo);
+  await responderOferta(
+    aCuerpoM5(oferta_id, cuerpo, sesion.idConductor),
+    credencialM5,
+  );
 
   const base = {
     oferta_id,
     solicitud_id: cuerpo.solicitud_id,
-    id_conductor: cuerpo.id_conductor,
+    id_conductor: sesion.idConductor,
     respuesta: cuerpo.respuesta,
   };
 
@@ -109,35 +107,33 @@ async function responder(
     return { ...base, estado: "RECHAZADO" };
   }
 
-  const actualizarM3 = obtenerStub<ActualizarM3Stub>("__actualizarEstadoM3");
-  if (!actualizarM3) {
-    throw new ErrorApi(
-      501,
-      "La actualización del estado en M3 sigue pendiente de la integración (T011).",
-      "M3_NO_CONECTADO",
-    );
-  }
-
   try {
-    await actualizarM3(sesion.idConductor, { estado: "OCUPADO" }, { token });
+    await actualizarEstado(sesion.idConductor, { estado: "OCUPADO" }, { token });
     return { ...base, estado: "OCUPADO" };
   } catch (err: unknown) {
-    // M5 ya conservó la asignación: no se vuelve a responder, solo se reintenta M3.
+    // M5 ya conservó la asignación. M3 no debe mostrarse como OCUPADO: el
+    // estado operativo sigue pendiente y se puede reintentar la sincronización.
     return {
       ...base,
-      estado: "OCUPADO",
-      error_estado: `No se pudo actualizar el estado en M3: ${mensajeDe(err)}`,
+      estado: "ACEPTADO",
+      error_estado: mensajeErrorM3(err),
     };
   }
 }
 
 async function reintentarActualizacion(
   oferta_id: string,
+  solicitud_id: string,
 ): Promise<ResultadoResponderOferta> {
   "use server";
 
   if (usaMocks()) {
-    return { oferta_id, estado: "OCUPADO", error_estado: null };
+    return {
+      oferta_id,
+      solicitud_id,
+      estado: "OCUPADO",
+      error_estado: null,
+    };
   }
 
   const token = (await cookies()).get(NOMBRE_COOKIE_SESION)?.value;
@@ -146,31 +142,15 @@ async function reintentarActualizacion(
     redirect("/login");
   }
 
-  const actualizarM3 = obtenerStub<ActualizarM3Stub>("__actualizarEstadoM3");
-  if (!actualizarM3) {
-    throw new ErrorApi(
-      501,
-      "La actualización del estado en M3 sigue pendiente de la integración (T011).",
-      "M3_NO_CONECTADO",
-    );
-  }
-
-  try {
-    await actualizarM3(sesion.idConductor, { estado: "OCUPADO" }, { token });
-    return {
-      oferta_id,
-      id_conductor: sesion.idConductor,
-      estado: "OCUPADO",
-      error_estado: null,
-    };
-  } catch (err: unknown) {
-    return {
-      oferta_id,
-      id_conductor: sesion.idConductor,
-      estado: "OCUPADO",
-      error_estado: `No se pudo actualizar el estado en M3: ${mensajeDe(err)}`,
-    };
-  }
+  // El POST de aceptación de M5 no sirve como consulta: puede crear una nueva
+  // aceptación y `repetida` no acredita que la asignación siga vigente. Hasta
+  // contar con una verificación autorizada y una recuperación segura, el
+  // reintento real queda bloqueado incluso si T002 se resuelve.
+  throw new ErrorApi(
+    501,
+    "El reintento de sincronización con M3 está bloqueado hasta contar con una verificación autorizada de la asignación vigente y una estrategia segura de recuperación.",
+    "REINTENTO_NO_HABILITADO",
+  );
 }
 
 export default async function Page() {
