@@ -48,6 +48,7 @@ ENTREGADO = ResultadoEnvio(Veredicto.ENTREGADO)
 REINTENTAR = ResultadoEnvio(Veredicto.REINTENTAR, "503")
 RECHAZADO = ResultadoEnvio(Veredicto.RECHAZADO, "422")
 DESCARTADO = ResultadoEnvio(Veredicto.DESCARTADO, "409 timestamp anterior")
+M4_SIN_ESTADO = ResultadoEnvio(Veredicto.REINTENTAR, "404", m4_sin_estado=True)
 
 
 @pytest.fixture
@@ -232,3 +233,53 @@ def test_el_resultado_de_un_aviso_reemplazado_durante_el_envio_no_pisa_al_nuevo(
     [aviso] = _avisos(uow)
     assert aviso.estado is EstadoAviso.PENDIENTE
     assert aviso.contenido == {"connected": True, "available": False}
+
+
+def _guardar_conductor(uow, conductor: Conductor) -> None:
+    uow.conductores.guardar(conductor)
+    uow.commit()
+
+
+def test_si_m4_no_tiene_al_conductor_la_ubicacion_reencola_su_estado_operativo(uow, reloj) -> None:
+    conductor = _conductor()
+    conductor.estado = EstadoConductor.DISPONIBLE
+    _guardar_conductor(uow, conductor)
+    _encolar(uow, aviso_de_ubicacion(conductor))
+
+    _caso(uow, ClienteM4Guionado(M4_SIN_ESTADO), reloj).ejecutar()
+
+    por_tipo = {a.tipo: a for a in _avisos(uow)}
+    ubicacion = por_tipo[TipoAviso.UBICACION]
+    assert (ubicacion.estado, ubicacion.intentos) == (EstadoAviso.PENDIENTE, 1)
+    estado_operativo = por_tipo[TipoAviso.ESTADO_OPERATIVO]
+    assert estado_operativo.estado is EstadoAviso.PENDIENTE
+    assert estado_operativo.contenido == {"connected": True, "available": True}
+    assert estado_operativo.ocurrido_en == AHORA
+
+
+def test_un_reintento_comun_de_la_ubicacion_no_encola_el_estado_operativo(uow, reloj) -> None:
+    conductor = _conductor()
+    _guardar_conductor(uow, conductor)
+    _encolar(uow, aviso_de_ubicacion(conductor))
+
+    _caso(uow, ClienteM4Guionado(REINTENTAR), reloj).ejecutar()
+
+    assert [a.tipo for a in _avisos(uow)] == [TipoAviso.UBICACION]
+
+
+def test_al_pedir_la_parada_deja_sin_tocar_los_avisos_que_faltan(uow, reloj) -> None:
+    for numero in (1, 2, 3):
+        conductor = _conductor(numero)
+        _encolar(uow, aviso_de_estado_operativo(conductor, AHORA))
+    parada: list[bool] = []
+    cliente = ClienteM4Guionado()
+    cliente.al_enviar = lambda aviso: parada.append(True)
+
+    _caso(uow, cliente, reloj, debe_detenerse=lambda: bool(parada)).ejecutar()
+
+    assert len(cliente.enviados) == 1
+    pendientes = [
+        a for numero in (1, 2, 3) for a in _avisos(uow, numero) if a.estado is EstadoAviso.PENDIENTE
+    ]
+    assert len(pendientes) == 2
+    assert all(a.intentos == 0 for a in pendientes)

@@ -97,7 +97,10 @@ class ActualizarEstadoConductor:
         return vehiculo
 
     def _asignar_ubicacion_simulada(self, conductor: Conductor, ahora: datetime) -> None:
-        if not conductor.tiene_ubicacion:
+        if conductor.tiene_ubicacion:
+            # Conserva el punto de antes, pero con la fecha de ahora: la anterior ya venció para M4.
+            conductor.fijar_ubicacion(conductor.latitud, conductor.longitud, ahora)
+        else:
             conductor.fijar_ubicacion(self._latitud_simulada, self._longitud_simulada, ahora)
 
 

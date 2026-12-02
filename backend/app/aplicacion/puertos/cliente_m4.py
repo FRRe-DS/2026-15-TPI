@@ -20,6 +20,9 @@ class Veredicto(Enum):
 class ResultadoEnvio:
     veredicto: Veredicto
     detalle: str = ""
+    # M4 respondió que no conoce al conductor: perdió su proyección y hay que reenviarle el
+    # estado operativo, que es lo que M4 pide antes de aceptar una ubicación.
+    m4_sin_estado: bool = False
 
 
 class ClienteM4(ABC):

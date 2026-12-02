@@ -4,7 +4,7 @@ El aviso se guarda en la misma transacción que el cambio: si el cambio falla no
 si se confirma el aviso queda pendiente aunque M4 esté caído.
 """
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from app.aplicacion.casos_de_uso.actualizar_estado_conductor import ActualizarEstadoConductor
@@ -75,6 +75,27 @@ def test_conectarse_avisa_el_estado_y_la_ubicacion_asignada(uow, actualizar) -> 
             },
         ),
     ]
+
+
+def test_reconectarse_sin_coordenadas_avisa_la_ubicacion_renovada(uow, actualizar) -> None:
+    conductor = sembrar_conductor(
+        uow,
+        estado=DESCONECTADO,
+        latitud=-27.40,
+        longitud=-58.90,
+        fecha_act_ubic=AHORA - timedelta(hours=1),
+    )
+
+    actualizar.ejecutar(id_conductor=conductor.id, estado=CONECTADO)
+
+    assert _avisos(uow, conductor.id)[-1] == (
+        TipoAviso.UBICACION,
+        {
+            "latitud": -27.40,
+            "longitud": -58.90,
+            "timestamp_ubicacion": "2026-12-01T15:04:05.123456Z",
+        },
+    )
 
 
 def test_el_aviso_de_estado_lleva_el_instante_del_cambio(uow, actualizar) -> None:

@@ -38,5 +38,13 @@ class RepositorioAvisosM4(ABC):
         """
 
     @abstractmethod
+    def purgar_cerrados(self, *, estados_antes_de: datetime, ubicaciones_antes_de: datetime) -> int:
+        """Borra los avisos que ya no están pendientes y ocurrieron antes del límite de su tipo.
+
+        Los de estado operativo se juzgan con `estados_antes_de` y los de ubicación con
+        `ubicaciones_antes_de`. Nunca toca un pendiente. Devuelve cuántos borró.
+        """
+
+    @abstractmethod
     def listar_por_conductor(self, id_conductor: UUID) -> list[AvisoM4]:
-        """Todos los avisos del conductor, en cualquier estado, del más viejo al más nuevo."""
+        """Avisos del conductor en cualquier estado, del más viejo al más nuevo (diagnóstico)."""

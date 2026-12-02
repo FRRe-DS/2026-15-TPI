@@ -19,7 +19,7 @@ from app.aplicacion.puertos.repositorio_habilitaciones import (
 from app.aplicacion.puertos.repositorio_solicitudes import RepositorioSolicitudes
 from app.aplicacion.puertos.repositorio_vehiculos import RepositorioVehiculos
 from app.aplicacion.puertos.unidad_de_trabajo import UnidadDeTrabajo
-from app.dominio.aviso_m4 import AvisoM4, EstadoAviso
+from app.dominio.aviso_m4 import AvisoM4, EstadoAviso, TipoAviso
 from app.dominio.calificacion import Calificacion, CalificacionCliente
 from app.dominio.conductor import Conductor, EstadoConductor
 from app.dominio.documento import Documento
@@ -334,6 +334,20 @@ class RepositorioAvisosM4EnMemoria(RepositorioAvisosM4):
         self._estado.avisos_m4[aviso.id] = copy.copy(aviso)
         self._estado.reservas_avisos_m4.pop(aviso.id, None)
         return True
+
+    def purgar_cerrados(self, *, estados_antes_de: datetime, ubicaciones_antes_de: datetime) -> int:
+        limites = {
+            TipoAviso.ESTADO_OPERATIVO: estados_antes_de,
+            TipoAviso.UBICACION: ubicaciones_antes_de,
+        }
+        a_borrar = [
+            aviso.id
+            for aviso in self._estado.avisos_m4.values()
+            if aviso.estado is not EstadoAviso.PENDIENTE and aviso.ocurrido_en < limites[aviso.tipo]
+        ]
+        for id_aviso in a_borrar:
+            del self._estado.avisos_m4[id_aviso]
+        return len(a_borrar)
 
     def listar_por_conductor(self, id_conductor: UUID) -> list[AvisoM4]:
         avisos = [a for a in self._estado.avisos_m4.values() if a.id_conductor == id_conductor]
