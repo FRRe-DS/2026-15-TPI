@@ -360,7 +360,6 @@ export function ListadoSolicitudes({
         const esperaIndicada = (fallo?.fallo.reintentarDesde ?? 0) > ahora;
         const decisionIncierta = fallo?.decisionIncierta;
         const esperaM3 = fallosEstado[actual.oferta_id]?.reintentarDesde;
-        const consultarAceptacion = modoReal && actual.estado === "ACEPTADO" && !!actual.error_estado;
         const reintentandoEsta = reintentando === actual.oferta_id;
 
         return (
@@ -449,17 +448,7 @@ export function ListadoSolicitudes({
               <p>La espera hasta las {new Date(esperaM3).toLocaleTimeString("es-AR")} aplica a M3.</p>
             )}
 
-            {consultarAceptacion && (
-              <button
-                type="button"
-                className={styles.reintentar}
-                onClick={() => router.push(`/viaje?oferta=${encodeURIComponent(actual.oferta_id)}`)}
-              >
-                Consultar aceptación
-              </button>
-            )}
-
-            {!modoReal && actual.estado === "ACEPTADO" &&
+            {actual.estado === "ACEPTADO" &&
               actual.error_estado &&
               reintentarActualizacion && (
                 <div className={styles.acciones}>
@@ -468,7 +457,7 @@ export function ListadoSolicitudes({
                     className={`${styles.reintentar} ${styles.aceptar}`}
                     aria-label={`Reintentar actualización de la solicitud ${idCorto(actual.oferta_id)}`}
                     onClick={() => reintentar(actual)}
-                    disabled={reintentandoEsta}
+                    disabled={reintentandoEsta || (esperaM3 ?? 0) > ahora}
                   >
                     Reintentar actualización
                   </button>

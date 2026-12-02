@@ -6,6 +6,8 @@ import { redirect } from "next/navigation";
 import { ErrorApi, actualizarEstado, listarSolicitudes } from "../../lib/api";
 import { consultarRespuestaOfertaM5, responderOferta, type CuerpoRespuestaOferta } from "../../lib/api.m5";
 import { obtenerCredencialM5 } from "../../lib/credencialM5";
+import { verificarOfertaAceptadaM5 } from "../../lib/credencialM6";
+import { mismoUuid } from "../../lib/ids";
 import { NOMBRE_COOKIE_SESION, leerSesion } from "../../lib/sesion";
 import { MOCK_SOLICITUDES } from "../../mocks/conductor.mock";
 import { ListadoSolicitudes } from "../../components/ListadoSolicitudes";
@@ -83,6 +85,42 @@ async function responderMock(
   };
 }
 
+const ESTADO_PENDIENTE_M3 =
+  "Asignación confirmada por M5. El estado operativo en M3 sigue pendiente de sincronización.";
+
+/**
+ * Pasa al conductor a OCUPADO en M3 tras una aceptación ya confirmada. Si M3
+ * falla o no confirma, la oferta queda ACEPTADA con el fallo normalizado para
+ * poder reintentar sin volver a escribir en M5.
+ */
+async function sincronizarOcupado(
+  token: string,
+  idConductor: string,
+  base: Pick<Solicitud, "oferta_id" | "solicitud_id" | "id_conductor" | "respuesta">,
+): Promise<ResultadoResponderOferta> {
+  try {
+    const estado = await actualizarEstado(idConductor, { estado: "OCUPADO" }, { token });
+    if (estado?.estado !== "OCUPADO") {
+      throw new ErrorApi(502, "M3 no confirmó OCUPADO.", "RESPUESTA_INCONSISTENTE");
+    }
+    return { ...base, estado: "OCUPADO" };
+  } catch (err: unknown) {
+    return aceptadaConFallo(base, normalizarError(err, "M3"));
+  }
+}
+
+function aceptadaConFallo(
+  base: Pick<Solicitud, "oferta_id" | "solicitud_id" | "id_conductor" | "respuesta">,
+  falloEstado: ErrorIntegracion,
+): ResultadoResponderOferta {
+  return {
+    ...base,
+    estado: "ACEPTADO",
+    falloEstado,
+    error_estado: `${ESTADO_PENDIENTE_M3} ${falloEstado.mensaje}`,
+  };
+}
+
 async function responder(
   oferta_id: string,
   cuerpo: RespuestaOfertaRequest,
@@ -127,21 +165,7 @@ async function responder(
     return { ...base, estado: "RECHAZADO" };
   }
 
-  try {
-    const estado = await actualizarEstado(sesion.idConductor, { estado: "OCUPADO" }, { token });
-    if (estado?.estado !== "OCUPADO") {
-      throw new ErrorApi(502, "M3 no confirmó OCUPADO.", "RESPUESTA_INCONSISTENTE");
-    }
-    return { ...base, estado: "OCUPADO" };
-  } catch (err: unknown) {
-    const falloEstado = normalizarError(err, "M3");
-    return {
-      ...base,
-      estado: "ACEPTADO",
-      falloEstado,
-      error_estado: `Asignación confirmada por M5. El estado operativo en M3 sigue pendiente de sincronización. ${falloEstado.mensaje}`,
-    };
-  }
+  return sincronizarOcupado(token, sesion.idConductor, base);
 }
 
 async function consultarRespuesta(
@@ -198,15 +222,26 @@ async function reintentarActualizacion(
     redirect("/login");
   }
 
-  // El POST de aceptación de M5 no sirve como consulta: puede crear una nueva
-  // aceptación y `repetida` no acredita que la asignación siga vigente. Hasta
-  // contar con una verificación autorizada y una recuperación segura, el
-  // reintento real queda bloqueado incluso si T002 se resuelve.
-  throw new ErrorApi(
-    501,
-    "El reintento de sincronización con M3 está bloqueado hasta contar con una verificación autorizada de la asignación vigente y una estrategia segura de recuperación.",
-    "REINTENTO_NO_HABILITADO",
-  );
+  const base = { oferta_id, solicitud_id, id_conductor: sesion.idConductor, respuesta: "aceptado" as const };
+
+  // La aceptación ya está en M5: solo se la lee para comprobar que sigue siendo
+  // de este conductor y de esta solicitud. Nunca se vuelve a enviar.
+  try {
+    const aceptada = await verificarOfertaAceptadaM5(oferta_id, sesion.idConductor);
+    if (!aceptada || !mismoUuid(aceptada.oferta_id, oferta_id) ||
+      !mismoUuid(aceptada.id_conductor, sesion.idConductor) ||
+      !mismoUuid(aceptada.solicitud_id, solicitud_id)) {
+      throw new ErrorApi(
+        409,
+        "M5 no confirma que esta oferta esté aceptada por vos.",
+        "ACEPTACION_NO_VERIFICADA",
+      );
+    }
+  } catch (err: unknown) {
+    return aceptadaConFallo(base, normalizarError(err, "M5"));
+  }
+
+  return sincronizarOcupado(token, sesion.idConductor, base);
 }
 
 export default async function Page() {

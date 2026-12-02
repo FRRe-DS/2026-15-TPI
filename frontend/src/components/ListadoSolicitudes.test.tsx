@@ -234,41 +234,47 @@ describe("ListadoSolicitudes con ofertas M3 3.0.1", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("conserva la sincronización pendiente si el reintento real está bloqueado", async () => {
+  it("en modo real ofrece reintentar contra M3 y no manda a /viaje", async () => {
+    const reintentar = crearReintentar().mockResolvedValue({
+      oferta_id: uid(341),
+      solicitud_id: uid(741),
+      estado: "OCUPADO",
+      error_estado: null,
+    });
+    const aceptada = {
+      ...crearOferta(341, "PENDIENTE", "2026-11-13T12:00:30Z"),
+      estado: "ACEPTADO",
+      hora_rta: "2026-11-13T11:59:59Z",
+      error_estado: "Asignación confirmada por M5. El estado operativo en M3 sigue pendiente de sincronización.",
+    } as Solicitud;
+
+    render(<ListadoSolicitudes modoReal solicitudes={[aceptada]} reintentarActualizacion={reintentar} />);
+
+    expect(screen.queryByRole("button", { name: /consultar aceptación/i })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /reintentar actualización/i }));
+
+    await waitFor(() => expect(reintentar).toHaveBeenCalledWith(uid(341), uid(741)));
+    await waitFor(() => expect(screen.getByText("OCUPADO")).toBeInTheDocument());
+  });
+
+  it("conserva la sincronización pendiente si el reintento falla", async () => {
     const reintentar = crearReintentar().mockRejectedValue(
-      new ErrorApi(
-        501,
-        "El reintento de sincronización con M3 está bloqueado.",
-        "REINTENTO_NO_HABILITADO",
-      ),
+      new ErrorApi(503, "M3 no disponible", "SERVICIO_NO_DISPONIBLE"),
     );
     const aceptada = {
       ...crearOferta(341, "PENDIENTE", "2026-11-13T12:00:30Z"),
       estado: "ACEPTADO",
       hora_rta: "2026-11-13T11:59:59Z",
-      error_estado:
-        "Asignación confirmada por M5. El estado operativo en M3 sigue pendiente de sincronización.",
+      error_estado: "Asignación confirmada por M5. El estado operativo en M3 sigue pendiente de sincronización.",
     } as Solicitud;
 
-    render(
-      <ListadoSolicitudes
-        solicitudes={[aceptada]}
-        reintentarActualizacion={reintentar}
-      />,
-    );
+    render(<ListadoSolicitudes solicitudes={[aceptada]} reintentarActualizacion={reintentar} />);
 
-    fireEvent.click(
-      screen.getByRole("button", { name: /reintentar actualización/i }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: /reintentar actualización/i }));
 
-    expect(
-      await screen.findByText(/reintento de sincronización con M3 está bloqueado/i),
-    ).toBeInTheDocument();
+    expect(await screen.findByText(/M3 no disponible/i)).toBeInTheDocument();
     expect(screen.getByText("ACEPTADO")).toBeInTheDocument();
-    expect(screen.queryByText("OCUPADO")).not.toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: /reintentar actualización/i }),
-    ).toBeEnabled();
+    expect(screen.getByRole("button", { name: /reintentar actualización/i })).toBeEnabled();
   });
 
   it("mantiene el estado PENDIENTE y el error cuando M5 responde 503", async () => {
