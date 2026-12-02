@@ -155,3 +155,44 @@ Invoke-RestMethod -Method Get `
 | URL real del entorno conjunto | confirmada | Pendiente | Pendiente |
 
 **Conclusión T930**: Pendiente de la corrida.
+
+## PR 6 — M6: viajes, idempotencia y tarifa
+
+### T931 — `requestId` del viaje igual al `solicitud_id` de M3
+
+**Supuesto a confirmar**: `Trip.requestId` es el mismo `solicitud_id` que M3
+entrega en la oferta; es la base de la correlación oferta → viaje.
+
+**Verificado de forma estática y con tests**:
+
+- `frontend/src/lib/api.m6.ts` correlaciona solo por coincidencia exacta entre
+  `requestId` y `solicitud_id`, sin usar el `tripId` de la oferta.
+- `frontend/src/lib/api.m6.test.ts` cubre la coincidencia exacta, el recorrido de
+  páginas, las mayúsculas y el fallo cerrado ante ambigüedad.
+- `frontend/src/app/viaje/page.tsx` exige además que `driverId` sea el conductor
+  autenticado antes de mostrar el viaje.
+
+**Preparación**:
+
+```powershell
+$m6 = "http://<host-m6>:<puerto>/api/v1"
+$h6 = @{ Authorization = "Bearer $env:M6_DRIVER_TOKEN"; Accept = "application/json" }
+$tripId = "<tripId>"
+$solicitudM3 = "<solicitud_id de la oferta aceptada>"
+```
+
+**Corrida pendiente**:
+
+```powershell
+$viaje = Invoke-RestMethod -Method Get -Uri "$m6/trips/$tripId" -Headers $h6
+$viaje.requestId   # comparar con $solicitudM3
+$viaje.driverId    # comparar con el id_conductor de la sesión
+```
+
+| Caso | Respuesta esperada | Observada | Conclusión |
+|---|---|---|---|
+| `Trip.requestId` contra el `solicitud_id` de M3 | iguales | Pendiente | Pendiente |
+| `Trip.driverId` contra el `id_conductor` de la sesión | iguales | Pendiente | Pendiente |
+| detalle contra el resumen de `GET /trips` | mismo `tripId` | Pendiente | Pendiente |
+
+**Conclusión T931**: Pendiente de la corrida.
