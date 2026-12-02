@@ -45,8 +45,8 @@ export async function obtenerToken(opciones?: ObtenerTokenOpciones): Promise<str
 
   const endpoint = `${keycloakUrl}/realms/${realm}/protocol/openid-connect/token`;
 
-  // El cliente público de password grant (`m3-desarrollo`) no lleva secreto;
-  // el cliente local `m3-api` sí. `m3-front` no se usa en este flujo.
+  // Los clientes confidenciales `m3-api` (local) y `m3-bff` (realm compartido)
+  // llevan secreto. `m3-front` (PKCE) no se usa en este flujo.
   const body = new URLSearchParams({
     grant_type: "password",
     client_id: clientId,

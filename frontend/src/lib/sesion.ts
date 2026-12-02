@@ -96,10 +96,10 @@ export async function iniciarSesion(
     throw new ErrorAutenticacion("Falta configurar el cliente de Keycloak.");
   }
 
-  // `m3-desarrollo` es el cliente público de password grant del realm
-  // compartido; `m3-front` es el cliente público de Authorization Code + PKCE
-  // S256 y no se usa en este login server-side. El cliente local `m3-api` sí
-  // lleva secreto. Se omite el campo cuando está vacío.
+  // El realm compartido usa el cliente confidencial `m3-bff` para este login
+  // server-side; `m3-front` (Authorization Code + PKCE S256) no se usa acá.
+  // El cliente local `m3-api` también lleva secreto. Se omite el campo cuando
+  // está vacío para no enviar un secreto vacío.
   const cuerpo = new URLSearchParams({
     grant_type: "password",
     client_id: clientId,

@@ -37,7 +37,7 @@ describe("obtenerCredencialM5", () => {
     limpiarCacheCredencialM5();
     vi.stubEnv("M5_KEYCLOAK_URL", "http://keycloak.test:8080");
     vi.stubEnv("M5_KEYCLOAK_REALM", "ds-2026-realm");
-    vi.stubEnv("M5_CLIENT_ID", "grupo-02");
+    vi.stubEnv("M5_CLIENT_ID", "grupo-15");
     vi.stubEnv("M5_CLIENT_SECRET", "secreto-de-servicio");
     vi.stubEnv("M5_AUDIENCE", "grupo-13");
     vi.stubEnv("M5_API_URL", "http://m5.test/api/v1");
@@ -69,7 +69,7 @@ describe("obtenerCredencialM5", () => {
     expect((init as RequestInit).method).toBe("POST");
     const cuerpo = new URLSearchParams((init as RequestInit).body as string);
     expect(cuerpo.get("grant_type")).toBe("client_credentials");
-    expect(cuerpo.get("client_id")).toBe("grupo-02");
+    expect(cuerpo.get("client_id")).toBe("grupo-15");
     expect(cuerpo.get("client_secret")).toBe("secreto-de-servicio");
   });
 

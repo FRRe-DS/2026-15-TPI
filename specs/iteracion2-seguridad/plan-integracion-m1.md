@@ -189,7 +189,8 @@ Mientras eso no esté, la app sigue usando el realm local `m3`. La convivencia s
 
 ## 8. Qué pedirle a M1
 
-- Confirmar nuestro cliente: `grupo-15` (o `grupo-02` si el equipo es el Grupo 2).
+- Cliente confirmado: `grupo-15` para este repositorio. M1 ya agregó el cliente
+  confidencial `m3-bff` para el BFF y alineó `sub` con `id_conductor`.
 - Agregar los roles/claims/usuarios de app de la sección 7.
 - Confirmar el `issuer` público de la instancia compartida (hoy `http://localhost:8080/realms/ds-2026-realm`; si se expone en LAN, un hostname fijo).
 - Publicar la imagen de Keycloak (ya está en GHCR) y avisar cuando cambie el realm.

@@ -4,6 +4,18 @@
 
 **Actualizado**: 2026-12-02
 
+## Actualización #167 (decisiones vigentes)
+
+Las decisiones de identidad cerradas con M1 están en
+[`../iteracion2-seguridad/identidad-m5-m6.md`](../iteracion2-seguridad/identidad-m5-m6.md).
+Resumen: M1 PR #9 alineó `sub == id_conductor` para `conductor.m3` y agregó el
+cliente confidencial `m3-bff`; el BFF compartido usa `m3-bff` y su secreto;
+`M6_AUDIENCE=m3-bff`; la credencial de M5 usa `grupo-15` con `aud=grupo-13` y rol
+`SERVICIO`. Las menciones posteriores a `m3-desarrollo`, `grupo-02` o al bloqueo
+total de roles en mayúsculas reflejan el estado previo a #167; el backend ya
+normaliza `CONDUCTOR`/`OPERADOR` y mantiene `SERVICIO` sin mapear al servicio
+local.
+
 ## Estado del repositorio y Spec Kit
 
 - La app actual está en `frontend/`; usa Next.js, sesión de conductor en servidor, cliente M3, `USE_MOCK` y Vitest.

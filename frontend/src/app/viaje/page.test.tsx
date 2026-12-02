@@ -6,7 +6,6 @@ import * as apiM6Module from "../../lib/api.m6";
 import * as credencialM6Module from "../../lib/credencialM6";
 import { NOMBRE_COOKIE_SESION } from "../../lib/sesion";
 import type { ResultadoAccionViaje } from "../../lib/accionesViaje";
-import type { UbicacionConductorRequest } from "../../lib/tipos";
 import { MOCK_UBICACION } from "../../mocks/conductor.mock";
 import { uid } from "../../mocks/ids.mock";
 
@@ -531,9 +530,9 @@ describe("Acciones del viaje real", () => {
   }
 
   type AccionesViajeReales = {
-    registrarLlegada: () => Promise<ResultadoAccionViaje>;
-    cancelarViajeReal: (motivo: string) => Promise<ResultadoAccionViaje>;
-    completarViajeReal: (coordenadas: UbicacionConductorRequest) => Promise<ResultadoAccionViaje>;
+    registrarLlegada: (idempotencyKey: string) => Promise<ResultadoAccionViaje>;
+    cancelarViajeReal: (motivo: string, idempotencyKey: string) => Promise<ResultadoAccionViaje>;
+    completarViajeReal: (idempotencyKey: string) => Promise<ResultadoAccionViaje>;
   };
 
   /** Las acciones server-side se ejercitan por las props que recibe ViajeEnCurso. */
@@ -801,7 +800,10 @@ describe("Acciones del viaje real", () => {
       const cancelar = vi.spyOn(apiM6Module, "cancelarViaje");
       const completar = vi.spyOn(apiM6Module, "completarViaje");
 
-      const resultado = await accionesDelViaje(pagina).cancelarViajeReal(motivo);
+      const resultado = await accionesDelViaje(pagina).cancelarViajeReal(
+        motivo,
+        "clave-cancelar",
+      );
 
       expect(resultado).toMatchObject({
         ok: false,
@@ -818,17 +820,22 @@ describe("Acciones del viaje real", () => {
     ["latitud fuera de rango", { latitud: 91, longitud: 0 }],
     ["longitud fuera de rango", { latitud: 0, longitud: 181 }],
     ["string", { latitud: "1", longitud: 0 }],
-  ])("rechaza coordenadas %s en la finalización sin llamar a M6", async (_caso, coordenadas) => {
-    const { pagina } = await abrir("IN_PROGRESS");
+  ])("rechaza coordenadas %s de M3 en la finalización sin llamar a M6", async (_caso, coordenadas) => {
+    const { pagina, ubicacion } = await abrir("IN_PROGRESS");
+    ubicacion.mockResolvedValue({
+      id_conductor: uid(1),
+      ...(coordenadas as { latitud: number; longitud: number }),
+      fecha_act_ubic: new Date().toISOString(),
+    });
     const completar = vi.spyOn(apiM6Module, "completarViaje");
 
     const resultado = await accionesDelViaje(pagina).completarViajeReal(
-      coordenadas as UbicacionConductorRequest,
+      "clave-finalizar",
     );
 
     expect(resultado).toMatchObject({
       ok: false,
-      mensaje: expect.stringMatching(/ubicación válida del dispositivo/i),
+      mensaje: expect.stringMatching(/ubicación reciente del conductor/i),
       error: { codigo: "UBICACION_NO_DISPONIBLE" },
     });
     expect(completar).not.toHaveBeenCalled();
@@ -838,7 +845,7 @@ describe("Acciones del viaje real", () => {
     const { pagina, obtener } = await abrir("DRIVER_ARRIVED");
     const llegada = vi.spyOn(apiM6Module, "registrarLlegada");
 
-    const resultado = await accionesDelViaje(pagina).registrarLlegada();
+    const resultado = await accionesDelViaje(pagina).registrarLlegada("clave-llegada");
 
     expect(resultado).toEqual({ ok: true, estado: "DRIVER_ARRIVED" });
     expect(llegada).not.toHaveBeenCalled();
@@ -863,7 +870,7 @@ describe("Acciones del viaje real", () => {
     vi.mocked(credencialM6Module.verificarOfertaAceptadaM5).mockResolvedValue(null);
     const llegada = vi.spyOn(apiM6Module, "registrarLlegada");
 
-    const resultado = await accionesDelViaje(pagina).registrarLlegada();
+    const resultado = await accionesDelViaje(pagina).registrarLlegada("clave-llegada");
 
     expect(resultado).toMatchObject({
       ok: false,

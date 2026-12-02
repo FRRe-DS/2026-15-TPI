@@ -99,9 +99,9 @@
 
 **Job de CI**: ninguno; corrida manual contra el entorno conjunto. Lo automatizable se agrega a `api.m5.test.ts` y `ListadoSolicitudes.test.tsx`.
 
-**Antes de empezar**: `frontend/src/lib/api.m5.ts` y `ListadoSolicitudes.tsx` clasifican los errores con mocks; falta el contraste con M5 real y la credencial `grupo-02`.
+**Antes de empezar**: `frontend/src/lib/api.m5.ts` y `ListadoSolicitudes.tsx` clasifican los errores con mocks; falta el contraste con M5 real y la credencial `grupo-15`.
 
-- [ ] T928 [US4] Verificar con la credencial de servicio (`grupo-02`) que M5 valida que `conductor_id` sea el destinatario de la oferta; registrar request, response y conclusión.
+- [ ] T928 [US4] Verificar con la credencial de servicio (`grupo-15`) que M5 valida que `conductor_id` sea el destinatario de la oferta; registrar request, response y conclusión.
 - [ ] T929 [US4] `POST /ofertas/{oferta_id}/responder`: `200` con `repetida` verdadero y falso; `409` (`ya_asignada`, `solicitud_cancelada`, `ya_aceptada`) y `410` (`oferta_no_vigente`). Agregar los códigos reales a los tests de `api.m5.ts` y `ListadoSolicitudes.tsx` si difieren de los mocks.
 - [ ] T930 [US4] `GET /conductores/{id}/ofertas?estado=aceptada`: que exista, devuelva un arreglo y el permiso de la cuenta de servicio alcance; confirmar el prefijo `/api/v1` y la URL real del entorno.
 
