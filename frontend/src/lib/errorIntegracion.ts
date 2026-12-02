@@ -38,9 +38,11 @@ const mensajesPorCodigo: Record<string, string> = {
   SESION_REQUERIDA: "La sesión venció. Volvé a iniciar sesión.",
   OFERTA_NO_VERIFICADA: "No existe una oferta aceptada autorizada.",
   VIAJE_NO_AUTORIZADO: "El viaje no corresponde al conductor autenticado.",
+  VIAJE_NO_CERRADO: "El viaje debe estar completado o cancelado para volver a DISPONIBLE.",
+  ESTADO_NO_LIBERABLE: "El estado actual del conductor no permite volver a DISPONIBLE desde el viaje.",
   VIAJE_NO_CONFIRMADO: "La calificación requiere que M6 confirme el viaje como completado.",
   TRANSICION_INVALIDA: "El estado actual de M6 no permite esta acción.",
-  UBICACION_NO_DISPONIBLE: "Se necesita una ubicación válida del dispositivo.",
+  UBICACION_NO_DISPONIBLE: "Se necesita una ubicación válida en M3 para finalizar el viaje.",
   MOTIVO_INVALIDO: "Elegí un motivo válido para cancelar el viaje.",
   TRANSICION_NO_CONFIRMADA: "M6 devolvió una confirmación inconsistente. Consultá el estado del viaje.",
   CALIFICACION_NO_CONFIRMADA: "M3 devolvió una calificación inconsistente. Podés reenviar la misma calificación.",
@@ -63,7 +65,8 @@ export function normalizarError(error: unknown, origen: ErrorIntegracion["modulo
   const status = typeof datos?.status === "number" && datos.status > 0 ? datos.status : null;
   const codigo = typeof datos?.codigo === "string" && /^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(datos.codigo)
     ? datos.codigo : null;
-  const modulo = codigo === "SESION_REQUERIDA" || codigo === "UBICACION_NO_DISPONIBLE" ? "frontend" :
+  const modulo = codigo === "SESION_REQUERIDA" ? "frontend" :
+    codigo === "UBICACION_NO_DISPONIBLE" ? "M3" :
     datos?.name === "ErrorM5" || codigo?.startsWith("M5_") || codigo === "OFERTA_NO_VERIFICADA" ? "M5" :
     datos?.name === "ErrorM6" || codigo?.startsWith("M6_") ||
     codigo === "VIAJE_NO_AUTORIZADO" || codigo === "VIAJE_NO_CONFIRMADO" ? "M6" : origen;

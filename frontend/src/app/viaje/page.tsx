@@ -4,6 +4,9 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import {
   ErrorApi,
+  actualizarEstado,
+  obtenerEstado,
+  obtenerUbicacion,
   calificarCliente as calificarClienteM3,
 } from "../../lib/api";
 import { NOMBRE_COOKIE_SESION, leerSesion } from "../../lib/sesion";
@@ -31,13 +34,12 @@ import {
   MOCK_UBICACION,
   MOCK_VIAJES,
 } from "../../mocks/conductor.mock";
-import { ViajeEnCurso, type ViajeDetalle } from "../../components/ViajeEnCurso";
+import { ViajeEnCurso, type ViajeDetalle, type ResultadoLiberacionConductor } from "../../components/ViajeEnCurso";
 import type {
   DatosCalificacionCliente,
   ResultadoCalificacionCliente,
   EstadoConductorRequest,
   UbicacionConductor,
-  UbicacionConductorRequest,
 } from "../../lib/tipos";
 
 export const dynamic = "force-dynamic";
@@ -156,7 +158,7 @@ async function autorizarAccionViaje(ofertaId: string, tripId: string) {
     );
   }
 
-  return { actual, credencial, token };
+  return { actual, credencial, token, idConductor: sesion.idConductor };
 }
 
 async function consultarEstadoViajeAction(ofertaId: string, tripId: string) {
@@ -179,10 +181,9 @@ async function ejecutarAccionViaje(
   tripId: string,
   accion: "llegada" | "cancelar" | "finalizar",
   motivo?: string,
-  coordenadas?: UbicacionConductorRequest,
 ) {
   try {
-    const { actual, credencial } = await autorizarAccionViaje(ofertaId, tripId);
+    const { actual, credencial, token, idConductor } = await autorizarAccionViaje(ofertaId, tripId);
     const viaje = actual.datos;
     const opciones = { ...credencial, ifMatch: actual.etag };
 
@@ -215,12 +216,22 @@ async function ejecutarAccionViaje(
         resultado = await cancelarViaje(tripId, { reason: motivo }, opciones);
         break;
       case "finalizar": {
-        const { latitud, longitud } = coordenadas ?? {};
+        const ubicacion = await obtenerUbicacion(idConductor, { token }).catch((error: unknown) => {
+          const fallo = normalizarError(error, "M3");
+          throw new ErrorApi(
+            fallo.status ?? 0,
+            "No se pudo consultar la ubicación en M3.",
+            "UBICACION_NO_DISPONIBLE",
+            fallo.reintentarDesde ?? undefined,
+          );
+        });
+        const { latitud, longitud } = ubicacion ?? {};
         if (
+          !mismoUuid(ubicacion?.id_conductor, idConductor) ||
           typeof latitud !== "number" || !Number.isFinite(latitud) || Math.abs(latitud) > 90 ||
           typeof longitud !== "number" || !Number.isFinite(longitud) || Math.abs(longitud) > 180
         ) {
-          throw new ErrorApi(409, "Se necesita una ubicación válida del dispositivo para finalizar el viaje.", "UBICACION_NO_DISPONIBLE");
+          throw new ErrorApi(409, "Se necesita una ubicación válida en M3 para finalizar el viaje.", "UBICACION_NO_DISPONIBLE");
         }
         estadoEsperado = "COMPLETED";
         resultado = await completarViaje(tripId, {
@@ -259,10 +270,40 @@ async function cancelarViajeAction(ofertaId: string, tripId: string, motivo: str
 async function completarViajeAction(
   ofertaId: string,
   tripId: string,
-  coordenadas: UbicacionConductorRequest,
 ) {
   "use server";
-  return ejecutarAccionViaje(ofertaId, tripId, "finalizar", undefined, coordenadas);
+  return ejecutarAccionViaje(ofertaId, tripId, "finalizar");
+}
+
+async function liberarConductorAction(
+  ofertaId: string,
+  tripId: string,
+): Promise<ResultadoLiberacionConductor> {
+  "use server";
+
+  try {
+    const { actual, idConductor, token } = await autorizarAccionViaje(ofertaId, tripId);
+    if (actual.datos.state !== "COMPLETED" && actual.datos.state !== "CANCELLED") {
+      throw new ErrorM6(409, "El viaje todavía no está cerrado.", { codigo: "VIAJE_NO_CERRADO" });
+    }
+
+    const estado = await obtenerEstado(idConductor, { token });
+    if (!mismoUuid(estado?.id_conductor, idConductor)) {
+      throw new ErrorApi(502, "M3 devolvió un conductor distinto.", "RESPUESTA_INCONSISTENTE");
+    }
+    if (estado.estado === "DISPONIBLE") return { ok: true };
+    if (estado.estado !== "OCUPADO") {
+      throw new ErrorApi(409, "El estado del conductor no permite esta transición.", "ESTADO_NO_LIBERABLE");
+    }
+
+    const actualizado = await actualizarEstado(idConductor, { estado: "DISPONIBLE" }, { token });
+    if (!mismoUuid(actualizado?.id_conductor, idConductor) || actualizado.estado !== "DISPONIBLE") {
+      throw new ErrorApi(502, "M3 no confirmó DISPONIBLE.", "RESPUESTA_INCONSISTENTE");
+    }
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: normalizarError(error, "M3") };
+  }
 }
 
 async function finalizarViajeDemoAction(
@@ -450,6 +491,9 @@ export default async function Page({
           : undefined}
         cancelarViajeReal={viajeReal
           ? cancelarViajeAction.bind(null, viajeReal.oferta, viajeReal.id)
+          : undefined}
+        liberarConductorReal={viajeReal
+          ? liberarConductorAction.bind(null, viajeReal.oferta, viajeReal.id)
           : undefined}
         completarViajeReal={viajeReal
           ? completarViajeAction.bind(null, viajeReal.oferta, viajeReal.id)

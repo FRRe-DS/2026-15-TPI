@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ViajeEnCurso, type ViajeDetalle } from "./ViajeEnCurso";
 import { uid } from "../mocks/ids.mock";
@@ -372,5 +372,42 @@ describe("ViajeEnCurso — flujo simulado de viaje (T016)", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("M3 no disponible");
     expect(screen.getByRole("status")).toHaveTextContent("Oferta aceptada");
     expect(screen.getByRole("button", { name: /registrar llegada/i })).toBeEnabled();
+  });
+});
+
+describe("Reintento de cancelación real", () => {
+  it.each([
+    { status: 400, incierto: false },
+    { status: 409, incierto: false },
+    { status: 503, incierto: true },
+  ])("permite corregir un motivo inválido con status $status", async ({ status, incierto }) => {
+    const cancelarViajeReal = vi.fn()
+      .mockResolvedValueOnce({
+        ok: false,
+        mensaje: "Elegí un motivo válido para cancelar el viaje.",
+        error: { modulo: "frontend", codigo: "MOTIVO_INVALIDO", status, incierto, reintentarDesde: null },
+      })
+      .mockResolvedValueOnce({ ok: true, estado: "CANCELLED" });
+    const consultarEstadoReal = vi.fn();
+    render(<ViajeEnCurso
+      viaje={{ ...viajeEjemplo, estado_m6: "PENDING_ARRIVAL" }}
+      cancelarViajeReal={cancelarViajeReal}
+      consultarEstadoReal={consultarEstadoReal}
+      modoSimulado={false}
+    />);
+
+    const motivo = screen.getByLabelText(/motivo de cancelación/i);
+    const cancelar = screen.getByRole("button", { name: /cancelar viaje/i });
+    fireEvent.change(motivo, { target: { value: "VEHICLE_PROBLEM" } });
+    fireEvent.click(cancelar);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/motivo válido/i);
+    expect(cancelar).toBeEnabled();
+    fireEvent.change(motivo, { target: { value: "OTHER" } });
+    fireEvent.click(cancelar);
+
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Cancelado"));
+    expect(cancelarViajeReal).toHaveBeenLastCalledWith("OTHER");
+    expect(cancelarViajeReal).toHaveBeenCalledTimes(2);
+    expect(consultarEstadoReal).not.toHaveBeenCalled();
   });
 });
