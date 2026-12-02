@@ -2,7 +2,8 @@ import "next/dist/compiled/server-only";
 
 import { ErrorApi } from "./api";
 import { leerIdConductor, leerRolesRealm } from "./sesion";
-
+import { consultarOfertaAceptadaM5 } from "./api.m5";
+import { obtenerCredencialM5 } from "./credencialM5";
 /** Rol que M6 exige para las acciones del conductor. */
 const ROL_CONDUCTOR_M6 = "CONDUCTOR";
 
@@ -60,21 +61,31 @@ export function obtenerCredencialM6(
 }
 
 /**
- * Verifica server-side que la oferta fue aceptada por el conductor autenticado
- * antes de correlacionarla con un viaje de M6.
+ * Verifica en M5 que la oferta fue aceptada por el conductor
+ * autenticado antes de correlacionarla con un viaje de M6.
  *
- * `GET /conductores/{id_conductor}/solicitudes` no sirve para esta verificación:
- * M3 3.0.1 no registra la respuesta de la oferta. La confirmación autorizada
- * depende de T002 y de un camino de lectura/confirmación en M5 todavía no
- * aprobado. Hasta entonces se corta sin fabricar una aceptación ni un viaje.
+ * Los permisos efectivos de lectura del token de servicio
+ * siguen pendientes de validación en el entorno de integración.
  */
 export async function verificarOfertaAceptadaM5(
-  _ofertaId: string,
-  _idConductor: string,
+  ofertaId: string,
+  idConductor: string,
 ): Promise<OfertaAceptadaVerificada | null> {
-  throw new ErrorApi(
-    501,
-    "La verificación de la oferta aceptada por el conductor sigue pendiente de autorización (T002). No se puede correlacionar el viaje real.",
-    "ACEPTACION_NO_VERIFICABLE",
+  const credencial = await obtenerCredencialM5();
+
+  const oferta = await consultarOfertaAceptadaM5(
+    ofertaId,
+    idConductor,
+    credencial,
   );
+
+  if (!oferta) {
+    return null;
+  }
+
+  return {
+    oferta_id: oferta.oferta_id,
+    solicitud_id: oferta.solicitud_id,
+    id_conductor: oferta.conductor_id,
+  };
 }

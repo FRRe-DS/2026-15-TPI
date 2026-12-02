@@ -63,6 +63,8 @@ El frontend Next.js, Vitest, ESLint y sus convenciones ya existen. No se requier
 - [ ] T017 [US2] Implement the server-only M6 client using the approved M1 `DRIVER` credential flow from T001, with stable per-action `Idempotency-Key` and supported version headers, in `frontend/src/lib/api.m6.ts`.
 - [ ] T018 [US2] Implement the approved offer-to-trip lookup from T003; show an explicit blocking state when no exact authorized correlation exists in `frontend/src/app/viaje/page.tsx`.
 - [ ] T019 [US2] Replace demo-only trip transitions with M6 `arrived`, `start`, `complete` and `cancel` server actions using T005's real input flow in `frontend/src/app/viaje/page.tsx`.
+
+  Avance de T018/T019: búsqueda por oferta aceptada y acciones de llegada, cancelación y finalización cableadas. La finalización exige una posición válida del dispositivo. La liberación tras el cierre requiere una precondición de asignación en M3. El inicio real queda diferido por decisión de alcance y las pruebas con servicios reales siguen pendientes.
 - [x] T020 [US2] Update the trip component and mock fixtures to reflect M6 states and required action data without displaying demo values as real in `frontend/src/components/ViajeEnCurso.tsx` and `frontend/src/mocks/conductor.mock.ts`.
 - [ ] T021 [US2] Normalize expected M3/M5/M6 errors into serializable module/status/code results and retain safe retry details in `frontend/src/lib/api.ts`, `frontend/src/lib/api.m5.ts`, `frontend/src/lib/api.m6.ts` and their server-action callers.
 

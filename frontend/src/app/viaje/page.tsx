@@ -3,14 +3,20 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import {
   ErrorApi,
-  actualizarEstado,
   calificarCliente as calificarClienteM3,
 } from "../../lib/api";
 import { NOMBRE_COOKIE_SESION, leerSesion } from "../../lib/sesion";
 import {
   buscarViajePorSolicitud,
+  cancelarViaje,
+  completarViaje,
+  obtenerViaje,
+  registrarLlegada,
   type ViajeM6,
+  type EstadoViajeM6,
+  type ResultadoM6,
 } from "../../lib/api.m6";
+import { motivosCancelacionConductor, puedeCancelarViajeM6 } from "../../lib/accionesViaje";
 import {
   obtenerCredencialM6,
   verificarOfertaAceptadaM5,
@@ -26,6 +32,7 @@ import type {
   CalificacionClienteRequest,
   EstadoConductorRequest,
   UbicacionConductor,
+  UbicacionConductorRequest,
 } from "../../lib/tipos";
 
 export const dynamic = "force-dynamic";
@@ -46,6 +53,7 @@ function viajeDesdeM6(viaje: ViajeM6, idConductor: string): ViajeDetalle {
     id_cliente: viaje.clientId,
     id_conductor: idConductor,
     estado: "OCUPADO",
+    estado_m6: viaje.state,
     origen: viaje.originAddress,
     destino: viaje.destinationAddress,
   };
@@ -60,29 +68,10 @@ async function finalizarViajeMock(
   };
 }
 
-interface ConfirmacionCierreM6 {
-  estado: "COMPLETED" | "CANCELLED";
-}
-
-function exigirCierreConfirmado(
-  confirmacion: ConfirmacionCierreM6 | null,
-): void {
-  if (
-    confirmacion?.estado !== "COMPLETED" &&
-    confirmacion?.estado !== "CANCELLED"
-  ) {
-    throw new ErrorApi(
-      409,
-      "El cierre del viaje debe confirmarse en M6 antes de volver a DISPONIBLE.",
-      "VIAJE_NO_CONFIRMADO",
-    );
-  }
-}
-
 function exigirViajeCompletado(
-  confirmacion: ConfirmacionCierreM6 | null,
+  confirmacion: ViajeM6 | null,
 ): void {
-  if (confirmacion?.estado !== "COMPLETED") {
+  if (confirmacion?.state !== "COMPLETED") {
     throw new ErrorApi(
       409,
       "La calificación requiere que M6 confirme el viaje como completado.",
@@ -90,33 +79,154 @@ function exigirViajeCompletado(
     );
   }
 }
+function correspondeAlViaje(
+  viaje: ViajeM6 | null | undefined,
+  solicitudId: string,
+  conductorId: string,
+): viaje is ViajeM6 {
+  return !!viaje &&
+    viaje.requestId === solicitudId &&
+    viaje.driverId === conductorId;
+}
 
-async function finalizarViajeAction(
-  cambios?: EstadoConductorRequest,
-): Promise<void> {
-  "use server";
-
-  if (usaMocks()) {
-    return finalizarViajeMock(cambios);
-  }
-
+async function autorizarAccionViaje(ofertaId: string, tripId: string) {
   const token = (await cookies()).get(NOMBRE_COOKIE_SESION)?.value;
   const sesion = leerSesion(token);
 
   if (!token || !sesion) {
-    redirect("/login");
+    throw new ErrorApi(401, "La sesión venció. Volvé a iniciar sesión.", "SESION_REQUERIDA");
   }
 
-  // M6 todavía no está integrado (gates T001/T003/T005). No se acepta una
-  // confirmación enviada por el navegador: la acción server-side de M6 deberá
-  // aportar el resultado real COMPLETED/CANCELLED.
-  exigirCierreConfirmado(null);
-
-  await actualizarEstado(
+  const aceptada = await verificarOfertaAceptadaM5(
+    ofertaId,
     sesion.idConductor,
-    { ...cambios, estado: "DISPONIBLE" },
-    { token },
   );
+
+  if (
+    !aceptada ||
+    aceptada.oferta_id !== ofertaId ||
+    aceptada.id_conductor !== sesion.idConductor
+  ) {
+    throw new ErrorApi(
+      403,
+      "No existe una oferta aceptada autorizada.",
+      "OFERTA_NO_VERIFICADA",
+    );
+  }
+
+  const credencial = obtenerCredencialM6(token);
+  const actual = await obtenerViaje(tripId, credencial);
+
+  if (
+    !correspondeAlViaje(actual.datos, aceptada.solicitud_id, sesion.idConductor) ||
+    actual.datos.id !== tripId
+  ) {
+    throw new ErrorApi(
+      403,
+      "El viaje no corresponde al conductor autenticado.",
+      "VIAJE_NO_AUTORIZADO",
+    );
+  }
+
+  return { actual, credencial };
+}
+
+async function ejecutarAccionViaje(
+  ofertaId: string,
+  tripId: string,
+  accion: "llegada" | "cancelar" | "finalizar",
+  motivo?: string,
+  coordenadas?: UbicacionConductorRequest,
+) {
+  try {
+    const { actual, credencial } = await autorizarAccionViaje(ofertaId, tripId);
+    const viaje = actual.datos;
+    const opciones = { ...credencial, ifMatch: actual.etag };
+
+    if (accion === "llegada" && viaje.state === "DRIVER_ARRIVED") {
+      return { ok: true, estado: viaje.state } as const;
+    }
+
+    const permiteAccion = accion === "llegada"
+      ? viaje.state === "PENDING_ARRIVAL"
+      : accion === "cancelar"
+        ? puedeCancelarViajeM6(viaje.state)
+        : viaje.state === "IN_PROGRESS";
+    if (!permiteAccion) {
+      throw new ErrorApi(409, "El estado actual de M6 no permite esta acción.", "TRANSICION_INVALIDA");
+    }
+
+    let estadoEsperado: EstadoViajeM6;
+    let resultado: ResultadoM6<ViajeM6>;
+    switch (accion) {
+      case "llegada":
+        estadoEsperado = "DRIVER_ARRIVED";
+        resultado = await registrarLlegada(tripId, opciones);
+        break;
+      case "cancelar":
+        if (!motivosCancelacionConductor.some(({ valor }) => valor === motivo) ||
+          !motivo || (motivo === "CLIENT_NO_SHOW" && viaje.state !== "DRIVER_ARRIVED")) {
+          throw new ErrorApi(400, "Elegí un motivo de cancelación válido para el viaje.", "MOTIVO_INVALIDO");
+        }
+        estadoEsperado = "CANCELLED";
+        resultado = await cancelarViaje(tripId, { reason: motivo }, opciones);
+        break;
+      case "finalizar": {
+        const { latitud, longitud } = coordenadas ?? {};
+        if (
+          typeof latitud !== "number" || !Number.isFinite(latitud) || Math.abs(latitud) > 90 ||
+          typeof longitud !== "number" || !Number.isFinite(longitud) || Math.abs(longitud) > 180
+        ) {
+          throw new ErrorApi(409, "Se necesita una ubicación válida del dispositivo para finalizar el viaje.", "UBICACION_NO_DISPONIBLE");
+        }
+        estadoEsperado = "COMPLETED";
+        resultado = await completarViaje(tripId, {
+          finalLatitude: latitud,
+          finalLongitude: longitud,
+        }, opciones);
+        break;
+      }
+    }
+
+    if (
+      !correspondeAlViaje(resultado.datos, viaje.requestId, viaje.driverId) ||
+      resultado.datos.id !== tripId ||
+      resultado.datos.state !== estadoEsperado
+    ) {
+      throw new ErrorApi(502, "M6 devolvió una confirmación inconsistente. Verificá el estado del viaje.", "TRANSICION_NO_CONFIRMADA");
+    }
+
+    return { ok: true, estado: estadoEsperado } as const;
+  } catch (error) {
+    return { ok: false, mensaje: mensajeDe(error) } as const;
+  }
+}
+
+async function registrarLlegadaAction(ofertaId: string, tripId: string) {
+  "use server";
+  return ejecutarAccionViaje(ofertaId, tripId, "llegada");
+}
+
+async function cancelarViajeAction(ofertaId: string, tripId: string, motivo: string) {
+  "use server";
+  return ejecutarAccionViaje(ofertaId, tripId, "cancelar", motivo);
+}
+
+async function completarViajeAction(
+  ofertaId: string,
+  tripId: string,
+  coordenadas: UbicacionConductorRequest,
+) {
+  "use server";
+  return ejecutarAccionViaje(ofertaId, tripId, "finalizar", undefined, coordenadas);
+}
+
+async function finalizarViajeDemoAction(
+  cambios?: EstadoConductorRequest,
+): Promise<void> {
+  "use server";
+
+  if (usaMocks()) await finalizarViajeMock(cambios);
 }
 
 async function calificarClienteAction(
@@ -217,11 +327,15 @@ export default async function Page({
           const correlacion = await buscarViajePorSolicitud(
             aceptada.solicitud_id,
             credencial,
-          );
+          ) ?? await buscarViajePorSolicitud(aceptada.solicitud_id, credencial, [
+            "COMPLETED", "CANCELLED",
+          ]);
 
-          if (!correlacion) {
+          if (!correlacion || !correspondeAlViaje(
+            correlacion.datos, aceptada.solicitud_id, sesion.idConductor,
+          )) {
             error =
-              "No se puede mostrar el viaje real: no existe una correlación autorizada y exacta entre la solicitud aceptada y un viaje activo de M6.";
+              "No se puede mostrar el viaje real: no existe una correlación autorizada y exacta entre la solicitud aceptada y un viaje de M6.";
           } else {
             viaje = viajeDesdeM6(correlacion.datos, sesion.idConductor);
           }
@@ -231,6 +345,8 @@ export default async function Page({
       error = `No se puede mostrar el viaje real: ${mensajeDe(err)}`;
     }
   }
+
+  const viajeReal = !usaMocks() && oferta && viaje?.id_viaje ? { oferta, id: viaje.id_viaje } : null;
 
   return (
     <main style={{ padding: "2rem", fontFamily: "sans-serif" }}>
@@ -248,7 +364,17 @@ export default async function Page({
         viaje={viaje}
         error={error}
         ubicacion={ubicacion}
-        finalizarViaje={finalizarViajeAction}
+        finalizarViaje={usaMocks() ? finalizarViajeDemoAction : undefined}
+        key={viaje?.id_viaje}
+        registrarLlegada={viajeReal
+          ? registrarLlegadaAction.bind(null, viajeReal.oferta, viajeReal.id)
+          : undefined}
+        cancelarViajeReal={viajeReal
+          ? cancelarViajeAction.bind(null, viajeReal.oferta, viajeReal.id)
+          : undefined}
+        completarViajeReal={viajeReal
+          ? completarViajeAction.bind(null, viajeReal.oferta, viajeReal.id)
+          : undefined}
         calificarCliente={calificarClienteAction}
         modoSimulado={usaMocks()}
         etapaInicial={etapaDemo}

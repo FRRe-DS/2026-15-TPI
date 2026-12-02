@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import type {
   EstadoConductorRequest,
@@ -12,10 +12,13 @@ import type {
 import { EstadoCarga, EstadoError, EstadoVacio } from "./estados/estados";
 import styles from "./ViajeEnCurso.module.css";
 import { idCorto } from "../lib/ids";
+import { esEstadoViajeM6, motivosCancelacionConductor, puedeCancelarViajeM6, type ResultadoAccionViaje } from "../lib/accionesViaje";
+import type { EstadoViajeM6 } from "../lib/api.m6";
 import { UbicacionActual } from "./UbicacionActual";
-import type { UbicacionConductor } from "../lib/tipos";
+import type { UbicacionConductor, UbicacionConductorRequest } from "../lib/tipos";
 
 export interface ViajeInfo {
+  estado_m6?: EstadoViajeM6;
   id?: string | null;
   id_viaje?: string | null;
   id_solicitud?: string | null;
@@ -51,6 +54,9 @@ export interface ViajeEnCursoProps {
   error?: string | null;
   ubicacion?: UbicacionConductor | null;
   finalizarViaje?: FinalizarViajeFn;
+  registrarLlegada?: () => Promise<ResultadoAccionViaje>;
+  cancelarViajeReal?: (motivo: string) => Promise<ResultadoAccionViaje>;
+  completarViajeReal?: (coordenadas: UbicacionConductorRequest) => Promise<ResultadoAccionViaje>;
   calificarCliente?: CalificarClienteFn;
   onFinalizado?: () => void;
   modoSimulado?: boolean;
@@ -63,14 +69,20 @@ export function ViajeEnCurso({
   error = null,
   ubicacion,
   finalizarViaje,
+  registrarLlegada,
+  cancelarViajeReal,
+  completarViajeReal,
   calificarCliente,
   onFinalizado,
-  modoSimulado = false,
+  modoSimulado,
   etapaInicial = "aceptado",
 }: ViajeEnCursoProps) {
   const router = useRouter();
   const [etapaDemo, setEtapaDemo] = useState<EtapaViajeDemo>(etapaInicial);
   const [pasajeroSubio, setPasajeroSubio] = useState(false);
+  const accionEnCurso = useRef(false);
+  const [motivo, setMotivo] = useState("");
+  const [confirmacion, setConfirmacion] = useState<Extract<ResultadoAccionViaje, { ok: true }> | null>(null);
   const [finalizando, setFinalizando] = useState(false);
   const [errorFinalizar, setErrorFinalizar] = useState<string | null>(null);
   const [puntaje, setPuntaje] = useState<number | null>(null);
@@ -108,13 +120,75 @@ export function ViajeEnCurso({
     completado: "Viaje completado",
     cancelado: "Viaje cancelado",
   };
-  const etapaActual = modoSimulado ? etapaDemoTexto[etapaDemo] : "OCUPADO";
+  const estadoConsultado = "estado_m6" in viaje ? viaje.estado_m6 : undefined;
+  // /viaje pasa false explícitamente. El prototipo omite la prop.
+  const esViajeReal = modoSimulado === false ||
+    (!modoSimulado && "estado_m6" in viaje);
+  const estadoM6 = esViajeReal && esEstadoViajeM6(estadoConsultado)
+    ? confirmacion && (
+        confirmacion.estado === "COMPLETED" ||
+        confirmacion.estado === "CANCELLED" ||
+        (estadoConsultado === "PENDING_ARRIVAL" && confirmacion.estado === "DRIVER_ARRIVED")
+      )
+      ? confirmacion.estado
+      : estadoConsultado
+    : undefined;
+  const cierreM6 = estadoM6 === "COMPLETED" || estadoM6 === "CANCELLED";
+  const etapaActual = estadoM6 ?? (esViajeReal
+    ? "Sin confirmar en M6"
+    : modoSimulado ? etapaDemoTexto[etapaDemo] : "OCUPADO");
   const viajeTerminado =
     modoSimulado && (etapaDemo === "completado" || etapaDemo === "cancelado");
+
+  async function enviarAccionReal(accion: () => Promise<ResultadoAccionViaje>) {
+    if (accionEnCurso.current) return;
+    accionEnCurso.current = true;
+    setFinalizando(true);
+    setErrorFinalizar(null);
+
+    try {
+      const resultado = await accion();
+      if (!resultado.ok) {
+        setErrorFinalizar(resultado.mensaje);
+        return;
+      }
+      setConfirmacion(resultado);
+      if (resultado.estado === "DRIVER_ARRIVED") router.refresh();
+    } catch {
+      setErrorFinalizar("No se pudo confirmar la acción. Actualizá la página y verificá el estado del viaje.");
+    } finally {
+      accionEnCurso.current = false;
+      setFinalizando(false);
+    }
+  }
+
+  function handleCompletarViajeReal() {
+    if (estadoM6 !== "IN_PROGRESS" || !completarViajeReal) return;
+
+    void enviarAccionReal(async () => {
+      const coordenadas = await new Promise<UbicacionConductorRequest | null>((resolve) => {
+        if (!navigator.geolocation) {
+          resolve(null);
+          return;
+        }
+        navigator.geolocation.getCurrentPosition(
+          ({ coords }) => resolve({ latitud: coords.latitude, longitud: coords.longitude }),
+          () => resolve(null),
+          { maximumAge: 0, timeout: 10_000 },
+        );
+      });
+      if (!coordenadas) {
+        return { ok: false, mensaje: "No se pudo obtener la ubicación del dispositivo. Revisá los permisos de ubicación e intentá de nuevo." };
+      }
+      return completarViajeReal(coordenadas);
+    });
+  }
 
   function handleRegistrarLlegada() {
     if (modoSimulado && etapaDemo === "aceptado" && !finalizando) {
       setEtapaDemo("llegada");
+    } else if (estadoM6 === "PENDING_ARRIVAL" && registrarLlegada) {
+      void enviarAccionReal(registrarLlegada);
     }
   }
 
@@ -246,7 +320,7 @@ export function ViajeEnCurso({
       {ubicacion !== undefined && <UbicacionActual ubicacion={ubicacion} />}
 
       <div className={styles.indicadorPaso} role="status">
-        {modoSimulado
+        {modoSimulado || esViajeReal
           ? `Estado del viaje: ${etapaActual}`
           : `Paso actual: ${
               pasajeroSubio
@@ -256,7 +330,7 @@ export function ViajeEnCurso({
       </div>
 
       {/* Stepper de progresión */}
-      <ol className={styles.stepper} aria-label="Progreso del viaje">
+      {!esViajeReal && <ol className={styles.stepper} aria-label="Progreso del viaje">
         <li
           className={styles.pasoItem}
           aria-label="Paso 1: Conductor en camino al punto de partida"
@@ -302,15 +376,102 @@ export function ViajeEnCurso({
             3. Viaje hacia el destino final
           </span>
         </li>
-      </ol>
+      </ol>}
 
-      {errorFinalizar && (
+      {errorFinalizar && !cierreM6 && (
         <div role="alert" className={styles.errorAlert}>
           {errorFinalizar}
         </div>
       )}
 
-      {!viajeTerminado && (
+      {esViajeReal && !estadoM6 && (
+        <p role="alert">M6 no devolvió un estado de viaje válido.</p>
+      )}
+
+      {esViajeReal && !cierreM6 && (errorFinalizar || !estadoM6) && (
+        <button
+          type="button"
+          className={styles.btnDemo}
+          disabled={finalizando}
+          onClick={() => router.refresh()}
+        >
+          Consultar estado en M6
+        </button>
+      )}
+
+      {estadoM6 && (
+        <div className={styles.acciones}>
+          {estadoM6 === "PENDING_ARRIVAL" && (
+            <button
+              type="button"
+              className={styles.btnDemo}
+              onClick={handleRegistrarLlegada}
+              disabled={finalizando || !registrarLlegada}
+              aria-busy={finalizando}
+            >
+              {finalizando ? "Registrando llegada..." : "Registrar llegada"}
+            </button>
+          )}
+          {puedeCancelarViajeM6(estadoM6) && cancelarViajeReal && (
+            <form onSubmit={(evento) => {
+              evento.preventDefault();
+              if (motivo) void enviarAccionReal(() => cancelarViajeReal(motivo));
+            }}>
+              <label>
+                Motivo de cancelación
+                <select value={motivo} onChange={(evento) => setMotivo(evento.target.value)} disabled={finalizando} required>
+                  <option value="">Elegí un motivo</option>
+                  {motivosCancelacionConductor
+                    .filter(({ valor }) => valor !== "CLIENT_NO_SHOW" || estadoM6 === "DRIVER_ARRIVED")
+                    .map(({ valor, etiqueta }) => <option key={valor} value={valor}>{etiqueta}</option>)}
+                </select>
+              </label>
+              <button type="submit" className={styles.btnCancelar} disabled={finalizando || !motivo}>
+                Cancelar viaje
+              </button>
+            </form>
+          )}
+          {estadoM6 === "DRIVER_ARRIVED" && (
+            <>
+              <p className={styles.notaInfo}>Esperando que M6 confirme el inicio del viaje.</p>
+              <button type="button" className={styles.btnDemo} disabled={finalizando} onClick={() => router.refresh()}>
+                Actualizar estado
+              </button>
+            </>
+          )}
+          {estadoM6 === "IN_PROGRESS" && (
+            <button
+              type="button"
+              className={styles.btnFinalizar}
+              disabled={finalizando || !completarViajeReal}
+              onClick={handleCompletarViajeReal}
+            >
+              Finalizar viaje
+            </button>
+          )}
+          {finalizando && <p role="status">Procesando acción del viaje…</p>}
+          {cierreM6 && (
+            <p role="alert">
+              M6 confirmó el cierre. La disponibilidad en M3 quedó pendiente porque
+              no se puede actualizar sin riesgo para otra asignación.
+            </p>
+          )}
+          {estadoM6 === "COMPLETED" && (
+            <p className={styles.notaInfo}>Viaje completado. La calificación está pendiente de integración.</p>
+          )}
+          {cierreM6 && (
+            <button
+              type="button"
+              className={styles.btnCancelar}
+              onClick={() => router.push("/solicitudes")}
+            >
+              Volver a solicitudes
+            </button>
+          )}
+        </div>
+      )}
+
+      {!esViajeReal && !viajeTerminado && (
         <>
           {modoSimulado ? (
             <div className={styles.acciones}>

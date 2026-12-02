@@ -246,3 +246,106 @@ export async function responderOferta(
 
 /** Alias explícito para el llamador que quiera distinguir el cliente de M5. */
 export const responderOfertaM5 = responderOferta;
+
+export interface OfertaAceptadaM5 {
+  oferta_id: string;
+  solicitud_id: string;
+  conductor_id: string;
+  estado: "aceptada";
+}
+
+export async function consultarOfertaAceptadaM5(
+  ofertaId: string,
+  conductorId: string,
+  opciones: OpcionesM5
+): Promise<OfertaAceptadaM5 | null> {
+  exigirUuid(ofertaId, "de la oferta");
+  exigirUuid(conductorId, "del conductor");
+
+  const token = exigirToken(opciones?.token);
+  const apiUrl = resolverApiUrl(opciones?.apiUrl);
+
+  const controlador = new AbortController();
+  const temporizador = setTimeout(
+    () => controlador.abort(),
+    TIEMPO_LIMITE_MS
+  );
+
+  try {
+    const response = await fetch(
+      `${apiUrl}/conductores/${conductorId}/ofertas?estado=aceptada`,
+      {
+        method: "GET",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: "application/json",
+        },
+        cache: "no-store",
+        signal: controlador.signal,
+      }
+    );
+
+    if (!response.ok) {
+      throw await leerError(response);
+    }
+
+    const datos: unknown = await response.json().catch(() => null);
+
+    if (!Array.isArray(datos)) {
+      throw new ErrorM5(
+        502,
+        "M5 devolvió una lista de ofertas inválida.",
+        { codigo: "RESPUESTA_INCONSISTENTE" }
+      );
+    }
+
+    const coincidencias = datos.filter(
+      (oferta) =>
+        oferta &&
+        typeof oferta === "object" &&
+        oferta.oferta_id === ofertaId &&
+        oferta.conductor_id === conductorId &&
+        oferta.estado === "aceptada" &&
+        esUuid(oferta.solicitud_id)
+    );
+
+    if (coincidencias.length > 1) {
+      throw new ErrorM5(
+        409,
+        "M5 devolvió múltiples coincidencias para la oferta.",
+        { codigo: "OFERTA_AMBIGUA" }
+      );
+    }
+
+    if (coincidencias.length === 0) {
+      return null;
+    }
+
+    return {
+      oferta_id: coincidencias[0].oferta_id,
+      solicitud_id: coincidencias[0].solicitud_id,
+      conductor_id: coincidencias[0].conductor_id,
+      estado: "aceptada",
+    };
+  } catch (error: unknown) {
+    if (error instanceof ErrorM5) throw error;
+
+    if (controlador.signal.aborted) {
+      throw new ErrorM5(
+        0,
+        "M5 no respondió dentro del tiempo límite.",
+        { codigo: "TIEMPO_AGOTADO" }
+      );
+    }
+
+    const mensaje =
+      error instanceof Error ? error.message : String(error);
+
+    throw new ErrorM5(
+      0,
+      `Error de conexión con M5: ${mensaje}`
+    );
+  } finally {
+    clearTimeout(temporizador);
+  }
+}
