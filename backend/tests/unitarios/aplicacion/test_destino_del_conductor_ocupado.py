@@ -106,3 +106,43 @@ def test_al_salir_de_ocupado_borra_el_destino(uow, actualizar, estado) -> None:
 
     guardado = _conductor(uow, conductor.id)
     assert (guardado.destino_latitud, guardado.destino_longitud) == (None, None)
+
+
+def _recibir_oferta_que_vence(uow, id_conductor, *, vence_en: datetime) -> None:
+    uow.solicitudes.guardar(
+        Solicitud(
+            solicitud_id=uuid4(),
+            id_conductor=id_conductor,
+            tipo_vehiculo=TipoVehiculo.AUTO,
+            origen_latitud=-27.45,
+            origen_longitud=-58.98,
+            destino_latitud=-27.40,
+            destino_longitud=-58.90,
+            vence_en=vence_en,
+        )
+    )
+    uow.commit()
+
+
+def test_una_oferta_de_hace_mucho_no_sirve_de_destino(uow, actualizar) -> None:
+    # Si la oferta de este viaje no llegó a M3, la última que hay puede ser de ayer.
+    conductor, _ = sembrar_conductor_con_vehiculo_activo(uow, estado=DISPONIBLE)
+    _recibir_oferta_que_vence(uow, conductor.id, vence_en=AHORA - timedelta(hours=1))
+
+    actualizar.ejecutar(id_conductor=conductor.id, estado=OCUPADO)
+
+    guardado = _conductor(uow, conductor.id)
+    assert guardado.estado is OCUPADO
+    assert (guardado.destino_latitud, guardado.destino_longitud) == (None, None)
+
+
+def test_una_oferta_que_vencio_hace_poco_si_sirve_de_destino(uow, actualizar) -> None:
+    # El conductor acepta antes de que venza y el PATCH a OCUPADO llega enseguida, pero puede
+    # llegar unos minutos después del vencimiento.
+    conductor, _ = sembrar_conductor_con_vehiculo_activo(uow, estado=DISPONIBLE)
+    _recibir_oferta_que_vence(uow, conductor.id, vence_en=AHORA - timedelta(minutes=5))
+
+    actualizar.ejecutar(id_conductor=conductor.id, estado=OCUPADO)
+
+    guardado = _conductor(uow, conductor.id)
+    assert (guardado.destino_latitud, guardado.destino_longitud) == (-27.40, -58.90)

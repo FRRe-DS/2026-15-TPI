@@ -31,6 +31,7 @@ from app.dominio.errores import (
     SolicitudDuplicada,
 )
 from app.dominio.habilitacion import EstadoHabilitacion, EventoHabilitacion
+from app.dominio.movimiento import ESTADOS_QUE_SE_MUEVEN
 from app.dominio.solicitud import Solicitud
 from app.dominio.vehiculo import TipoServicio, TipoVehiculo, Vehiculo
 
@@ -120,15 +121,10 @@ class RepositorioConductoresEnMemoria(RepositorioConductores):
     def bloquear_para_mover(
         self, *, ahora: datetime, intervalo: timedelta, limite: int
     ) -> list[Conductor]:
-        conectados = (
-            EstadoConductor.CONECTADO,
-            EstadoConductor.DISPONIBLE,
-            EstadoConductor.OCUPADO,
-        )
         atrasados = [
             c
             for c in self._estado.conductores.values()
-            if c.estado in conectados
+            if c.estado in ESTADOS_QUE_SE_MUEVEN
             and c.tiene_ubicacion
             and c.fecha_act_ubic is not None
             and c.fecha_act_ubic <= ahora - intervalo
@@ -236,6 +232,10 @@ class RepositorioSolicitudesEnMemoria(RepositorioSolicitudes):
 
     def obtener(self, id_solicitud: UUID) -> Solicitud | None:
         return self._estado.solicitudes.get(id_solicitud)
+
+    def ultima_por_conductor(self, id_conductor: UUID) -> Solicitud | None:
+        suyas = self.listar_por_conductor(id_conductor)
+        return suyas[-1] if suyas else None
 
     def listar_por_conductor(self, id_conductor: UUID) -> list[Solicitud]:
         return [s for s in self._estado.solicitudes.values() if s.id_conductor == id_conductor]

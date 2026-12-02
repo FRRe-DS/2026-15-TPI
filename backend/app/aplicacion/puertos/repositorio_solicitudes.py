@@ -14,5 +14,9 @@ class RepositorioSolicitudes(ABC):
         """Devuelve la oferta por su ``oferta_id``, o None si no existe."""
 
     @abstractmethod
+    def ultima_por_conductor(self, id_conductor: UUID) -> Solicitud | None:
+        """Devuelve la oferta más reciente del conductor, o None si no recibió ninguna."""
+
+    @abstractmethod
     def listar_por_conductor(self, id_conductor: UUID) -> list[Solicitud]:
         """Lista todas las ofertas del conductor, en orden de alta."""

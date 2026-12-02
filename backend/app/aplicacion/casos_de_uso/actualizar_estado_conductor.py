@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 from uuid import UUID
 
 from app.aplicacion.casos_de_uso.encontrado import exigir_conductor, exigir_vehiculo
@@ -10,6 +10,10 @@ from app.dominio.conductor import Conductor, EstadoConductor
 from app.dominio.disponibilidad import NO_INFORMADO, aplicar_cambio_estado
 from app.dominio.errores import DatosInvalidos
 from app.dominio.vehiculo import Vehiculo
+
+# Una oferta se acepta antes de vencer y el PATCH a OCUPADO llega enseguida; pasado este margen
+# desde su vencimiento no puede ser la del viaje que el conductor acaba de aceptar.
+VIGENCIA_DE_LA_OFERTA = timedelta(minutes=10)
 
 
 class ActualizarEstadoConductor:
@@ -56,7 +60,7 @@ class ActualizarEstadoConductor:
                 ahora=ahora,
             )
             if conductor.estado is not estado_anterior:
-                self._actualizar_destino(conductor, estado_anterior)
+                self._actualizar_destino(conductor, estado_anterior, ahora)
             if latitud is not None:
                 conductor.fijar_ubicacion(latitud, longitud, ahora)
             elif estaba_desconectado and _salio_de_desconectado(conductor):
@@ -68,15 +72,18 @@ class ActualizarEstadoConductor:
             self._uow.commit()
             return EstadoDelConductor.desde_conductor(conductor)
 
-    def _actualizar_destino(self, conductor: Conductor, estado_anterior: EstadoConductor) -> None:
+    def _actualizar_destino(
+        self, conductor: Conductor, estado_anterior: EstadoConductor, ahora: datetime
+    ) -> None:
         """El destino va con el viaje: se toma al ocuparse y se borra al dejar de estarlo.
 
-        M3 no sabe qué oferta aceptó el conductor en M5; usa la más reciente que recibió.
+        M3 no sabe qué oferta aceptó el conductor en M5; usa la más reciente que recibió, si es
+        de hace poco: una de hace horas no puede ser la del viaje que acaba de aceptar.
         """
         if conductor.estado is EstadoConductor.OCUPADO:
-            ofertas = self._uow.solicitudes.listar_por_conductor(conductor.id)
-            if ofertas:
-                conductor.fijar_destino(ofertas[-1].destino_latitud, ofertas[-1].destino_longitud)
+            oferta = self._uow.solicitudes.ultima_por_conductor(conductor.id)
+            if oferta is not None and oferta.vence_en >= ahora - VIGENCIA_DE_LA_OFERTA:
+                conductor.fijar_destino(oferta.destino_latitud, oferta.destino_longitud)
             else:
                 conductor.borrar_destino()
         elif estado_anterior is EstadoConductor.OCUPADO:

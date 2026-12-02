@@ -205,3 +205,53 @@ def test_el_rumbo_se_conserva_entre_pasos_del_mismo_conductor(uow, reloj) -> Non
     assert segunda.latitud - primera.latitud == pytest.approx(
         primera.latitud - CENTRO.latitud, rel=0.01
     )
+
+
+def test_un_conductor_que_no_se_puede_mover_no_frena_a_los_demas_y_renueva_su_ubicacion(
+    uow, reloj
+) -> None:
+    # Una fila con una coordenada fuera de rango no debería existir, pero si existe, mover al
+    # conductor falla; eso no puede frenar el lote ni dejarlo siempre primero en la fila.
+    fuera_de_rango = Punto(95, 0)
+    trabado = _sembrar(uow, hace=INTERVALO + timedelta(seconds=10), posicion=fuera_de_rango)
+    normal = _sembrar(uow, dni="30123457")
+
+    movidos = _caso(uow, reloj).ejecutar()
+
+    assert movidos == 1
+    assert distancia_metros(CENTRO, _posicion(uow, normal.id)) == pytest.approx(
+        PASO_DE_MERODEO, rel=0.02
+    )
+    detenido = uow.conductores.obtener(trabado.id)
+    assert (detenido.latitud, detenido.longitud) == (fuera_de_rango.latitud, 0)
+    assert detenido.fecha_act_ubic == AHORA
+
+
+def test_el_paso_sale_del_tiempo_real_desde_la_ultima_ubicacion(uow, reloj) -> None:
+    # El hilo puede llegar unos segundos tarde: el conductor recorre lo que corresponde a su
+    # velocidad durante ese tiempo y no menos.
+    conductor = _sembrar(uow, hace=timedelta(seconds=8))
+
+    _caso(uow, reloj).ejecutar()
+
+    recorrido = distancia_metros(CENTRO, _posicion(uow, conductor.id))
+    assert recorrido == pytest.approx(15 / 3.6 * 8, rel=0.02)
+
+
+def test_tras_una_pausa_larga_el_paso_se_acota_a_dos_intervalos(uow, reloj) -> None:
+    conductor = _sembrar(uow, hace=timedelta(minutes=10))
+
+    _caso(uow, reloj).ejecutar()
+
+    recorrido = distancia_metros(CENTRO, _posicion(uow, conductor.id))
+    assert recorrido == pytest.approx(15 / 3.6 * 10, rel=0.02)
+
+
+def test_la_memoria_de_rumbos_tiene_tope_y_descarta_a_los_mas_viejos(uow, reloj) -> None:
+    for numero in range(4):
+        _sembrar(uow, dni=f"3012345{numero}")
+    caso = _caso(uow, reloj, maximo_de_rumbos=2)
+
+    caso.ejecutar()
+
+    assert len(caso._rumbos) == 2
