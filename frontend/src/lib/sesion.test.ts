@@ -19,7 +19,11 @@ function crearToken(payload: Record<string, unknown>): string {
 }
 
 const tokenValido = () =>
-  crearToken({ id_conductor: ID_CONDUCTOR, exp: enSegundos(AHORA) + 300 });
+  crearToken({
+    id_conductor: ID_CONDUCTOR,
+    realm_access: { roles: ["CONDUCTOR"] },
+    exp: enSegundos(AHORA) + 300,
+  });
 
 describe("leerIdConductor", () => {
   it("devuelve el id_conductor del claim", () => {
@@ -135,6 +139,24 @@ describe("iniciarSesion", () => {
     expect(cuerpo.get("password")).toBe("clave-del-formulario");
   });
 
+  it("omite client_secret cuando el cliente es público", async () => {
+    const fetchSimulado = simularKeycloak(200, {
+      access_token: tokenValido(),
+      expires_in: 300,
+    });
+
+    await iniciarSesion("conductor.m3", "clave", {
+      ...CONFIG,
+      clientId: "m3-desarrollo",
+      clientSecret: "",
+    });
+
+    const [, init] = fetchSimulado.mock.calls[0];
+    const cuerpo = new URLSearchParams((init as RequestInit).body as string);
+    expect(cuerpo.get("client_id")).toBe("m3-desarrollo");
+    expect(cuerpo.has("client_secret")).toBe(false);
+  });
+
   it("devuelve el token, su duración y el id del conductor", async () => {
     const token = tokenValido();
     simularKeycloak(200, { access_token: token, expires_in: 300 });
@@ -166,6 +188,21 @@ describe("iniciarSesion", () => {
 
     await expect(iniciarSesion("operador.m3", "clave", CONFIG)).rejects.toBeInstanceOf(
       ErrorAutenticacion
+    );
+  });
+
+  it("rechaza una cuenta sin el rol CONDUCTOR aunque tenga id_conductor", async () => {
+    simularKeycloak(200, {
+      access_token: crearToken({
+        id_conductor: ID_CONDUCTOR,
+        realm_access: { roles: ["OPERADOR"] },
+        exp: enSegundos(AHORA) + 300,
+      }),
+      expires_in: 300,
+    });
+
+    await expect(iniciarSesion("operador.m3", "clave", CONFIG)).rejects.toThrow(
+      /rol CONDUCTOR/i
     );
   });
 

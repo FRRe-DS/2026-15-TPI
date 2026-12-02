@@ -130,7 +130,7 @@ function simularServidores(
 
   const obtenerCredencialM5 = vi
     .spyOn(credencialM5Module, "obtenerCredencialM5")
-    .mockReturnValue({ token: TOKEN_M5 });
+    .mockResolvedValue({ token: TOKEN_M5 });
 
   vi.spyOn(apiModule, "listarSolicitudes").mockResolvedValue([
     ofertaPendiente(),

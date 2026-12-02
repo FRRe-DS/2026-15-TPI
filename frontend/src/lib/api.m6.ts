@@ -69,9 +69,17 @@ export interface DatosInicioM6 {
   verificationToken: string;
 }
 
-export interface DatosFinalizacionM6 {
-  distanceKm: number;
-}
+/**
+ * Cuerpo de `POST /trips/{id}/complete`.
+ *
+ * M6 4.0.0 usa `distanceKm`. El contrato 4.1.0, todavía pendiente de merge,
+ * reemplaza la distancia por la última latitud/longitud y deja que M6 calcule
+ * distancia y duración. Se admiten ambas formas para no bloquear la adaptación,
+ * pero la UI real sigue cerrada por los gates de verificación de la oferta.
+ */
+export type DatosFinalizacionM6 =
+  | { distanceKm: number }
+  | { finalLatitude: number; finalLongitude: number };
 
 export interface DatosCancelacionM6 {
   reason: string;
@@ -142,6 +150,33 @@ function headersDeAccion(
   };
   if (opciones.ifMatch?.trim()) headers["If-Match"] = opciones.ifMatch;
   return headers;
+}
+
+function validarDatosFinalizacion(datos: DatosFinalizacionM6): void {
+  if ("distanceKm" in datos) {
+    if (!Number.isFinite(datos.distanceKm) || datos.distanceKm <= 0) {
+      throw new ErrorM6(400, "distanceKm debe ser un número positivo.", {
+        codigo: "DATOS_FINALIZACION_INVALIDOS",
+      });
+    }
+    return;
+  }
+
+  const { finalLatitude, finalLongitude } = datos;
+  if (
+    !Number.isFinite(finalLatitude) ||
+    finalLatitude < -90 ||
+    finalLatitude > 90 ||
+    !Number.isFinite(finalLongitude) ||
+    finalLongitude < -180 ||
+    finalLongitude > 180
+  ) {
+    throw new ErrorM6(
+      400,
+      "finalLatitude y finalLongitude deben ser coordenadas válidas enviadas juntas.",
+      { codigo: "DATOS_FINALIZACION_INVALIDOS" }
+    );
+  }
 }
 
 function exigirToken(token: string | undefined): string {
@@ -414,6 +449,7 @@ export async function completarViaje(
   opciones: OpcionesAccionM6
 ) {
   const id = exigirUuidTrip(tripId);
+  validarDatosFinalizacion(datos);
   return await pedir<unknown>(
     `/trips/${id}/complete`,
     "POST",

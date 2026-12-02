@@ -89,7 +89,7 @@ async function responder(
     redirect("/login");
   }
 
-  const credencialM5 = obtenerCredencialM5();
+  const credencialM5 = await obtenerCredencialM5();
 
   await responderOferta(
     aCuerpoM5(oferta_id, cuerpo, sesion.idConductor),
