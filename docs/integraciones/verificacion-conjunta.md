@@ -196,3 +196,45 @@ $viaje.driverId    # comparar con el id_conductor de la sesión
 | detalle contra el resumen de `GET /trips` | mismo `tripId` | Pendiente | Pendiente |
 
 **Conclusión T931**: Pendiente de la corrida.
+
+### T932 — `GET /trips` con token de conductor
+
+**Supuesto**: la ruta lista solo los viajes del conductor autenticado, respeta el
+filtro `state`, la paginación `page`/`pageSize` y el límite de 120 pedidos por
+minuto.
+
+**Verificado de forma estática y con tests**:
+
+- `frontend/src/lib/api.m6.ts` envía `state`, `page` y `pageSize` como query, el
+  token explícito y `cache: no-store`; no agrega un `driverId` a la consulta.
+- `frontend/src/lib/api.m6.test.ts` cubre los filtros, la paginación y el
+  `Retry-After` de un `429`.
+
+**Corrida pendiente**:
+
+```powershell
+Invoke-RestMethod -Method Get -Headers $h6 -Uri `
+  "$m6/trips?state=PENDING_ARRIVAL,DRIVER_ARRIVED,IN_PROGRESS&page=1&pageSize=50"
+# Esperado: { items, page, pageSize, total } solo con viajes del conductor.
+```
+
+```powershell
+# Límite de 120 pedidos por minuto
+1..121 | ForEach-Object {
+  try {
+    Invoke-WebRequest -Method Get -Headers $h6 -Uri "$m6/trips?page=1&pageSize=1" | Out-Null
+  } catch {
+    $_.Exception.Response.StatusCode.value__
+    $_.Exception.Response.Headers["Retry-After"]
+  }
+}
+```
+
+| Caso | Respuesta esperada | Observada | Conclusión |
+|---|---|---|---|
+| viajes de otro conductor | no aparecen | Pendiente | Pendiente |
+| `state=...` | solo esos estados | Pendiente | Pendiente |
+| `page`/`pageSize` | página y total coherentes | Pendiente | Pendiente |
+| pedido 121 en un minuto | `429` con `Retry-After` | Pendiente | Pendiente |
+
+**Conclusión T932**: Pendiente de la corrida.
