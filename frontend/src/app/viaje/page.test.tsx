@@ -480,12 +480,13 @@ describe("Acciones del viaje real", () => {
       expect(buscarViaje).toHaveBeenNthCalledWith(2, uid(201), credencial, ["COMPLETED", "CANCELLED"]);
       expect(screen.getByRole("status")).toHaveTextContent(estado);
       expect(screen.getByRole("alert")).toHaveTextContent(/disponibilidad en M3 quedó pendiente/i);
-      expect(screen.getAllByRole("button")).toEqual([
-        screen.getByRole("button", { name: /volver a solicitudes/i }),
-      ]);
+      expect(screen.getByRole("button", { name: /volver a solicitudes/i })).toBeEnabled();
       expect(actualizar).not.toHaveBeenCalled();
       if (estado === "COMPLETED") {
-        expect(screen.getByText(/la calificación está pendiente de integración/i)).toBeInTheDocument();
+        expect(screen.getByRole("heading", { name: /calificá al cliente/i })).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: /enviar calificación/i })).toBeDisabled();
+      } else {
+        expect(screen.queryByRole("heading", { name: /calificá al cliente/i })).not.toBeInTheDocument();
       }
     },
   );
@@ -500,6 +501,99 @@ describe("Acciones del viaje real", () => {
       ]);
     },
   );
+
+  function enviarCalificacion(comentario?: string) {
+    fireEvent.click(screen.getByRole("radio", { name: /4 estrellas/i }));
+    if (comentario !== undefined) {
+      fireEvent.change(screen.getByLabelText(/comentario opcional/i), { target: { value: comentario } });
+    }
+    const boton = screen.getByRole("button", { name: /enviar calificación/i });
+    fireEvent.submit(boton.closest("form")!);
+    return boton;
+  }
+
+  const respuestaCalificacion = {
+    id: uid(9002),
+    id_viaje: tripId,
+    id_conductor: uid(1),
+    id_cliente: uid(501),
+    puntaje_cli: 4,
+    fecha: "2026-12-02T12:00:00Z",
+  };
+
+  it("califica con los IDs del detalle autorizado y evita el doble envío", async () => {
+    const { obtener, actualizar } = await abrir("COMPLETED");
+    obtener.mockResolvedValue({ datos: viajeM6({ state: "COMPLETED", clientId: uid(502) }) });
+    const respuesta = { ...respuestaCalificacion, id_cliente: uid(502), comentario_cli: " Puntual " };
+    let confirmar!: (valor: typeof respuesta) => void;
+    const guardar = vi.spyOn(apiM3, "calificarCliente").mockReturnValue(
+      new Promise((resolve) => { confirmar = resolve; }),
+    );
+
+    const boton = enviarCalificacion(" Puntual ");
+    expect(boton).toBeDisabled();
+    fireEvent.submit(boton.closest("form")!);
+    await waitFor(() => expect(guardar).toHaveBeenCalledTimes(1));
+    expect(obtener).toHaveBeenCalledWith(tripId, credencial);
+    expect(guardar).toHaveBeenCalledWith(uid(1), {
+      id_viaje: tripId, id_cliente: uid(502), puntaje_cli: 4, comentario_cli: " Puntual ",
+    }, { token: expect.any(String) });
+    confirmar(respuesta);
+
+    expect(await screen.findByText(/gracias por calificar/i)).toBeInTheDocument();
+    expect(actualizar).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["sesión", /sesión venció/i],
+    ["oferta", /oferta aceptada autorizada/i],
+    ["conductor", /no corresponde/i],
+    ["solicitud", /no corresponde/i],
+    ["viaje distinto", /no corresponde/i],
+    ["activo", /confirme el viaje como completado/i],
+    ["cancelado", /confirme el viaje como completado/i],
+    ["M6", /M6 no disponible/i],
+  ])("impide calificar si falla la verificación de %s", async (caso, mensaje) => {
+    const { obtener } = await abrir("COMPLETED");
+    const guardar = vi.spyOn(apiM3, "calificarCliente");
+    switch (caso) {
+      case "sesión": simularCookie(null); break;
+      case "oferta": vi.mocked(credencialM6Module.verificarOfertaAceptadaM5).mockResolvedValue(null); break;
+      case "conductor": obtener.mockResolvedValue({ datos: viajeM6({ state: "COMPLETED", driverId: uid(9) }) }); break;
+      case "solicitud": obtener.mockResolvedValue({ datos: viajeM6({ state: "COMPLETED", requestId: uid(9) }) }); break;
+      case "viaje distinto": obtener.mockResolvedValue({ datos: viajeM6({ state: "COMPLETED", id: uid(9) }) }); break;
+      case "activo": obtener.mockResolvedValue({ datos: viajeM6() }); break;
+      case "cancelado": obtener.mockResolvedValue({ datos: viajeM6({ state: "CANCELLED" }) }); break;
+      case "M6": obtener.mockRejectedValue(new Error("M6 no disponible")); break;
+    }
+    enviarCalificacion();
+    expect(await screen.findByText(mensaje)).toBeInTheDocument();
+    expect(guardar).not.toHaveBeenCalled();
+  });
+
+  it("permite reenviar los mismos datos después de una confirmación incierta", async () => {
+    await abrir("COMPLETED");
+    const guardar = vi.spyOn(apiM3, "calificarCliente")
+      .mockResolvedValueOnce({ ...respuestaCalificacion, id_cliente: uid(9) })
+      .mockResolvedValueOnce(respuestaCalificacion);
+    enviarCalificacion();
+    expect(await screen.findByText(/M3 devolvió una calificación inconsistente/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /enviar calificación/i }));
+    expect(await screen.findByText(/gracias por calificar/i)).toBeInTheDocument();
+    expect(guardar).toHaveBeenCalledTimes(2);
+    expect(guardar.mock.calls[1]).toEqual(guardar.mock.calls[0]);
+  });
+
+  it("muestra el conflicto de M3 y bloquea otro envío", async () => {
+    await abrir("COMPLETED");
+    const guardar = vi.spyOn(apiM3, "calificarCliente")
+      .mockRejectedValue(new apiM3.ErrorApi(409, "Duplicada", "CALIFICACION_DUPLICADA"));
+    const boton = enviarCalificacion();
+    expect(await screen.findByText(/ya tiene una calificación distinta/i)).toBeInTheDocument();
+    expect(boton).toBeDisabled();
+    fireEvent.submit(boton.closest("form")!);
+    expect(guardar).toHaveBeenCalledTimes(1);
+  });
 
   it("registra llegada una vez y muestra el estado confirmado", async () => {
     await abrir("PENDING_ARRIVAL");
@@ -576,7 +670,7 @@ describe("Acciones del viaje real", () => {
           finalLatitude: -27.45, finalLongitude: -58.98,
         }, version);
         if (caso === "confirmado") {
-          expect(screen.getByText(/la calificación está pendiente/i)).toBeInTheDocument();
+          expect(screen.getByRole("heading", { name: /calificá al cliente/i })).toBeInTheDocument();
           expect(alerta).toHaveTextContent(/M6 confirmó el cierre/i);
         } else {
           await waitFor(() => expect(screen.getByRole("button", { name: /finalizar viaje/i })).toBeEnabled());

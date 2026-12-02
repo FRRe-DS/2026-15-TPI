@@ -7,6 +7,8 @@ import type {
   EstadoOperativo,
   EstadoSolicitud,
   CalificacionClienteRequest,
+  DatosCalificacionCliente,
+  ResultadoCalificacionCliente,
   Solicitud,
 } from "../lib/tipos";
 import { EstadoCarga, EstadoError, EstadoVacio } from "./estados/estados";
@@ -58,6 +60,7 @@ export interface ViajeEnCursoProps {
   cancelarViajeReal?: (motivo: string) => Promise<ResultadoAccionViaje>;
   completarViajeReal?: (coordenadas: UbicacionConductorRequest) => Promise<ResultadoAccionViaje>;
   calificarCliente?: CalificarClienteFn;
+  calificarClienteReal?: (datos: DatosCalificacionCliente) => Promise<ResultadoCalificacionCliente>;
   onFinalizado?: () => void;
   modoSimulado?: boolean;
   etapaInicial?: EtapaViajeDemo;
@@ -73,6 +76,7 @@ export function ViajeEnCurso({
   cancelarViajeReal,
   completarViajeReal,
   calificarCliente,
+  calificarClienteReal,
   onFinalizado,
   modoSimulado,
   etapaInicial = "aceptado",
@@ -87,6 +91,8 @@ export function ViajeEnCurso({
   const [errorFinalizar, setErrorFinalizar] = useState<string | null>(null);
   const [puntaje, setPuntaje] = useState<number | null>(null);
   const [comentario, setComentario] = useState("");
+  const envioCalificacionEnCurso = useRef(false);
+  const [conflictoCalificacion, setConflictoCalificacion] = useState(false);
   const [enviandoCalificacion, setEnviandoCalificacion] = useState(false);
   const [errorCalificacion, setErrorCalificacion] = useState<string | null>(null);
   const [calificacionEnviada, setCalificacionEnviada] = useState(false);
@@ -259,39 +265,47 @@ export function ViajeEnCurso({
     }
   }
 
+  const mostrarCalificacion = (modoSimulado && etapaDemo === "completado") ||
+    estadoM6 === "COMPLETED";
+  const formularioDisponible = modoSimulado
+    ? Boolean(idViaje && idCliente && calificarCliente)
+    : Boolean(calificarClienteReal);
+
   async function handleEnviarCalificacion(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (
-      !modoSimulado ||
-      etapaDemo !== "completado" ||
-      !idViaje ||
-      !idCliente ||
-      puntaje === null ||
-      !calificarCliente ||
-      enviandoCalificacion
-    ) {
-      return;
-    }
+      !mostrarCalificacion || !formularioDisponible || puntaje === null ||
+      envioCalificacionEnCurso.current || calificacionEnviada || conflictoCalificacion
+    ) return;
 
+    envioCalificacionEnCurso.current = true;
     setEnviandoCalificacion(true);
     setErrorCalificacion(null);
     try {
-      const comentarioLimpio = comentario.trim();
-      await calificarCliente({
-        id_viaje: idViaje,
-        id_cliente: idCliente,
-        puntaje_cli: puntaje,
-        ...(comentarioLimpio ? { comentario_cli: comentarioLimpio } : {}),
-      });
+      const texto = modoSimulado ? comentario.trim() : comentario;
+      if (Array.from(texto).length > 500) {
+        setErrorCalificacion("El comentario no puede superar 500 caracteres.");
+        return;
+      }
+      const datos = { puntaje_cli: puntaje, ...(texto ? { comentario_cli: texto } : {}) };
+      if (modoSimulado && calificarCliente && idViaje && idCliente) {
+        await calificarCliente({ ...datos, id_viaje: idViaje, id_cliente: idCliente });
+        router.push("/solicitudes");
+      } else if (calificarClienteReal) {
+        const resultado = await calificarClienteReal(datos);
+        if (!resultado.ok) {
+          setErrorCalificacion(resultado.mensaje);
+          setConflictoCalificacion(resultado.conflicto);
+          return;
+        }
+      }
       setCalificacionEnviada(true);
-      router.push("/solicitudes");
-    } catch (err: unknown) {
-      setErrorCalificacion(
-        err instanceof Error
-          ? err.message
-          : "No se pudo enviar la calificación. Intente nuevamente.",
-      );
+    } catch (error) {
+      setErrorCalificacion(modoSimulado && error instanceof Error
+        ? error.message
+        : "No se pudo confirmar la calificación. Podés reenviar la misma calificación.");
     } finally {
+      envioCalificacionEnCurso.current = false;
       setEnviandoCalificacion(false);
     }
   }
@@ -456,9 +470,6 @@ export function ViajeEnCurso({
               no se puede actualizar sin riesgo para otra asignación.
             </p>
           )}
-          {estadoM6 === "COMPLETED" && (
-            <p className={styles.notaInfo}>Viaje completado. La calificación está pendiente de integración.</p>
-          )}
           {cierreM6 && (
             <button
               type="button"
@@ -558,20 +569,20 @@ export function ViajeEnCurso({
         </>
       )}
 
-      {modoSimulado && etapaDemo === "completado" && (
-        <section className={styles.calificacion} aria-labelledby="titulo-calificacion">
+      {mostrarCalificacion && (
+        <section className={styles.calificacion} aria-label="Calificación del cliente">
           {calificacionEnviada ? (
             <p className={styles.confirmacionCalificacion} role="status">
               Gracias por calificar al cliente.
             </p>
           ) : (
             <>
-              {idViaje && idCliente && calificarCliente ? (
+              {formularioDisponible ? (
                 <form onSubmit={handleEnviarCalificacion}>
                   <h3 id="titulo-calificacion" className={styles.tituloCalificacion}>
                     Calificá al cliente
                   </h3>
-                  <fieldset className={styles.grupoPuntaje} disabled={enviandoCalificacion}>
+                  <fieldset className={styles.grupoPuntaje} disabled={enviandoCalificacion || conflictoCalificacion}>
                     <legend>Puntaje</legend>
                     {[1, 2, 3, 4, 5].map((valor) => (
                       <label key={valor} className={styles.opcionPuntaje}>
@@ -593,9 +604,9 @@ export function ViajeEnCurso({
                     <textarea
                       value={comentario}
                       onChange={(event) => setComentario(event.target.value)}
-                      maxLength={500}
+                      maxLength={modoSimulado ? 500 : undefined}
                       rows={3}
-                      disabled={enviandoCalificacion}
+                      disabled={enviandoCalificacion || conflictoCalificacion}
                     />
                   </label>
                   {errorCalificacion && (
@@ -607,7 +618,7 @@ export function ViajeEnCurso({
                     <button
                       type="submit"
                       className={styles.btnFinalizar}
-                      disabled={puntaje === null || enviandoCalificacion}
+                      disabled={puntaje === null || enviandoCalificacion || conflictoCalificacion}
                       aria-busy={enviandoCalificacion}
                     >
                       {enviandoCalificacion
