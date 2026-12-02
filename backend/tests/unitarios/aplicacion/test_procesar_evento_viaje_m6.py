@@ -93,7 +93,7 @@ def test_trip_completed_del_viaje_activo_pasa_a_disponible_una_sola_vez_y_avisa_
     uow.conductores.guardar(conductor)
     uow.commit()
     _vehiculo_activo(uow, conductor)
-    caso = ProcesarEventoViajeM6(uow, RelojFijo(AHORA))
+    caso = ProcesarEventoViajeM6(uow, RelojFijo(AHORA), avisar_a_m4=True)
     evento = _evento(TipoEventoViajeM6.TRIP_COMPLETED, trip_id=trip_id, driver_id=conductor.id)
 
     r1 = caso.ejecutar(evento)
@@ -136,7 +136,7 @@ def test_trip_cancelled_del_viaje_activo_vuelve_a_disponible_y_limpia_destino():
     uow.conductores.guardar(conductor)
     uow.commit()
     _vehiculo_activo(uow, conductor)
-    caso = ProcesarEventoViajeM6(uow, RelojFijo(AHORA))
+    caso = ProcesarEventoViajeM6(uow, RelojFijo(AHORA), avisar_a_m4=True)
 
     evento = _evento(TipoEventoViajeM6.TRIP_CANCELLED, trip_id=trip_id, driver_id=conductor.id)
     r1 = caso.ejecutar(evento)

@@ -23,6 +23,7 @@ def crear_consumidor_eventos_m6(settings: Settings) -> ConsumidorEventosM6 | Non
             reloj,
             latitud_simulada=settings.UBICACION_SIMULADA_LATITUD,
             longitud_simulada=settings.UBICACION_SIMULADA_LONGITUD,
+            avisar_a_m4=settings.integracion_m4_habilitada,
         )
 
     return ConsumidorEventosM6(

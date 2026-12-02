@@ -12,7 +12,6 @@ from app.aplicacion.puertos.reloj import Reloj
 from app.aplicacion.puertos.unidad_de_trabajo import UnidadDeTrabajo
 from app.dominio.aviso_m4 import aviso_de_estado_operativo, aviso_de_ubicacion
 from app.dominio.conductor import EstadoConductor
-from app.dominio.disponibilidad import aplicar_cambio_estado
 from app.dominio.evento_viaje_m6 import EventoViajeM6, TipoEventoViajeM6
 
 
@@ -31,11 +30,13 @@ class ProcesarEventoViajeM6:
         *,
         latitud_simulada: float | None = None,
         longitud_simulada: float | None = None,
+        avisar_a_m4: bool = False,
     ) -> None:
         self._uow = uow
         self._reloj = reloj
         self._latitud_simulada = latitud_simulada
         self._longitud_simulada = longitud_simulada
+        self._avisar_a_m4 = avisar_a_m4
 
     def ejecutar(self, evento: EventoViajeM6) -> ResultadoEventoViajeM6:
         with self._uow:
@@ -67,7 +68,8 @@ class ProcesarEventoViajeM6:
                 and self._longitud_simulada is not None
             ):
                 conductor.fijar_ubicacion(self._latitud_simulada, self._longitud_simulada, ahora)
-                self._uow.avisos_m4.encolar(aviso_de_ubicacion(conductor))
+                if self._avisar_a_m4:
+                    self._uow.avisos_m4.encolar(aviso_de_ubicacion(conductor))
             self._uow.conductores.guardar(conductor)
             return True, False
 
@@ -78,25 +80,10 @@ class ProcesarEventoViajeM6:
             conductor.limpiar_viaje_activo()
             conductor.borrar_destino()
 
-            if conductor.estado is EstadoConductor.OCUPADO:
-                vehiculo_activo = (
-                    self._uow.vehiculos.obtener(conductor.id, conductor.id_vehiculo_activo)
-                    if conductor.id_vehiculo_activo
-                    else None
-                )
-                try:
-                    cambio = aplicar_cambio_estado(
-                        conductor,
-                        vehiculo_activo,
-                        estado=EstadoConductor.DISPONIBLE,
-                        ahora=ahora,
-                    )
-                except Exception:
-                    # Si no cumple requisitos para DISPONIBLE, lo dejamos CONECTADO.
-                    conductor.estado = EstadoConductor.CONECTADO
-                    conductor.fecha_ultimo_cambio_estado = ahora
-                    cambio = True
-                if cambio:
+            if conductor.estado is not EstadoConductor.DISPONIBLE:
+                conductor.estado = EstadoConductor.DISPONIBLE
+                conductor.fecha_ultimo_cambio_estado = ahora
+                if self._avisar_a_m4:
                     self._uow.avisos_m4.encolar(aviso_de_estado_operativo(conductor, ahora))
 
             self._uow.conductores.guardar(conductor)
