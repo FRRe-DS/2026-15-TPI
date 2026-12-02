@@ -5,6 +5,8 @@ import * as apiM3 from "../../lib/api";
 import * as apiM6Module from "../../lib/api.m6";
 import * as credencialM6Module from "../../lib/credencialM6";
 import { NOMBRE_COOKIE_SESION } from "../../lib/sesion";
+import type { ResultadoAccionViaje } from "../../lib/accionesViaje";
+import type { UbicacionConductorRequest } from "../../lib/tipos";
 import { MOCK_UBICACION } from "../../mocks/conductor.mock";
 import { uid } from "../../mocks/ids.mock";
 
@@ -464,8 +466,20 @@ describe("Acciones del viaje real", () => {
     });
     const actualizar = vi.spyOn(apiM3, "actualizarEstado");
     const cargarPagina = () => Page({ searchParams: Promise.resolve({ oferta: uid(101) }) });
-    const vista = render(await cargarPagina());
-    return { obtener, actualizar, buscarViaje, cargarPagina, vista };
+    const pagina = await cargarPagina();
+    const vista = render(pagina);
+    return { obtener, actualizar, buscarViaje, cargarPagina, pagina, vista };
+  }
+
+  type AccionesViajeReales = {
+    registrarLlegada: () => Promise<ResultadoAccionViaje>;
+    cancelarViajeReal: (motivo: string) => Promise<ResultadoAccionViaje>;
+    completarViajeReal: (coordenadas: UbicacionConductorRequest) => Promise<ResultadoAccionViaje>;
+  };
+
+  /** Las acciones server-side se ejercitan por las props que recibe ViajeEnCurso. */
+  function accionesDelViaje(pagina: Awaited<ReturnType<typeof Page>>): AccionesViajeReales {
+    return pagina.props.children[1].props as AccionesViajeReales;
   }
 
   it.each(["COMPLETED", "CANCELLED"] as const)(
@@ -679,6 +693,85 @@ describe("Acciones del viaje real", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(/disponibilidad en M3 quedó pendiente/i);
     expect(cancelar).toHaveBeenCalledExactlyOnceWith(tripId, { reason: "VEHICLE_PROBLEM" }, version);
     expect(actualizar).not.toHaveBeenCalled();
+  });
+
+  it.each(["MOTIVO_FUERA_DE_LISTA", "CLIENT_NO_SHOW"])(
+    "rechaza el motivo %s desde PENDING_ARRIVAL sin llamar a M6", async (motivo) => {
+      const { pagina } = await abrir("PENDING_ARRIVAL");
+      const cancelar = vi.spyOn(apiM6Module, "cancelarViaje");
+      const completar = vi.spyOn(apiM6Module, "completarViaje");
+
+      const resultado = await accionesDelViaje(pagina).cancelarViajeReal(motivo);
+
+      expect(resultado).toMatchObject({
+        ok: false,
+        mensaje: expect.stringMatching(/motivo válido para cancelar/i),
+        error: { status: 400, codigo: "MOTIVO_INVALIDO" },
+      });
+      expect(cancelar).not.toHaveBeenCalled();
+      expect(completar).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each<[string, unknown]>([
+    ["NaN", { latitud: Number.NaN, longitud: 0 }],
+    ["latitud fuera de rango", { latitud: 91, longitud: 0 }],
+    ["longitud fuera de rango", { latitud: 0, longitud: 181 }],
+    ["string", { latitud: "1", longitud: 0 }],
+  ])("rechaza coordenadas %s en la finalización sin llamar a M6", async (_caso, coordenadas) => {
+    const { pagina } = await abrir("IN_PROGRESS");
+    const completar = vi.spyOn(apiM6Module, "completarViaje");
+
+    const resultado = await accionesDelViaje(pagina).completarViajeReal(
+      coordenadas as UbicacionConductorRequest,
+    );
+
+    expect(resultado).toMatchObject({
+      ok: false,
+      mensaje: expect.stringMatching(/ubicación válida del dispositivo/i),
+      error: { codigo: "UBICACION_NO_DISPONIBLE" },
+    });
+    expect(completar).not.toHaveBeenCalled();
+  });
+
+  it("no vuelve a registrar la llegada si M6 ya está en DRIVER_ARRIVED", async () => {
+    const { pagina, obtener } = await abrir("DRIVER_ARRIVED");
+    const llegada = vi.spyOn(apiM6Module, "registrarLlegada");
+
+    const resultado = await accionesDelViaje(pagina).registrarLlegada();
+
+    expect(resultado).toEqual({ ok: true, estado: "DRIVER_ARRIVED" });
+    expect(llegada).not.toHaveBeenCalled();
+    expect(obtener).toHaveBeenCalledWith(tripId, credencial);
+  });
+
+  it("solo ofrece CLIENT_NO_SHOW si M6 ya registró la llegada", async () => {
+    const pendiente = await abrir("PENDING_ARRIVAL");
+    expect(
+      screen.queryByRole("option", { name: /pasajero no se presentó/i }),
+    ).not.toBeInTheDocument();
+    pendiente.vista.unmount();
+
+    await abrir("DRIVER_ARRIVED");
+    expect(
+      screen.getByRole("option", { name: /pasajero no se presentó/i }),
+    ).toBeInTheDocument();
+  });
+
+  it("no llega a M6 si la oferta aceptada no se verifica en una acción", async () => {
+    const { pagina, obtener } = await abrir("PENDING_ARRIVAL");
+    vi.mocked(credencialM6Module.verificarOfertaAceptadaM5).mockResolvedValue(null);
+    const llegada = vi.spyOn(apiM6Module, "registrarLlegada");
+
+    const resultado = await accionesDelViaje(pagina).registrarLlegada();
+
+    expect(resultado).toMatchObject({
+      ok: false,
+      mensaje: expect.stringMatching(/no existe una oferta aceptada autorizada/i),
+      error: { modulo: "M5", codigo: "OFERTA_NO_VERIFICADA" },
+    });
+    expect(obtener).not.toHaveBeenCalled();
+    expect(llegada).not.toHaveBeenCalled();
   });
 
   it.each(["confirmado", "inconsistente", "error", "sin ubicación"])(
