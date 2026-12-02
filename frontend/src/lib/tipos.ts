@@ -51,9 +51,8 @@ export type RespuestaOferta = "aceptado" | "rechazado";
 export type RespuestaSolicitud = RespuestaOferta | "ACEPTADO" | "RECHAZADO";
 
 /**
- * Cuerpo de `POST /ofertas/{oferta_id}/responder` (M5 1.5.0) tal como lo
- * consumen los stubs de T008. `id_conductor` es el nombre que devuelve M3;
- * T009 deberá traducirlo a `conductor_id` cuando se conecte el cliente real.
+ * Cuerpo que la UI entrega a la server action. `id_conductor` es el nombre que
+ * devuelve M3; la action lo traduce a `conductor_id` antes de llamar a M5.
  */
 export interface RespuestaOfertaRequest {
   solicitud_id: string;
@@ -175,7 +174,8 @@ export interface Solicitud {
 
   /**
    * M5 ya confirmó la aceptación pero el PATCH a M3 falló. La app mantiene la
-   * asignación y ofrece reintentar solo el cambio de estado.
+   * asignación visible como ACEPTADO y ofrece reintentar la sincronización de
+   * M3 después de reconfirmar la aceptación en M5.
    */
   error_estado?: string | null;
 }

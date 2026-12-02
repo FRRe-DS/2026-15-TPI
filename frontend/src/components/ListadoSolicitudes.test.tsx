@@ -7,7 +7,11 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { ListadoSolicitudes, type ResponderSolicitud } from "./ListadoSolicitudes";
+import {
+  ListadoSolicitudes,
+  type ReintentarActualizacion,
+  type ResponderSolicitud,
+} from "./ListadoSolicitudes";
 import { ErrorApi } from "../lib/api";
 import type { Solicitud, TipoVehiculo } from "../lib/tipos";
 import { uid } from "../mocks/ids.mock";
@@ -43,6 +47,10 @@ function crearOferta(
 
 function crearResponder(): ReturnType<typeof vi.fn<ResponderSolicitud>> {
   return vi.fn<ResponderSolicitud>();
+}
+
+function crearReintentar(): ReturnType<typeof vi.fn<ReintentarActualizacion>> {
+  return vi.fn<ReintentarActualizacion>();
 }
 
 beforeEach(() => {
@@ -181,6 +189,86 @@ describe("ListadoSolicitudes con ofertas M3 3.0.1", () => {
     expect(datos.id_conductor).toBe(uid(1));
     expect(datos.respuesta).toBe("aceptado");
     expect(pushMock).toHaveBeenCalledWith(`/viaje?oferta=${uid(341)}`);
+  });
+
+  it("muestra ACEPTADO con la sincronización M3 pendiente y reintenta con ambos ids", async () => {
+    const reintentar = crearReintentar().mockResolvedValue({
+      oferta_id: uid(341),
+      solicitud_id: uid(741),
+      id_conductor: uid(1),
+      respuesta: "aceptado",
+      estado: "OCUPADO",
+      error_estado: null,
+    });
+    const aceptada = {
+      ...crearOferta(341, "PENDIENTE", "2026-11-13T12:00:30Z"),
+      estado: "ACEPTADO",
+      hora_rta: "2026-11-13T11:59:59Z",
+      error_estado:
+        "Asignación confirmada por M5. El estado operativo en M3 sigue pendiente de sincronización.",
+    } as Solicitud;
+
+    render(
+      <ListadoSolicitudes
+        solicitudes={[aceptada]}
+        reintentarActualizacion={reintentar}
+      />,
+    );
+
+    expect(screen.getByText("ACEPTADO")).toBeInTheDocument();
+    expect(screen.queryByText("OCUPADO")).not.toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      /asignación confirmada por M5/i,
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /reintentar actualización/i }),
+    );
+
+    await waitFor(() =>
+      expect(reintentar).toHaveBeenCalledWith(uid(341), uid(741)),
+    );
+    await waitFor(() => expect(screen.getByText("OCUPADO")).toBeInTheDocument());
+    expect(
+      screen.queryByText(/pendiente de sincronización/i),
+    ).not.toBeInTheDocument();
+  });
+
+  it("conserva la sincronización pendiente si el reintento real está bloqueado", async () => {
+    const reintentar = crearReintentar().mockRejectedValue(
+      new ErrorApi(
+        501,
+        "El reintento de sincronización con M3 está bloqueado.",
+        "REINTENTO_NO_HABILITADO",
+      ),
+    );
+    const aceptada = {
+      ...crearOferta(341, "PENDIENTE", "2026-11-13T12:00:30Z"),
+      estado: "ACEPTADO",
+      hora_rta: "2026-11-13T11:59:59Z",
+      error_estado:
+        "Asignación confirmada por M5. El estado operativo en M3 sigue pendiente de sincronización.",
+    } as Solicitud;
+
+    render(
+      <ListadoSolicitudes
+        solicitudes={[aceptada]}
+        reintentarActualizacion={reintentar}
+      />,
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /reintentar actualización/i }),
+    );
+
+    expect(
+      await screen.findByText(/reintento de sincronización con M3 está bloqueado/i),
+    ).toBeInTheDocument();
+    expect(screen.getByText("ACEPTADO")).toBeInTheDocument();
+    expect(screen.queryByText("OCUPADO")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /reintentar actualización/i }),
+    ).toBeEnabled();
   });
 
   it("mantiene el estado PENDIENTE y el error cuando M5 responde 503", async () => {

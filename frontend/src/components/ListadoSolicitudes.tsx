@@ -21,6 +21,7 @@ export type ResponderSolicitud = (
 
 export type ReintentarActualizacion = (
   oferta_id: string,
+  solicitud_id: string,
 ) => Promise<ResultadoResponderOferta>;
 
 export interface ListadoSolicitudesProps {
@@ -152,7 +153,10 @@ export function ListadoSolicitudes({
         [solicitud.oferta_id]: actualizada,
       }));
 
-      if (actualizada.estado === "ACEPTADO" || actualizada.estado === "OCUPADO") {
+      if (
+        !actualizada.error_estado &&
+        (actualizada.estado === "ACEPTADO" || actualizada.estado === "OCUPADO")
+      ) {
         router.push(`/viaje?oferta=${encodeURIComponent(solicitud.oferta_id)}`);
       }
     } catch (err: unknown) {
@@ -170,15 +174,14 @@ export function ListadoSolicitudes({
 
     setReintentando(solicitud.oferta_id);
     limpiarError(solicitud.oferta_id);
-    // Quita el error anterior en el mismo evento: si el reintento vuelve a
-    // fallar, el catch lo vuelve a mostrar.
-    setRespuestas((anteriores) => ({
-      ...anteriores,
-      [solicitud.oferta_id]: { ...solicitud, error_estado: null },
-    }));
+    // No se limpia el error de sincronización antes de reintentar: si M5 no
+    // confirma o M3 vuelve a fallar, la asignación sigue visible como pendiente.
 
     try {
-      const resultado = await reintentarActualizacion(solicitud.oferta_id);
+      const resultado = await reintentarActualizacion(
+        solicitud.oferta_id,
+        solicitud.solicitud_id,
+      );
       const actualizada = fusionar(solicitud, resultado);
       setRespuestas((anteriores) => ({
         ...anteriores,
@@ -284,7 +287,7 @@ export function ListadoSolicitudes({
               </p>
             )}
 
-            {actual.estado === "OCUPADO" &&
+            {actual.estado === "ACEPTADO" &&
               actual.error_estado &&
               reintentarActualizacion && (
                 <div className={styles.acciones}>

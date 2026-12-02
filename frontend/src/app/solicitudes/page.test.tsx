@@ -9,6 +9,8 @@ import {
 } from "@testing-library/react";
 import Page from "./page";
 import * as apiModule from "../../lib/api";
+import * as apiM5Module from "../../lib/api.m5";
+import * as credencialM5Module from "../../lib/credencialM5";
 import {
   MOCK_M3_RESPUESTAS,
   MOCK_M5_RESPUESTAS,
@@ -19,6 +21,10 @@ import type {
   ResultadoResponderOferta,
   Solicitud,
 } from "../../lib/tipos";
+
+vi.mock("next/dist/compiled/server-only", () => ({}));
+
+const TOKEN_M5 = "token-m5-de-prueba";
 
 const { pushMock, redirectMock, getCookieMock, cookiesMock } = vi.hoisted(() => ({
   pushMock: vi.fn(),
@@ -72,6 +78,7 @@ function ofertaPendiente(): Solicitud {
 interface ServidoresStub {
   responderOferta: ReturnType<typeof vi.fn>;
   actualizarEstado: ReturnType<typeof vi.fn>;
+  obtenerCredencialM5: ReturnType<typeof vi.fn>;
   orden: string[];
   liberarM5: () => void;
 }
@@ -89,43 +96,50 @@ function simularServidores(
     liberar = resolve;
   });
 
-  const responderOferta = vi.fn(async () => {
-    orden.push("m5");
-    if (opciones.demorarM5) await m5Listo;
-    if (opciones.m5 === "error") {
-      throw new apiModule.ErrorApi(
-        MOCK_M5_RESPUESTAS.errores[503].status,
-        MOCK_M5_RESPUESTAS.errores[503].mensaje,
-        MOCK_M5_RESPUESTAS.errores[503].codigo,
-      );
-    }
-    return MOCK_M5_RESPUESTAS.aceptar;
-  });
+  const responderOferta = vi
+    .spyOn(apiM5Module, "responderOferta")
+    .mockImplementation(async () => {
+      orden.push("m5");
+      if (opciones.demorarM5) await m5Listo;
+      if (opciones.m5 === "error") {
+        throw new apiModule.ErrorApi(
+          MOCK_M5_RESPUESTAS.errores[503].status,
+          MOCK_M5_RESPUESTAS.errores[503].mensaje,
+          MOCK_M5_RESPUESTAS.errores[503].codigo,
+        );
+      }
+      return { repetida: false };
+    });
 
-  const actualizarEstado = vi.fn(async () => {
-    orden.push("m3");
-    if (opciones.m3 === "error") {
-      throw new apiModule.ErrorApi(
-        MOCK_M3_RESPUESTAS.error409.status,
-        MOCK_M3_RESPUESTAS.error409.mensaje,
-        MOCK_M3_RESPUESTAS.error409.codigo,
-      );
-    }
-    return {
-      ...MOCK_M3_RESPUESTAS.estado.datos,
-      estado: "OCUPADO" as const,
-    };
-  });
+  const actualizarEstado = vi
+    .spyOn(apiModule, "actualizarEstado")
+    .mockImplementation(async () => {
+      orden.push("m3");
+      if (opciones.m3 === "error") {
+        throw new apiModule.ErrorApi(
+          MOCK_M3_RESPUESTAS.error409.status,
+          MOCK_M3_RESPUESTAS.error409.mensaje,
+          MOCK_M3_RESPUESTAS.error409.codigo,
+        );
+      }
+      return {
+        ...MOCK_M3_RESPUESTAS.estado.datos,
+        estado: "OCUPADO" as const,
+      };
+    });
+
+  const obtenerCredencialM5 = vi
+    .spyOn(credencialM5Module, "obtenerCredencialM5")
+    .mockReturnValue({ token: TOKEN_M5 });
 
   vi.spyOn(apiModule, "listarSolicitudes").mockResolvedValue([
     ofertaPendiente(),
   ]);
-  vi.stubGlobal("__responderOfertaM5" as never, responderOferta);
-  vi.stubGlobal("__actualizarEstadoM3" as never, actualizarEstado);
 
   return {
     responderOferta,
     actualizarEstado,
+    obtenerCredencialM5,
     orden,
     liberarM5: () => liberar(),
   };
@@ -137,19 +151,36 @@ async function itemDeLaOferta() {
   });
 }
 
+interface PropsListado {
+  responder: (
+    ofertaId: string,
+    cuerpo: RespuestaOfertaRequest,
+  ) => Promise<ResultadoResponderOferta>;
+  reintentarActualizacion: (
+    ofertaId: string,
+    solicitudId: string,
+  ) => Promise<ResultadoResponderOferta>;
+}
+
+function obtenerPropsListado(
+  pagina: ReactElement<{ children?: ReactNode }>,
+): PropsListado {
+  const listado = Children.toArray(pagina.props.children)[1] as ReactElement<
+    PropsListado
+  >;
+  return listado.props;
+}
+
 function obtenerAccionResponder(
   pagina: ReactElement<{ children?: ReactNode }>,
-): (
-  ofertaId: string,
-  cuerpo: RespuestaOfertaRequest,
-) => Promise<ResultadoResponderOferta> {
-  const listado = Children.toArray(pagina.props.children)[1] as ReactElement<{
-    responder: (
-      ofertaId: string,
-      cuerpo: RespuestaOfertaRequest,
-    ) => Promise<ResultadoResponderOferta>;
-  }>;
-  return listado.props.responder;
+): PropsListado["responder"] {
+  return obtenerPropsListado(pagina).responder;
+}
+
+function obtenerAccionReintentar(
+  pagina: ReactElement<{ children?: ReactNode }>,
+): PropsListado["reintentarActualizacion"] {
+  return obtenerPropsListado(pagina).reintentarActualizacion;
 }
 
 describe("Página de solicitudes", () => {
@@ -159,6 +190,7 @@ describe("Página de solicitudes", () => {
     process.env.USE_MOCK = "false";
     simularSesion();
     vi.clearAllMocks();
+    redirectMock.mockReset();
   });
 
   afterEach(() => {
@@ -188,6 +220,56 @@ describe("Página de solicitudes", () => {
     ).toHaveAttribute("href", "/estado");
   });
 
+  it("en modo demo responde sin resolver la credencial ni contactar M5 o M3", async () => {
+    process.env.USE_MOCK = "true";
+    const servidores = simularServidores();
+
+    render(await Page());
+    fireEvent.click(screen.getByRole("button", { name: /aceptar/i }));
+
+    await waitFor(() =>
+      expect(pushMock).toHaveBeenCalledWith(`/viaje?oferta=${uid(341)}`),
+    );
+    expect(servidores.obtenerCredencialM5).not.toHaveBeenCalled();
+    expect(servidores.responderOferta).not.toHaveBeenCalled();
+    expect(servidores.actualizarEstado).not.toHaveBeenCalled();
+  });
+
+  it("en modo demo mantiene el reintento simulado sin M5 ni M3", async () => {
+    process.env.USE_MOCK = "true";
+    const servidores = simularServidores();
+    const pagina = await Page();
+    const reintentar = obtenerAccionReintentar(pagina);
+
+    const resultado = await reintentar(uid(341), uid(401));
+
+    expect(resultado).toEqual(
+      expect.objectContaining({ estado: "OCUPADO", error_estado: null }),
+    );
+    expect(servidores.obtenerCredencialM5).not.toHaveBeenCalled();
+    expect(servidores.responderOferta).not.toHaveBeenCalled();
+    expect(servidores.actualizarEstado).not.toHaveBeenCalled();
+  });
+
+  it("no contacta M5 ni M3 sin la credencial autorizada de T002", async () => {
+    const servidores = simularServidores();
+    servidores.obtenerCredencialM5.mockImplementation(() => {
+      throw new apiModule.ErrorApi(
+        501,
+        "La respuesta en M5 sigue pendiente de autorización (T002).",
+        "M5_NO_CONECTADO",
+      );
+    });
+
+    render(await Page());
+    fireEvent.click(screen.getByRole("button", { name: /aceptar/i }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/T002/);
+    expect(servidores.responderOferta).not.toHaveBeenCalled();
+    expect(servidores.actualizarEstado).not.toHaveBeenCalled();
+    expect(screen.queryByText("OCUPADO")).not.toBeInTheDocument();
+  });
+
   it("confirma la aceptación en M5 antes de pasar a OCUPADO en M3", async () => {
     const servidores = simularServidores();
 
@@ -198,12 +280,13 @@ describe("Página de solicitudes", () => {
 
     await waitFor(() => expect(servidores.responderOferta).toHaveBeenCalledTimes(1));
     expect(servidores.responderOferta).toHaveBeenCalledWith(
-      uid(341),
-      expect.objectContaining({
+      {
         solicitud_id: uid(401),
-        id_conductor: uid(1),
+        oferta_id: uid(341),
+        conductor_id: uid(1),
         respuesta: "aceptado",
-      }),
+      },
+      { token: TOKEN_M5 },
     );
     expect(servidores.actualizarEstado).toHaveBeenCalledWith(
       uid(1),
@@ -236,7 +319,7 @@ describe("Página de solicitudes", () => {
     expect(servidores.responderOferta).toHaveBeenCalledTimes(1);
   });
 
-  it("no pasa a OCUPADO si M5 rechaza la respuesta", async () => {
+  it("no pasa a OCUPADO si M5 falla al confirmar la aceptación", async () => {
     const servidores = simularServidores({ m5: "error" });
 
     render(await Page());
@@ -250,7 +333,7 @@ describe("Página de solicitudes", () => {
     expect(screen.queryByText("OCUPADO")).not.toBeInTheDocument();
   });
 
-  it("conserva la asignación y permite recuperarse si falla el PATCH a M3", async () => {
+  it("distingue la asignación confirmada del estado M3 pendiente y bloquea el reintento real", async () => {
     const servidores = simularServidores({ m3: "error" });
 
     render(await Page());
@@ -258,22 +341,79 @@ describe("Página de solicitudes", () => {
 
     expect(
       await screen.findByRole("alert"),
-    ).toHaveTextContent(/no se pudo actualizar el estado|actualizar el estado/i);
+    ).toHaveTextContent(/asignación confirmada por m5.*pendiente de sincronización/i);
 
     const item = await itemDeLaOferta();
-    expect(item).toHaveTextContent("OCUPADO");
+    expect(item).toHaveTextContent("ACEPTADO");
+    expect(item).not.toHaveTextContent("OCUPADO");
     expect(
       within(item).getByRole("button", { name: /reintentar actualización/i }),
     ).toBeInTheDocument();
+    expect(pushMock).not.toHaveBeenCalled();
     expect(servidores.responderOferta).toHaveBeenCalledTimes(1);
+    expect(servidores.actualizarEstado).toHaveBeenCalledTimes(1);
+    expect(servidores.obtenerCredencialM5).toHaveBeenCalledTimes(1);
 
     fireEvent.click(
       within(item).getByRole("button", { name: /reintentar actualización/i }),
     );
 
-    await waitFor(() => expect(servidores.actualizarEstado).toHaveBeenCalledTimes(2));
+    await waitFor(() =>
+      expect(
+        screen.getByText(/reintento de sincronización con M3 está bloqueado/i),
+      ).toBeInTheDocument(),
+    );
     expect(servidores.responderOferta).toHaveBeenCalledTimes(1);
-    expect(await itemDeLaOferta()).not.toHaveTextContent(/no se pudo/i);
+    expect(servidores.actualizarEstado).toHaveBeenCalledTimes(1);
+    expect(servidores.obtenerCredencialM5).toHaveBeenCalledTimes(1);
+    expect(await itemDeLaOferta()).toHaveTextContent("ACEPTADO");
+    expect(await itemDeLaOferta()).not.toHaveTextContent("OCUPADO");
+    expect(
+      within(await itemDeLaOferta()).getByRole("button", {
+        name: /reintentar actualización/i,
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it("bloquea el reintento real aun con credencial M5 disponible y sin tocar M3", async () => {
+    const servidores = simularServidores();
+    const pagina = await Page();
+    const reintentar = obtenerAccionReintentar(pagina);
+
+    await expect(reintentar(uid(341), uid(401))).rejects.toMatchObject({
+      status: 501,
+      codigo: "REINTENTO_NO_HABILITADO",
+      message: expect.stringMatching(
+        /verificación autorizada.*estrategia segura de recuperación/i,
+      ),
+    });
+
+    expect(servidores.obtenerCredencialM5).not.toHaveBeenCalled();
+    expect(servidores.responderOferta).not.toHaveBeenCalled();
+    expect(servidores.actualizarEstado).not.toHaveBeenCalled();
+  });
+
+  it("valida la sesión antes de reintentar y no contacta M5 ni M3 si venció", async () => {
+    const servidores = simularServidores();
+    const pagina = await Page();
+    const reintentar = obtenerAccionReintentar(pagina);
+
+    const tokenVencido = crearToken({
+      id_conductor: uid(1),
+      exp: Math.floor(Date.now() / 1000) - 60,
+    });
+    getCookieMock.mockImplementation((nombre: string) =>
+      nombre === "sesion_m3"
+        ? { name: nombre, value: tokenVencido }
+        : undefined,
+    );
+    redirectMock.mockImplementation(() => {
+      throw new Error("REDIRECT");
+    });
+
+    await expect(reintentar(uid(341), uid(401))).rejects.toThrow("REDIRECT");
+    expect(servidores.responderOferta).not.toHaveBeenCalled();
+    expect(servidores.actualizarEstado).not.toHaveBeenCalled();
   });
 
   it("devuelve un resultado serializable si falla M3 después de confirmar M5", async () => {
@@ -291,19 +431,25 @@ describe("Página de solicitudes", () => {
     expect(JSON.parse(JSON.stringify(resultado))).toEqual(
       expect.objectContaining({
         oferta_id: uid(341),
-        estado: "OCUPADO",
-        error_estado: expect.stringMatching(/estado del conductor cambió/i),
+        estado: "ACEPTADO",
+        error_estado: expect.stringMatching(
+          /asignación confirmada por m5.*estado del conductor cambió/i,
+        ),
       }),
     );
   });
 
-  it("reenvía una respuesta idéntica sin actualizar el estado de M3", async () => {
+  it("no actualiza M3 cuando M5 confirma un rechazo", async () => {
     const servidores = simularServidores();
 
     render(await Page());
     fireEvent.click(screen.getByRole("button", { name: /rechazar/i }));
 
     await waitFor(() => expect(servidores.responderOferta).toHaveBeenCalledTimes(1));
+    expect(servidores.responderOferta).toHaveBeenCalledWith(
+      expect.objectContaining({ respuesta: "rechazado" }),
+      { token: TOKEN_M5 },
+    );
     expect(servidores.actualizarEstado).not.toHaveBeenCalled();
     expect(await itemDeLaOferta()).toHaveTextContent("RECHAZADO");
   });
