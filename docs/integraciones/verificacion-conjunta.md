@@ -330,3 +330,40 @@ Invoke-WebRequest -Method Post -Uri "$m6/trips/$tripId/complete" `
 | tope de distancia o tarifa | confirmado o reportado como ausente | Pendiente | Pendiente |
 
 **Conclusión T934**: Pendiente de la corrida.
+
+### T935 — Inicio con QR y eventos de viaje
+
+**Supuestos a confirmar**: `start` exige un `verificationToken` con entropía
+suficiente y de un solo uso; la app todavía no tiene el flujo para obtenerlo
+(T005). M6 publica `trip.created`, `trip.completed` y `trip.cancelled` en
+`m6.events` (#166).
+
+**Verificado de forma estática y con tests**:
+
+- `frontend/src/lib/api.m6.ts` envía `{ verificationToken }` en `POST /start` con
+  su propia clave de idempotencia.
+- `frontend/src/lib/api.m6.test.ts` cubre el cuerpo, la clave distinta por acción
+  y el `If-Match`.
+- El flujo de la app para obtener el token QR sigue diferido (T005); no se
+  inventa un valor en el frontend.
+
+**Corrida pendiente**:
+
+```powershell
+$inicio = @{ verificationToken = "<token-qr>" } | ConvertTo-Json
+Invoke-WebRequest -Method Post -Uri "$m6/trips/$tripId/start" `
+  -Headers $hAccion -ContentType "application/json" -Body $inicio
+```
+
+| Caso | Respuesta esperada | Observada | Conclusión |
+|---|---|---|---|
+| `start` con token válido | `200` y estado `IN_PROGRESS` | Pendiente | Pendiente |
+| reutilizar el mismo token | rechazo, sin segundo inicio | Pendiente | Pendiente |
+| token vencido o inválido | `400`/`409` | Pendiente | Pendiente |
+| entropía y formato del token | suficiente y de un solo uso | Pendiente | Pendiente |
+| obtención del token por la app | flujo definido con M6 | Pendiente | Pendiente |
+| `trip.created` en `m6.events` | publicado con el `tripId` | Pendiente | Pendiente |
+| `trip.completed` en `m6.events` | publicado con el `tripId` | Pendiente | Pendiente |
+| `trip.cancelled` en `m6.events` | publicado con el `tripId` | Pendiente | Pendiente |
+
+**Conclusión T935**: Pendiente de la corrida.
