@@ -330,7 +330,8 @@ export async function calificarCliente(
     calificacion.puntaje_cli < 1 ||
     calificacion.puntaje_cli > 5 ||
     (calificacion.comentario_cli !== undefined &&
-      calificacion.comentario_cli.length > 500)
+      (typeof calificacion.comentario_cli !== "string" ||
+        Array.from(calificacion.comentario_cli).length > 500))
   ) {
     throw new ErrorApi(
       400,

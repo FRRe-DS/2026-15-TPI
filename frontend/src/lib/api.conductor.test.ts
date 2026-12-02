@@ -337,6 +337,25 @@ describe("obtenerUbicacion", () => {
       expect(fetchSimulado).not.toHaveBeenCalled();
     });
 
+    it("cuenta puntos de código para el límite del comentario", async () => {
+      const fetchSimulado = simularRespuesta(201, {});
+      const comentario_cli = "👍".repeat(500);
+
+      await calificarCliente(uid(15), { ...calificacionCliente, comentario_cli }, opciones);
+      await expect(calificarCliente(uid(15), {
+        ...calificacionCliente, comentario_cli: comentario_cli + "👍",
+      }, opciones)).rejects.toMatchObject({ codigo: "DATOS_INVALIDOS" });
+      expect(fetchSimulado).toHaveBeenCalledTimes(1);
+    });
+
+    it("rechaza un comentario que no sea texto", async () => {
+      const fetchSimulado = simularRespuesta(201, {});
+      await expect(calificarCliente(uid(15), {
+        ...calificacionCliente, comentario_cli: 123 as unknown as string,
+      }, opciones)).rejects.toMatchObject({ codigo: "DATOS_INVALIDOS" });
+      expect(fetchSimulado).not.toHaveBeenCalled();
+    });
+
     it("no hace llamadas si conductor, viaje o cliente no tienen UUID válido", async () => {
       const fetchSimulado = simularRespuesta(201, {});
 

@@ -111,6 +111,14 @@ export interface CalificacionClienteRequest {
   comentario_cli?: string;
 }
 
+export type DatosCalificacionCliente = Pick<
+  CalificacionClienteRequest, "puntaje_cli" | "comentario_cli"
+>;
+
+export type ResultadoCalificacionCliente =
+  | { ok: true }
+  | { ok: false; mensaje: string; conflicto: boolean };
+
 export interface CalificacionCliente {
   id: string;
   id_viaje: string;

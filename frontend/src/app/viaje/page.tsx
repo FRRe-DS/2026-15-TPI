@@ -29,7 +29,8 @@ import {
 } from "../../mocks/conductor.mock";
 import { ViajeEnCurso, type ViajeDetalle } from "../../components/ViajeEnCurso";
 import type {
-  CalificacionClienteRequest,
+  DatosCalificacionCliente,
+  ResultadoCalificacionCliente,
   EstadoConductorRequest,
   UbicacionConductor,
   UbicacionConductorRequest,
@@ -128,7 +129,7 @@ async function autorizarAccionViaje(ofertaId: string, tripId: string) {
     );
   }
 
-  return { actual, credencial };
+  return { actual, credencial, token };
 }
 
 async function ejecutarAccionViaje(
@@ -229,23 +230,53 @@ async function finalizarViajeDemoAction(
   if (usaMocks()) await finalizarViajeMock(cambios);
 }
 
+async function calificarClienteDemoAction(): Promise<void> {
+  "use server";
+}
+
 async function calificarClienteAction(
-  calificacion: CalificacionClienteRequest,
-): Promise<void> {
+  ofertaId: string,
+  tripId: string,
+  datos: DatosCalificacionCliente | null,
+): Promise<ResultadoCalificacionCliente> {
   "use server";
 
-  if (usaMocks()) return;
+  try {
+    const { actual, token } = await autorizarAccionViaje(ofertaId, tripId);
+    const viaje = actual.datos;
+    exigirViajeCompletado(viaje);
 
-  const token = (await cookies()).get(NOMBRE_COOKIE_SESION)?.value;
-  const sesion = leerSesion(token);
+    if (!datos) {
+      throw new ErrorApi(400, "Elegí un puntaje para calificar el viaje.", "DATOS_INVALIDOS");
+    }
 
-  if (!token || !sesion) {
-    redirect("/login");
+    // Solo se copian los campos editables. M3 valida sus tipos y el límite del comentario.
+    const respuesta = await calificarClienteM3(viaje.driverId, {
+      id_viaje: viaje.id,
+      id_cliente: viaje.clientId,
+      puntaje_cli: datos.puntaje_cli,
+      comentario_cli: datos.comentario_cli,
+    }, { token });
+
+    if (
+      respuesta?.id_viaje !== viaje.id ||
+      respuesta.id_cliente !== viaje.clientId ||
+      respuesta.id_conductor !== viaje.driverId ||
+      respuesta.puntaje_cli !== datos.puntaje_cli ||
+      (respuesta.comentario_cli ?? undefined) !== datos.comentario_cli
+    ) {
+      throw new ErrorApi(502, "M3 devolvió una calificación inconsistente. Podés reenviar la misma calificación.", "CALIFICACION_NO_CONFIRMADA");
+    }
+    return { ok: true };
+  } catch (error) {
+    const conflicto = error instanceof ErrorApi && error.status === 409 &&
+      error.codigo === "CALIFICACION_DUPLICADA";
+    return {
+      ok: false,
+      conflicto,
+      mensaje: conflicto ? "Este viaje ya tiene una calificación distinta." : mensajeDe(error),
+    };
   }
-
-  // La calificación real queda bloqueada hasta poder verificar el cierre en M6.
-  exigirViajeCompletado(null);
-  await calificarClienteM3(sesion.idConductor, calificacion, { token });
 }
 
 export default async function Page({
@@ -375,7 +406,10 @@ export default async function Page({
         completarViajeReal={viajeReal
           ? completarViajeAction.bind(null, viajeReal.oferta, viajeReal.id)
           : undefined}
-        calificarCliente={calificarClienteAction}
+        calificarCliente={usaMocks() ? calificarClienteDemoAction : undefined}
+        calificarClienteReal={viajeReal
+          ? calificarClienteAction.bind(null, viajeReal.oferta, viajeReal.id)
+          : undefined}
         modoSimulado={usaMocks()}
         etapaInicial={etapaDemo}
       />

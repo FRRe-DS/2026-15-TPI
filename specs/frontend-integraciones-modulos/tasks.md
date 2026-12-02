@@ -106,9 +106,9 @@ El frontend Next.js, Vitest, ESLint y sus convenciones ya existen. No se requier
 
 - [x] T031 [US4] Add typed M3 profile lookup and client-rating methods matching contract 3.0.1 in `frontend/src/lib/api.ts` and `frontend/src/lib/tipos.ts`.
 - [x] T032 [US4] Show the driver's M3 rating summary in the existing state-control screen without adding a new route in `frontend/src/components/ControlEstado.tsx`.
-- [ ] T033 [US4] Offer client rating after a confirmed completed trip and submit the M6 trip ID and client ID to M3 in `frontend/src/components/ViajeEnCurso.tsx`.
+- [x] T033 [US4] Offer client rating after a confirmed completed trip and submit the M6 trip ID and client ID to M3 in `frontend/src/components/ViajeEnCurso.tsx`.
 
-**Checkpoint**: The app reads and writes ratings only through M3; it does not call M2. The demo now shows and submits a mock rating after a simulated completion; T033 remains open until M6 can confirm a real completed trip and provide its authorized trip/client IDs.
+**Checkpoint**: The app reads and writes ratings only through M3; it does not call M2. T033 está implementada en local con pruebas mock. Queda pendiente validar de punta a punta con M3, M5 y M6 desplegados.
 
 ## Phase 7: User Story 5 — distinguir demo de integración real (Priority: P2)
 
