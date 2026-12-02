@@ -74,7 +74,7 @@ def _sembrar_conductor_ocupado(fabrica_sesiones):
         return guardado.id
 
 
-def test_consumidor_m6_con_rabbitmq_real_deduplica_y_aplica(fabrica_sesiones):
+def test_consumidor_m6_con_rabbitmq_real_deduplica_y_aplica(fabrica_sesiones, sesion_bd):
     trip_id = str(uuid4())
     event_created = str(uuid4())
     event_completed = str(uuid4())
@@ -107,6 +107,7 @@ def test_consumidor_m6_con_rabbitmq_real_deduplica_y_aplica(fabrica_sesiones):
             prefetch=10,
         )
         consumidor.iniciar()
+        assert consumidor.esperar_listo(10), "El consumidor M6 no quedó listo"
         try:
             _publicar(
                 url,

@@ -39,20 +39,33 @@ class ConsumidorEventosM6:
         self._crear_caso = crear_caso
         self._prefetch = prefetch
         self._detener = Event()
+        self._listo = Event()
         self._hilo: Thread | None = None
 
     @property
     def activo(self) -> bool:
         return self._hilo is not None and self._hilo.is_alive()
 
+    @property
+    def listo(self) -> bool:
+        """Indica si la conexión actual ya declaró la topología y consume."""
+        return self.activo and self._listo.is_set()
+
+    def esperar_listo(self, timeout: float = 10.0) -> bool:
+        """Espera a que la topología esté declarada antes de publicar eventos."""
+        return self._listo.wait(timeout)
+
     def iniciar(self) -> None:
         if self._hilo is not None:
             raise RuntimeError("El consumidor M6 ya est? iniciado")
+        self._detener.clear()
+        self._listo.clear()
         self._hilo = Thread(target=self._correr, name="eventos-m6", daemon=True)
         self._hilo.start()
 
     def detener(self) -> None:
         self._detener.set()
+        self._listo.clear()
         if self._hilo is not None:
             self._hilo.join(timeout=10)
             if not self._hilo.is_alive():
@@ -63,12 +76,14 @@ class ConsumidorEventosM6:
             try:
                 self._consumir()
             except Exception:
+                self._listo.clear()
                 logger.exception("Fall? el consumidor de eventos M6; reintentando")
                 self._detener.wait(2)
 
     def _consumir(self) -> None:
         import pika
 
+        self._listo.clear()
         params = pika.URLParameters(self._amqp_url)
         conexion = pika.BlockingConnection(params)
         canal = conexion.channel()
@@ -86,6 +101,7 @@ class ConsumidorEventosM6:
         )
         for key in self._routing_keys:
             canal.queue_bind(queue=self._queue, exchange=self._exchange, routing_key=key)
+        self._listo.set()
 
         for metodo, _props, cuerpo in canal.consume(self._queue, inactivity_timeout=1):
             if self._detener.is_set():
