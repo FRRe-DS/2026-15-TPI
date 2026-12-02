@@ -42,6 +42,8 @@ class Conductor:
     longitud: float | None = None
     fecha_act_ubic: datetime | None = None
     fecha_alta: datetime | None = None
+    destino_latitud: float | None = None
+    destino_longitud: float | None = None
 
     @classmethod
     def crear(
@@ -87,3 +89,16 @@ class Conductor:
         self.latitud = latitud
         self.longitud = longitud
         self.fecha_act_ubic = ahora
+
+    @property
+    def tiene_destino(self) -> bool:
+        return self.destino_latitud is not None and self.destino_longitud is not None
+
+    def fijar_destino(self, latitud: float, longitud: float) -> None:
+        """Punto al que se dirige la ubicación simulada mientras el conductor está ocupado."""
+        self.destino_latitud = latitud
+        self.destino_longitud = longitud
+
+    def borrar_destino(self) -> None:
+        self.destino_latitud = None
+        self.destino_longitud = None

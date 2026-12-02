@@ -25,6 +25,7 @@ from app.api.routers import (
     vehiculos_habilitacion,
 )
 from app.api.seguridad import requerir_usuario
+from app.api.simulacion_movimiento import crear_trabajador_movimiento
 
 # Cada PR del Stack 2 suma sus routers a esta lista.
 ROUTERS: tuple[APIRouter, ...] = (
@@ -59,14 +60,21 @@ def crear_app(*, routers: Sequence[APIRouter] | None = None) -> FastAPI:
             cliente_redis,
             settings.RATE_LIMIT_HMAC_SECRET.get_secret_value(),
         )
-        trabajador_m4 = crear_trabajador_avisos_m4(settings)
-        if trabajador_m4 is not None:
-            trabajador_m4.iniciar()
+        trabajadores = [
+            trabajador
+            for trabajador in (
+                crear_trabajador_avisos_m4(settings),
+                crear_trabajador_movimiento(settings),
+            )
+            if trabajador is not None
+        ]
+        for trabajador in trabajadores:
+            trabajador.iniciar()
         try:
             yield
         finally:
-            if trabajador_m4 is not None:
-                trabajador_m4.detener()
+            for trabajador in trabajadores:
+                trabajador.detener()
             cliente_redis.close()
 
     app = FastAPI(

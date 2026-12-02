@@ -1,12 +1,13 @@
-"""El trabajador corre el envío de avisos en un hilo propio hasta que se lo detiene.
+"""El trabajador repite una tarea en un hilo propio hasta que se lo detiene.
 
-TrabajadorAvisosM4(caso, *, intervalo_segundos) -> .iniciar(), .detener()
+TrabajadorPeriodico(caso, *, intervalo_segundos) -> .iniciar(), .detener()
 """
 
+import threading
 from threading import Event
 
 import pytest
-from app.infraestructura.m4.trabajador import TrabajadorAvisosM4
+from app.infraestructura.trabajador_periodico import TrabajadorPeriodico
 
 ESPERA_MAXIMA = 5
 
@@ -28,7 +29,7 @@ class CasoFalso:
 
 def test_ejecuta_el_caso_de_uso_hasta_que_se_lo_detiene() -> None:
     caso = CasoFalso()
-    trabajador = TrabajadorAvisosM4(caso, intervalo_segundos=0.01)
+    trabajador = TrabajadorPeriodico(caso, intervalo_segundos=0.01)
 
     trabajador.iniciar()
     assert caso.llamado.wait(ESPERA_MAXIMA)
@@ -42,7 +43,7 @@ def test_ejecuta_el_caso_de_uso_hasta_que_se_lo_detiene() -> None:
 
 def test_una_excepcion_no_mata_al_trabajador() -> None:
     caso = CasoFalso(RuntimeError("base caída"), 0, 0, 0)
-    trabajador = TrabajadorAvisosM4(caso, intervalo_segundos=0.01)
+    trabajador = TrabajadorPeriodico(caso, intervalo_segundos=0.01)
 
     trabajador.iniciar()
     try:
@@ -57,7 +58,7 @@ def test_una_excepcion_no_mata_al_trabajador() -> None:
 
 def test_si_hubo_trabajo_sigue_sin_esperar_el_intervalo() -> None:
     caso = CasoFalso(5, 5, 5, 0)
-    trabajador = TrabajadorAvisosM4(caso, intervalo_segundos=3600)
+    trabajador = TrabajadorPeriodico(caso, intervalo_segundos=3600)
 
     trabajador.iniciar()
     try:
@@ -72,8 +73,20 @@ def test_si_hubo_trabajo_sigue_sin_esperar_el_intervalo() -> None:
     assert caso.llamadas >= 4
 
 
+def test_el_hilo_lleva_el_nombre_indicado() -> None:
+    caso = CasoFalso()
+    trabajador = TrabajadorPeriodico(caso, intervalo_segundos=0.01, nombre="simulacion-ubicacion")
+
+    trabajador.iniciar()
+    try:
+        assert caso.llamado.wait(ESPERA_MAXIMA)
+        assert "simulacion-ubicacion" in {hilo.name for hilo in threading.enumerate()}
+    finally:
+        trabajador.detener()
+
+
 def test_iniciar_dos_veces_no_crea_otro_hilo() -> None:
-    trabajador = TrabajadorAvisosM4(CasoFalso(), intervalo_segundos=0.01)
+    trabajador = TrabajadorPeriodico(CasoFalso(), intervalo_segundos=0.01)
 
     trabajador.iniciar()
     try:
@@ -84,12 +97,12 @@ def test_iniciar_dos_veces_no_crea_otro_hilo() -> None:
 
 
 def test_detener_sin_haber_iniciado_no_falla() -> None:
-    TrabajadorAvisosM4(CasoFalso(), intervalo_segundos=0.01).detener()
+    TrabajadorPeriodico(CasoFalso(), intervalo_segundos=0.01).detener()
 
 
 def test_detener_avisa_a_quien_comparta_la_senal_de_parada() -> None:
     parada = Event()
-    trabajador = TrabajadorAvisosM4(CasoFalso(), intervalo_segundos=0.01, parada=parada)
+    trabajador = TrabajadorPeriodico(CasoFalso(), intervalo_segundos=0.01, parada=parada)
 
     trabajador.iniciar()
     trabajador.detener()
@@ -100,7 +113,7 @@ def test_detener_avisa_a_quien_comparta_la_senal_de_parada() -> None:
 def test_si_el_hilo_sigue_ocupado_al_agotarse_la_espera_no_se_cierran_sus_recursos(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr("app.infraestructura.m4.trabajador.ESPERA_AL_DETENER_SEGUNDOS", 0.05)
+    monkeypatch.setattr("app.infraestructura.trabajador_periodico.ESPERA_AL_DETENER_SEGUNDOS", 0.05)
     liberar = Event()
 
     class CasoTrabado:
@@ -114,7 +127,7 @@ def test_si_el_hilo_sigue_ocupado_al_agotarse_la_espera_no_se_cierran_sus_recurs
 
     caso = CasoTrabado()
     cerrado: list[bool] = []
-    trabajador = TrabajadorAvisosM4(
+    trabajador = TrabajadorPeriodico(
         caso, intervalo_segundos=0.01, al_detener=lambda: cerrado.append(True)
     )
     trabajador.iniciar()
@@ -127,3 +140,31 @@ def test_si_el_hilo_sigue_ocupado_al_agotarse_la_espera_no_se_cierran_sus_recurs
         assert trabajador.activo is True
     finally:
         liberar.set()
+
+
+def test_el_log_de_una_vuelta_fallida_dice_que_trabajador_fue(monkeypatch) -> None:
+    # Se reemplaza el logger: alembic (en otros tests) desactiva los loggers ya creados.
+    mensajes: list[str] = []
+
+    class LoggerEspia:
+        def exception(self, mensaje: str, *args) -> None:
+            mensajes.append(mensaje % args)
+
+        def warning(self, *args) -> None:
+            pass
+
+    monkeypatch.setattr("app.infraestructura.trabajador_periodico.logger", LoggerEspia())
+    caso = CasoFalso(RuntimeError("base caída"))
+    trabajador = TrabajadorPeriodico(caso, intervalo_segundos=0.01, nombre="simulacion-ubicacion")
+
+    trabajador.iniciar()
+    try:
+        assert caso.llamado.wait(ESPERA_MAXIMA)
+        for _ in range(100):
+            if mensajes:
+                break
+            threading.Event().wait(0.01)
+    finally:
+        trabajador.detener()
+
+    assert mensajes == ["Falló una vuelta del trabajador simulacion-ubicacion"]

@@ -1,3 +1,4 @@
+from datetime import datetime, timedelta
 from uuid import UUID
 
 from sqlalchemy import ColumnElement, and_, select
@@ -8,6 +9,7 @@ from app.aplicacion.puertos.repositorio_conductores import RepositorioConductore
 from app.dominio.conductor import Conductor, EstadoConductor
 from app.dominio.errores import DniDuplicado, NoEncontrado
 from app.dominio.habilitacion import EstadoHabilitacion
+from app.dominio.movimiento import ESTADOS_QUE_SE_MUEVEN
 from app.dominio.vehiculo import TipoServicio, TipoVehiculo
 from app.infraestructura.db.modelos import Conductor as ConductorOrm
 from app.infraestructura.db.modelos import Vehiculo as VehiculoOrm
@@ -50,6 +52,8 @@ def a_dominio(fila: ConductorOrm) -> Conductor:
         longitud=fila.longitud,
         fecha_act_ubic=fila.fecha_act_ubic,
         fecha_alta=fila.fecha_alta,
+        destino_latitud=fila.destino_latitud,
+        destino_longitud=fila.destino_longitud,
     )
 
 
@@ -68,6 +72,8 @@ def _copiar_a_fila(conductor: Conductor, fila: ConductorOrm) -> None:
     fila.latitud = conductor.latitud
     fila.longitud = conductor.longitud
     fila.fecha_act_ubic = conductor.fecha_act_ubic
+    fila.destino_latitud = conductor.destino_latitud
+    fila.destino_longitud = conductor.destino_longitud
 
 
 class SqlRepositorioConductores(RepositorioConductores):
@@ -108,6 +114,23 @@ class SqlRepositorioConductores(RepositorioConductores):
             )
         if tipo_servicio is not None:
             consulta = consulta.where(_tiene_servicio_habilitado(tipo_servicio))
+        return [a_dominio(fila) for fila in self._sesion.scalars(consulta)]
+
+    def bloquear_para_mover(
+        self, *, ahora: datetime, intervalo: timedelta, limite: int
+    ) -> list[Conductor]:
+        consulta = (
+            select(ConductorOrm)
+            .where(
+                ConductorOrm.estado.in_([estado.value for estado in ESTADOS_QUE_SE_MUEVEN]),
+                ConductorOrm.latitud.is_not(None),
+                ConductorOrm.longitud.is_not(None),
+                ConductorOrm.fecha_act_ubic <= ahora - intervalo,
+            )
+            .order_by(ConductorOrm.fecha_act_ubic)
+            .limit(limite)
+            .with_for_update(skip_locked=True)
+        )
         return [a_dominio(fila) for fila in self._sesion.scalars(consulta)]
 
     def _fila_a_guardar(self, conductor: Conductor) -> ConductorOrm:

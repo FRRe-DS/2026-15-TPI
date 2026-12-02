@@ -1,4 +1,4 @@
-"""Hilo que vacía el outbox de avisos a M4 mientras la API está en marcha."""
+"""Hilo que repite una tarea mientras la API está en marcha (avisos a M4, movimiento simulado)."""
 
 from __future__ import annotations
 
@@ -12,23 +12,25 @@ logger = logging.getLogger(__name__)
 ESPERA_AL_DETENER_SEGUNDOS = 10
 
 
-class _CasoDeEnvio(Protocol):
+class _Tarea(Protocol):
     def ejecutar(self) -> int: ...
 
 
-class TrabajadorAvisosM4:
-    """Repite el envío de un lote. Si hubo trabajo sigue enseguida; si no, espera el intervalo."""
+class TrabajadorPeriodico:
+    """Repite una tarea. Si hubo trabajo sigue enseguida; si no, espera el intervalo."""
 
     def __init__(
         self,
-        caso: _CasoDeEnvio,
+        caso: _Tarea,
         *,
         intervalo_segundos: float,
         al_detener: Callable[[], None] | None = None,
         parada: Event | None = None,
+        nombre: str = "trabajador",
     ) -> None:
         """`parada` se puede compartir con el caso de uso para que corte un lote a medias."""
         self._caso = caso
+        self._nombre = nombre
         self._al_detener = al_detener
         self._intervalo = intervalo_segundos
         self._detener = parada if parada is not None else Event()
@@ -41,7 +43,7 @@ class TrabajadorAvisosM4:
     def iniciar(self) -> None:
         if self._hilo is not None:
             raise RuntimeError("El trabajador ya está iniciado")
-        self._hilo = Thread(target=self._correr, name="avisos-m4", daemon=True)
+        self._hilo = Thread(target=self._correr, name=self._nombre, daemon=True)
         self._hilo.start()
 
     def detener(self) -> None:
@@ -51,7 +53,7 @@ class TrabajadorAvisosM4:
             if self._hilo.is_alive():
                 # Sigue en un envío: cerrar ahora el cliente HTTP haría fallar lo que le queda.
                 # Como el hilo es daemon, el proceso lo corta igual al terminar.
-                logger.warning("El trabajador de avisos a M4 sigue ocupado tras detenerlo")
+                logger.warning("El trabajador %s sigue ocupado tras detenerlo", self._nombre)
                 return
             self._hilo = None
         if self._al_detener is not None:
@@ -63,7 +65,7 @@ class TrabajadorAvisosM4:
             try:
                 trabajo = self._caso.ejecutar()
             except Exception:
-                logger.exception("Falló una vuelta del envío de avisos a M4")
+                logger.exception("Falló una vuelta del trabajador %s", self._nombre)
                 trabajo = 0
             if trabajo == 0:
                 self._detener.wait(self._intervalo)

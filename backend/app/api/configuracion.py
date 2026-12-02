@@ -25,6 +25,14 @@ class Settings(BaseSettings):
     UBICACION_SIMULADA_LATITUD: float = Field(default=-27.4511, ge=-90, le=90)
     UBICACION_SIMULADA_LONGITUD: float = Field(default=-58.9867, ge=-180, le=180)
 
+    # Movimiento simulado de la ubicación: apagado salvo que se lo active. Cada intervalo los
+    # conductores conectados dan un paso: merodean a la velocidad de espera, o van hacia su
+    # destino a la del viaje.
+    SIMULACION_MOVIMIENTO_ACTIVA: bool = False
+    SIMULACION_INTERVALO_SEGUNDOS: float = Field(default=5, gt=0)
+    SIMULACION_VELOCIDAD_MERODEO_KMH: float = Field(default=15, gt=0)
+    SIMULACION_VELOCIDAD_VIAJE_KMH: float = Field(default=50, gt=0)
+
     # Integración con M4: apagada mientras no se indique la URL de M4. M3 se identifica ante M1
     # con las credenciales de su cliente (`grupo-NN`) para pedir el token de servicio.
     M4_BASE_URL: str | None = None
