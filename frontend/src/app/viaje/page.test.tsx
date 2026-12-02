@@ -254,6 +254,34 @@ describe("Página de Viaje (Server Component)", () => {
     expect(buscarViaje).not.toHaveBeenCalled();
   });
 
+  it("[T926] bloquea la aceptación si M5 devuelve otra oferta que la del query sin consultar M6", async () => {
+    process.env.USE_MOCK = "false";
+    simularCookie(tokenVigente());
+
+    mockAceptacionVerificada({ oferta_id: uid(102) });
+    const obtenerCredencial = vi.spyOn(
+      credencialM6Module,
+      "obtenerCredencialM6",
+    );
+    const buscarViaje = vi.spyOn(
+      apiM6Module,
+      "buscarViajePorSolicitud",
+    );
+
+    render(
+      await Page({
+        searchParams: Promise.resolve({ oferta: uid(101) }),
+      }),
+    );
+
+    expect(obtenerCredencial).not.toHaveBeenCalled();
+    expect(buscarViaje).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      /no corresponde a la oferta solicitada y al conductor autenticado/i,
+    );
+    expect(screen.queryByText(/Viaje #00009001/i)).not.toBeInTheDocument();
+  });
+
   it("bloquea la aceptación si no corresponde al conductor autenticado", async () => {
     process.env.USE_MOCK = "false";
     simularCookie(tokenVigente());
@@ -332,11 +360,11 @@ describe("Página de Viaje (Server Component)", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
-  it("mantiene la correlación al recargar con la misma oferta en la URL", async () => {
+  it("[T927] la correlación depende solo del query `oferta`", async () => {
     process.env.USE_MOCK = "false";
     simularCookie(tokenVigente());
 
-    mockAceptacionVerificada();
+    const verificarAceptacion = mockAceptacionVerificada();
     vi.spyOn(credencialM6Module, "obtenerCredencialM6").mockReturnValue({
       token: "jwt-m6-driver",
     });
@@ -347,22 +375,25 @@ describe("Página de Viaje (Server Component)", () => {
         etag: '"version-7"',
       });
 
-    const searchParams = { oferta: uid(101) };
-    const primera = await Page({
-      searchParams: Promise.resolve(searchParams),
-    });
-    const segunda = await Page({
-      searchParams: Promise.resolve(searchParams),
-    });
-    render(segunda);
-
+    // Dos invocaciones independientes, con objetos de searchParams distintos:
+    // la correlación se deriva del query `oferta`, no de un estado en memoria
+    // que se arrastre entre renders.
+    const primera = render(
+      await Page({ searchParams: Promise.resolve({ oferta: uid(101) }) }),
+    );
+    expect(verificarAceptacion).toHaveBeenNthCalledWith(1, uid(101), uid(1));
     expect(buscarViaje).toHaveBeenNthCalledWith(1, uid(201), {
       token: "jwt-m6-driver",
     });
+    expect(screen.getByText(/Viaje #00009001/i)).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    primera.unmount();
+
+    render(await Page({ searchParams: Promise.resolve({ oferta: uid(101) }) }));
+    expect(verificarAceptacion).toHaveBeenNthCalledWith(2, uid(101), uid(1));
     expect(buscarViaje).toHaveBeenNthCalledWith(2, uid(201), {
       token: "jwt-m6-driver",
     });
-    expect(primera).toBeDefined();
     expect(screen.getByText(/Viaje #00009001/i)).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
