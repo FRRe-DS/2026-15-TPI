@@ -1,264 +1,331 @@
 .contenedor {
   display: flex;
   flex-direction: column;
-  gap: 1rem;
-  background-color: #ffffff;
-  border: 1px solid #cbd5e1;
-  border-radius: 0.5rem;
-  padding: 1.5rem;
-  max-width: 600px;
+  gap: var(--spacing-4);
 }
 
 .encabezado {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding-bottom: 0.75rem;
-  border-bottom: 1px solid #cbd5e1;
+  gap: var(--spacing-3);
 }
 
 .tripId {
   margin: 0;
-  font-size: 1.125rem;
+  font-size: var(--font-size-xl);
   font-weight: 700;
-  color: #0f172a;
 }
 
 .tarifa {
-  font-size: 0.75rem;
-  color: #64748b;
-  margin-top: 0.25rem;
+  margin-top: var(--spacing-1);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
 }
 
 .badgeOcupado {
-  display: inline-flex;
-  align-items: center;
-  padding: 0.25rem 0.75rem;
-  font-size: 0.75rem;
+  padding: 0.4rem 0.9rem;
+  font-size: var(--font-size-xs);
   font-weight: 700;
-  border-radius: 9999px;
-  background-color: #fef3c7;
-  color: #92400e;
-  border: 1px solid #fde68a;
+  text-align: center;
+  background: var(--color-accent);
+  border-radius: var(--radius-full);
 }
 
 .tarjetaDetalle {
-  background-color: #f8fafc;
-  padding: 0.75rem 1rem;
-  border-radius: 0.375rem;
-  border: 1px solid #e2e8f0;
+  padding: var(--spacing-4) var(--spacing-5);
+  background: var(--color-bg-surface);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
 }
 
 .pasajeroTexto {
-  margin: 0 0 0.25rem 0;
-  font-size: 0.875rem;
-  color: #0f172a;
+  margin: 0 0 var(--spacing-1);
+  font-size: var(--font-size-base);
 }
 
 .rutaTexto {
   margin: 0;
-  font-size: 0.75rem;
-  color: #475569;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
 }
 
 .indicadorPaso {
-  font-size: 0.875rem;
+  padding: var(--spacing-4) var(--spacing-5);
   font-weight: 600;
-  color: #1e3a8a;
-  background-color: #eff6ff;
-  border: 1px solid #bfdbfe;
-  border-radius: 0.375rem;
-  padding: 0.5rem 0.75rem;
+  color: #fff;
+  background: var(--color-ink);
+  border-radius: var(--radius-full);
+  text-align: center;
+}
+
+/* ---------- Línea de tiempo y pasos ---------- */
+
+.linea,
+.stepper {
+  display: flex;
+  margin: 0;
+  list-style: none;
+  background: var(--color-bg-surface);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
 }
 
 .stepper {
-  margin: 0.5rem 0;
-  display: flex;
   flex-direction: column;
-  gap: 0.75rem;
-  padding: 0;
-  list-style: none;
+  padding: var(--spacing-5);
+}
+
+/* Línea de tiempo horizontal para que la acción principal quede a la vista. */
+.linea {
+  padding: var(--spacing-4) var(--spacing-2) var(--spacing-3);
+}
+
+.hito,
+.hitoHecho,
+.hitoActual {
+  position: relative;
+  flex: 1;
+  padding-top: 1.75rem;
+  font-size: 0.6875rem;
+  line-height: var(--line-height-tight);
+  text-align: center;
+  color: var(--color-text-muted);
+}
+
+.linea li::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  left: calc(50% - 0.625rem);
+  width: 1.25rem;
+  height: 1.25rem;
+  background: var(--color-bg-surface);
+  border: 3px solid var(--color-border-default);
+  border-radius: var(--radius-full);
+}
+
+.linea li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: calc(0.625rem - 1.5px);
+  left: calc(50% + 0.625rem);
+  width: calc(100% - 1.25rem);
+  height: 3px;
+  background: var(--color-border-default);
+}
+
+.linea li.hitoHecho {
+  color: var(--color-ink);
+}
+
+.linea li.hitoHecho::before {
+  background: var(--color-ink);
+  border-color: var(--color-ink);
+}
+
+.linea li.hitoHecho::after {
+  background: var(--color-ink);
+}
+
+.linea li.hitoActual {
+  font-weight: 700;
+  color: var(--color-ink);
+}
+
+.linea li.hitoActual::before {
+  background: var(--color-accent);
+  border-color: var(--color-ink);
+  box-shadow: 0 0 0 4px var(--color-accent-soft);
+  animation: latido 1.4s ease-in-out infinite;
+}
+
+/* El estado ya se ve en la etiqueta y la línea; se conserva para lectores. */
+.soloLector {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.stepper {
+  gap: var(--spacing-3);
 }
 
 .pasoItem {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
-  font-size: 0.875rem;
+  gap: var(--spacing-3);
+  font-size: var(--font-size-sm);
 }
 
-.iconoDone {
-  width: 24px;
-  height: 24px;
-  border-radius: 9999px;
-  background-color: #15803d;
-  color: #ffffff;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 0.75rem;
-  font-weight: bold;
-}
-
-.iconoActivo {
-  width: 24px;
-  height: 24px;
-  border-radius: 9999px;
-  background-color: #1e3a8a;
-  color: #ffffff;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 0.75rem;
-  font-weight: bold;
-  box-shadow: 0 0 0 3px #eff6ff;
-}
-
+.iconoDone,
+.iconoActivo,
 .iconoPendiente {
-  width: 24px;
-  height: 24px;
-  border-radius: 9999px;
-  background-color: #e2e8f0;
-  color: #64748b;
   display: flex;
+  flex: none;
   align-items: center;
   justify-content: center;
-  font-size: 0.75rem;
-  font-weight: bold;
+  width: 1.75rem;
+  height: 1.75rem;
+  font-size: var(--font-size-xs);
+  font-weight: 700;
+  border-radius: var(--radius-full);
 }
 
-.textoDone {
-  color: #64748b;
-  text-decoration: line-through;
-}
+.iconoDone { color: var(--color-accent); background: var(--color-ink); }
+.iconoActivo { background: var(--color-accent); box-shadow: 0 0 0 4px var(--color-accent-soft); }
+.iconoPendiente { color: var(--color-text-muted); background: var(--color-bg-muted); }
 
-.textoActivo {
-  color: #0f172a;
-  font-weight: 600;
-}
+.textoDone { color: var(--color-text-muted); text-decoration: line-through; }
+.textoActivo { font-weight: 700; }
+.textoPendiente { color: var(--color-text-muted); }
 
-.textoPendiente {
-  color: #64748b;
-}
+/* ---------- Acciones ---------- */
 
 .acciones {
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
+  gap: var(--spacing-3);
 }
 
-.btnSubio {
-  width: 100%;
-  background-color: #1e3a8a;
-  color: #ffffff;
-  font-family: inherit;
-  font-size: 1rem;
+/* La cancelación siempre queda al final, lejos de la acción principal. */
+.acciones form {
+  order: 2;
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-3);
+  margin-top: var(--spacing-3);
+  padding: var(--spacing-5);
+  background: var(--color-bg-surface);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+}
+
+.acciones form label {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-2);
+  font-size: var(--font-size-sm);
   font-weight: 600;
-  padding: 0.75rem 1rem;
-  border: 1px solid #1e3a8a;
-  border-radius: 0.375rem;
-  cursor: pointer;
-  transition: background-color 0.15s ease-in-out;
 }
 
-.btnSubio:hover:not(:disabled) {
-  background-color: #172554;
-}
-
-.btnFinalizar {
+.acciones form select {
   width: 100%;
-  background-color: #15803d;
-  color: #ffffff;
-  font-family: inherit;
-  font-size: 1rem;
-  font-weight: 600;
-  padding: 0.75rem 1rem;
-  border: 1px solid #15803d;
-  border-radius: 0.375rem;
-  cursor: pointer;
-  transition: background-color 0.15s ease-in-out;
+  padding: 0.8rem 1rem;
+  font: inherit;
+  font-weight: 400;
+  background: var(--color-bg-subtle);
+  border: 2px solid transparent;
+  border-radius: var(--radius-full);
 }
 
-.btnFinalizar:hover:not(:disabled) {
-  background-color: #166534;
+.btnSubio,
+.btnFinalizar,
+.btnDemo,
+.btnCancelar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 3.5rem;
+  padding: var(--spacing-3) var(--spacing-5);
+  font-family: inherit;
+  font-size: var(--font-size-base);
+  font-weight: 700;
+  text-decoration: none;
+  border: 2px solid transparent;
+  border-radius: var(--radius-full);
+  cursor: pointer;
 }
 
 .btnDemo,
+.btnSubio {
+  color: #fff;
+  background: var(--color-ink);
+}
+
+.btnDemo:hover:not(:disabled),
+.btnSubio:hover:not(:disabled) {
+  background: var(--color-primary-hover);
+}
+
+.btnFinalizar {
+  color: var(--color-ink);
+  background: var(--color-accent);
+  border-color: var(--color-ink);
+}
+
+.btnFinalizar:hover:not(:disabled) {
+  background: var(--color-accent-strong);
+}
+
 .btnCancelar {
-  width: 100%;
-  font-family: inherit;
-  font-size: 1rem;
-  font-weight: 600;
-  padding: 0.75rem 1rem;
-  border-radius: 0.375rem;
-  cursor: pointer;
-  transition: background-color 0.15s ease-in-out;
-}
-
-.btnDemo {
-  background-color: #1e3a8a;
-  color: #ffffff;
-  border: 1px solid #1e3a8a;
-}
-
-.btnDemo:hover:not(:disabled) {
-  background-color: #172554;
-}
-
-.btnCancelar {
-  background-color: #ffffff;
-  color: #b91c1c;
-  border: 1px solid #b91c1c;
+  color: var(--color-danger-text);
+  background: var(--color-bg-surface);
+  border-color: var(--color-danger-border);
 }
 
 .btnCancelar:hover:not(:disabled) {
-  background-color: #fef2f2;
+  background: var(--color-danger-bg);
 }
 
 .btnSubio:disabled,
 .btnFinalizar:disabled,
 .btnDemo:disabled,
 .btnCancelar:disabled {
-  opacity: 0.6;
+  opacity: 0.45;
   cursor: not-allowed;
 }
 
 .notaInfo {
-  font-size: 0.75rem;
-  color: #64748b;
   margin: 0;
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
   text-align: center;
 }
 
 .errorAlert {
-  padding: 0.75rem 1rem;
-  background-color: #fef2f2;
-  border: 1px solid #fca5a5;
-  color: #7f1d1d;
-  border-radius: 0.375rem;
-  font-size: 0.875rem;
+  padding: var(--spacing-3) var(--spacing-4);
+  font-size: var(--font-size-sm);
+  color: var(--color-danger-text);
+  background: var(--color-danger-bg);
+  border-radius: var(--radius-md);
 }
+
+/* ---------- Calificación ---------- */
 
 .calificacion {
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
-  padding: 1rem;
-  background-color: #f8fafc;
-  border: 1px solid #cbd5e1;
-  border-radius: 0.375rem;
+  gap: var(--spacing-3);
+  padding: var(--spacing-6) var(--spacing-5);
+  background: var(--color-bg-surface);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-card);
+  animation: entrar 0.45s var(--ease-salida) both;
+}
+
+.calificacion form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-4);
 }
 
 .tituloCalificacion {
-  margin: 0 0 0.75rem;
-  color: #0f172a;
-  font-size: 1rem;
+  margin: 0;
+  font-size: var(--font-size-xl);
+  font-weight: 700;
+  text-align: center;
 }
 
 .grupoPuntaje {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: var(--spacing-2);
   margin: 0;
   padding: 0;
   border: 0;
@@ -266,61 +333,95 @@
 
 .grupoPuntaje legend {
   width: 100%;
-  margin-bottom: 0.5rem;
-  color: #334155;
-  font-size: 0.875rem;
-  font-weight: 600;
+  margin-bottom: var(--spacing-3);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+  text-align: center;
 }
 
 .opcionPuntaje {
-  display: inline-flex;
+  position: relative;
+  display: flex;
   align-items: center;
-  gap: 0.25rem;
-  padding: 0.5rem 0.625rem;
-  color: #92400e;
-  background-color: #ffffff;
-  border: 1px solid #cbd5e1;
-  border-radius: 0.375rem;
+  justify-content: center;
+  min-height: 3.25rem;
+  font-weight: 700;
+  background: var(--color-bg-subtle);
+  border: 2px solid transparent;
+  border-radius: var(--radius-full);
   cursor: pointer;
+  transition: transform 0.18s var(--ease-salida), background-color 0.18s ease;
 }
 
+.opcionPuntaje:active { transform: scale(0.9); }
+
 .opcionPuntaje:has(input:checked) {
-  border-color: #d97706;
-  background-color: #fffbeb;
+  background: var(--color-accent);
+  border-color: var(--color-ink);
+  transform: scale(1.06);
+}
+
+.opcionPuntaje:has(input:focus-visible) {
+  outline: 3px solid var(--color-border-focus);
+  outline-offset: 2px;
 }
 
 .opcionPuntaje input {
-  accent-color: #d97706;
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
 }
 
 .etiquetaComentario {
   display: flex;
   flex-direction: column;
-  gap: 0.375rem;
-  color: #334155;
-  font-size: 0.875rem;
+  gap: var(--spacing-2);
+  font-size: var(--font-size-sm);
   font-weight: 600;
 }
 
 .etiquetaComentario textarea {
   width: 100%;
-  padding: 0.625rem;
-  color: #0f172a;
+  padding: var(--spacing-3) var(--spacing-4);
   font: inherit;
   font-weight: 400;
-  border: 1px solid #94a3b8;
-  border-radius: 0.375rem;
+  background: var(--color-bg-subtle);
+  border: 2px solid transparent;
+  border-radius: var(--radius-md);
   resize: vertical;
 }
 
 .accionesCalificacion {
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
+  gap: var(--spacing-2);
 }
 
 .confirmacionCalificacion {
   margin: 0;
-  color: #166534;
-  font-weight: 600;
+  font-weight: 700;
+  text-align: center;
+}
+
+/* Finalizar sin haber iniciado es un atajo de demo: queda como secundario. */
+.acciones .btnDemo + .btnFinalizar {
+  min-height: 3rem;
+  font-size: var(--font-size-sm);
+  background: transparent;
+  border-color: var(--color-border-strong);
+}
+
+.acciones .btnFinalizar + .btnDemo {
+  min-height: 3rem;
+  font-size: var(--font-size-sm);
+  color: var(--color-ink);
+  background: var(--color-bg-surface);
+  border-color: var(--color-border-default);
+}
+
+/* Saltear la calificación no es una acción destructiva. */
+.accionesCalificacion .btnCancelar {
+  color: var(--color-text-secondary);
+  background: transparent;
+  border-color: transparent;
 }

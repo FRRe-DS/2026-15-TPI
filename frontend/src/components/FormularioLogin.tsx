@@ -2,6 +2,7 @@
 
 import { useId, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
+import { IlustracionRecorrido } from "./IlustracionRecorrido";
 import styles from "./FormularioLogin.module.css";
 
 const MENSAJE_CREDENCIALES_INVALIDAS =
@@ -80,6 +81,9 @@ export function FormularioLogin() {
   return (
     <section className={styles.tarjeta} aria-labelledby={`${idBase}-titulo`}>
       <header className={styles.encabezado}>
+        <div className={styles.ilustracion}>
+          <IlustracionRecorrido avance={0.45} />
+        </div>
         <h1 id={`${idBase}-titulo`} className={styles.titulo}>
           Módulo M3
         </h1>

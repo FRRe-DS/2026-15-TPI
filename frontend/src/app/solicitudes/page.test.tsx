@@ -35,7 +35,7 @@ const { pushMock, redirectMock, getCookieMock, cookiesMock } = vi.hoisted(() => 
 }));
 
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: pushMock }),
+  useRouter: () => ({ push: pushMock, refresh: vi.fn() }),
   redirect: redirectMock,
 }));
 

@@ -17,6 +17,7 @@ import { NOMBRE_COOKIE_SESION } from "../../lib/sesion";
 import { verificarSesion } from "../../lib/sesion-verificada";
 import { MOCK_OFERTA_FALLO_M3, MOCK_SOLICITUDES } from "../../mocks/conductor.mock";
 import { ListadoSolicitudes } from "../../components/ListadoSolicitudes";
+import { RefrescoAutomatico } from "../../components/RefrescoAutomatico";
 import type {
   RespuestaOfertaRequest,
   RespuestaOferta,
@@ -358,23 +359,17 @@ export default async function Page() {
   }
 
   return (
-    <main style={{ padding: "2rem", fontFamily: "sans-serif" }}>
-      <header style={{ marginBottom: "2rem" }}>
-        <h1 style={{ fontSize: "1.75rem", fontWeight: "bold" }}>
+    <main className="pantalla">
+      <header className="pantallaTitulo">
+        <h1>
           Pedidos entrantes
         </h1>
-        <p style={{ color: "#666" }}>
+        <p>
           Revisá tus solicitudes y aceptá o rechazá las que están pendientes
         </p>
-        <p style={{ marginTop: "1rem" }}>
+        <p>
           Para dejar de recibir solicitudes,{" "}
-          <Link
-            href="/estado"
-            style={{
-              color: "var(--color-primary, #1e3a8a)",
-              fontWeight: 600,
-            }}
-          >
+          <Link href="/estado">
             cambiá tu estado
           </Link>
           .
@@ -388,6 +383,7 @@ export default async function Page() {
         consultarRespuesta={usaMocks() ? undefined : consultarRespuesta}
         reintentarActualizacion={reintentarActualizacion}
       />
+      {!usaMocks() && <RefrescoAutomatico segundos={4} />}
     </main>
   );
 }

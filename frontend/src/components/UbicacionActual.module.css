@@ -1,64 +1,72 @@
 .tarjeta {
-  background-color: #ffffff;
-  border: 1px solid #d1d5db;
-  border-radius: 0.5rem;
-  padding: 1rem;
+  padding: var(--spacing-5);
+  background: var(--color-bg-surface);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-card);
 }
 
 .titulo {
-  margin: 0 0 0.75rem;
-  font-size: 1.125rem;
-  color: #1f2937;
+  margin: 0 0 var(--spacing-3);
+  font-size: var(--font-size-lg);
+  font-weight: 700;
+}
+
+.ilustracion {
+  margin-bottom: var(--spacing-4);
 }
 
 .datos {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
-  gap: 0.75rem;
+  grid-template-columns: repeat(2, 1fr);
+  gap: var(--spacing-3);
   margin: 0;
 }
 
 .dato {
-  padding: 0.75rem;
-  background-color: #f9fafb;
-  border: 1px solid #e5e7eb;
-  border-radius: 0.375rem;
+  padding: var(--spacing-3) var(--spacing-4);
+  background: var(--color-bg-subtle);
+  border-radius: var(--radius-md);
+}
+
+.dato:last-child {
+  grid-column: 1 / -1;
+  background: var(--color-accent-soft);
 }
 
 .etiqueta {
-  margin-bottom: 0.25rem;
-  font-size: 0.75rem;
+  margin-bottom: var(--spacing-1);
+  font-size: 0.6875rem;
   font-weight: 600;
-  letter-spacing: 0.025em;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: #6b7280;
+  color: var(--color-text-muted);
 }
 
 .valor,
 .fecha {
   margin: 0;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 1rem;
+  font-size: var(--font-size-lg);
   font-weight: 700;
-  color: #111827;
+  font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
 
 .fecha {
-  font-size: 0.875rem;
+  font-size: var(--font-size-sm);
 }
 
 .desconocida {
   margin: 0;
-  padding: 1rem;
-  color: #6b7280;
-  background-color: #f9fafb;
-  border: 1px dashed #d1d5db;
-  border-radius: 0.375rem;
+  padding: var(--spacing-5);
+  color: var(--color-text-muted);
+  text-align: center;
+  border: 2px dashed var(--color-border-default);
+  border-radius: var(--radius-md);
 }
 
 .nota {
-  margin: 0.75rem 0 0;
-  font-size: 0.75rem;
-  color: #6b7280;
+  margin: var(--spacing-3) 0 0;
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+  text-align: center;
 }

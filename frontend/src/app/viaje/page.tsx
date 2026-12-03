@@ -211,7 +211,7 @@ async function consultarEstadoViajeAction(ofertaId: string, tripId: string) {
 async function ejecutarAccionViaje(
   ofertaId: string,
   tripId: string,
-  accion: "llegada" | "cancelar" | "finalizar",
+  accion: "llegada" | "iniciar" | "cancelar" | "finalizar",
   motivo?: string,
   idempotencyKey?: string,
 ) {
@@ -226,6 +226,8 @@ async function ejecutarAccionViaje(
 
     const permiteAccion = accion === "llegada"
       ? viaje.state === "PENDING_ARRIVAL"
+      : accion === "iniciar"
+      ? inicioSinQrHabilitado() && viaje.state === "DRIVER_ARRIVED"
       : accion === "cancelar"
         ? puedeCancelarViajeM6(viaje.state)
         : inicioSinQrHabilitado()
@@ -243,6 +245,14 @@ async function ejecutarAccionViaje(
       case "llegada":
         estadoEsperado = "DRIVER_ARRIVED";
         resultado = await registrarLlegada(tripId, opciones);
+        break;
+      case "iniciar":
+        estadoEsperado = "IN_PROGRESS";
+        resultado = await iniciarViaje(
+          tripId,
+          { verificationToken: process.env.M6_DEMO_QR_TOKEN?.trim() || randomUUID() },
+          opciones,
+        );
         break;
       case "cancelar":
         if (!motivosCancelacionConductor.some(({ valor }) => valor === motivo) ||
@@ -385,6 +395,15 @@ async function registrarLlegadaAction(
   return ejecutarAccionViaje(ofertaId, tripId, "llegada", undefined, idempotencyKey);
 }
 
+async function iniciarViajeAction(
+  ofertaId: string,
+  tripId: string,
+  idempotencyKey: string,
+) {
+  "use server";
+  return ejecutarAccionViaje(ofertaId, tripId, "iniciar", undefined, idempotencyKey);
+}
+
 async function cancelarViajeAction(
   ofertaId: string,
   tripId: string,
@@ -490,6 +509,10 @@ async function calificarClienteAction(
   }
 }
 
+function viajeCerrado(viaje: ViajeM6): boolean {
+  return viaje.state === "COMPLETED" || viaje.state === "CANCELLED";
+}
+
 export default async function Page({
   searchParams,
 }: {
@@ -557,10 +580,6 @@ export default async function Page({
         }
       }
 
-      if (!error && !ofertaActiva) {
-        error = "No hay un viaje aceptado en curso para este conductor.";
-      }
-
       if (!error && ofertaActiva && !esUuid(ofertaActiva)) {
         // #163.9: el parámetro no se usa para armar rutas si no es un UUID.
         error = "La oferta no es un identificador válido.";
@@ -593,7 +612,8 @@ export default async function Page({
             correlacion.datos, aceptada.solicitud_id, sesion.idConductor,
           )) {
             error = "El viaje todavía no está confirmado.";
-          } else {
+          } else if (oferta || !viajeCerrado(correlacion.datos)) {
+            // Desde la pestaña (sin oferta en la URL) un viaje cerrado ya no es el actual.
             viaje = viajeDesdeM6(correlacion.datos, sesion.idConductor);
           }
         }
@@ -608,12 +628,12 @@ export default async function Page({
     : null;
 
   return (
-    <main style={{ padding: "2rem", fontFamily: "sans-serif" }}>
-      <header style={{ marginBottom: "2rem" }}>
-        <h1 style={{ fontSize: "1.75rem", fontWeight: "bold" }}>
+    <main className="pantalla">
+      <header className="pantallaTitulo">
+        <h1>
           Viaje en curso
         </h1>
-        <p style={{ color: "#666" }}>
+        <p>
           {usaMocks()
             ? "Recorrido simulado de llegada, inicio y cierre del viaje"
             : "Seguimiento del viaje"}
@@ -631,6 +651,9 @@ export default async function Page({
           : undefined}
         registrarLlegada={viajeReal
           ? registrarLlegadaAction.bind(null, viajeReal.oferta, viajeReal.id)
+          : undefined}
+        iniciarViajeReal={viajeReal
+          ? iniciarViajeAction.bind(null, viajeReal.oferta, viajeReal.id)
           : undefined}
         cancelarViajeReal={viajeReal
           ? cancelarViajeAction.bind(null, viajeReal.oferta, viajeReal.id)
