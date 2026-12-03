@@ -13,6 +13,7 @@ from app.aplicacion.puertos.repositorio_documentos import RepositorioDocumentos
 from app.aplicacion.puertos.repositorio_documentos_vehiculo import (
     RepositorioDocumentosVehiculo,
 )
+from app.aplicacion.puertos.repositorio_eventos_m6 import RepositorioEventosM6
 from app.aplicacion.puertos.repositorio_habilitaciones import (
     RepositorioHabilitaciones,
 )
@@ -30,6 +31,7 @@ from app.dominio.errores import (
     PatenteDuplicada,
     SolicitudDuplicada,
 )
+from app.dominio.evento_viaje_m6 import EventoViajeM6
 from app.dominio.habilitacion import EstadoHabilitacion, EventoHabilitacion
 from app.dominio.movimiento import ESTADOS_QUE_SE_MUEVEN
 from app.dominio.solicitud import Solicitud
@@ -51,6 +53,7 @@ class _Estado:
     eventos_vehiculo: dict[UUID, list[EventoHabilitacion]] = field(default_factory=dict)
     avisos_m4: dict[UUID, AvisoM4] = field(default_factory=dict)
     reservas_avisos_m4: dict[UUID, datetime] = field(default_factory=dict)
+    eventos_m6: dict[UUID, EventoViajeM6] = field(default_factory=dict)
 
     def reemplazar_por(self, otro: "_Estado") -> None:
         self.__dict__.update(otro.__dict__)
@@ -374,6 +377,20 @@ class RepositorioAvisosM4EnMemoria(RepositorioAvisosM4):
         return [copy.copy(aviso) for aviso in avisos]
 
 
+class RepositorioEventosM6EnMemoria(RepositorioEventosM6):
+    def __init__(self, estado: _Estado) -> None:
+        self._estado = estado
+
+    def ya_procesado(self, event_id: UUID) -> bool:
+        return event_id in self._estado.eventos_m6
+
+    def registrar(self, evento: EventoViajeM6) -> bool:
+        if evento.event_id in self._estado.eventos_m6:
+            return False
+        self._estado.eventos_m6[evento.event_id] = copy.copy(evento)
+        return True
+
+
 class UnidadDeTrabajoEnMemoria(UnidadDeTrabajo):
     def __init__(self) -> None:
         self._estado = _Estado()
@@ -386,6 +403,7 @@ class UnidadDeTrabajoEnMemoria(UnidadDeTrabajo):
         self.calificaciones = RepositorioCalificacionesEnMemoria(self._estado)
         self.documentos_vehiculo = RepositorioDocumentosVehiculoEnMemoria(self._estado)
         self.avisos_m4 = RepositorioAvisosM4EnMemoria(self._estado)
+        self.eventos_m6 = RepositorioEventosM6EnMemoria(self._estado)
 
     def __enter__(self) -> Self:
         return self

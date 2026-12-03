@@ -44,6 +44,8 @@ class Conductor:
     fecha_alta: datetime | None = None
     destino_latitud: float | None = None
     destino_longitud: float | None = None
+    id_viaje_activo: UUID | None = None
+    solicitud_viaje_activo: UUID | None = None
 
     @classmethod
     def crear(
@@ -102,3 +104,11 @@ class Conductor:
     def borrar_destino(self) -> None:
         self.destino_latitud = None
         self.destino_longitud = None
+
+    def asignar_viaje_activo(self, id_viaje: UUID, solicitud_id: UUID | None = None) -> None:
+        self.id_viaje_activo = id_viaje
+        self.solicitud_viaje_activo = solicitud_id
+
+    def limpiar_viaje_activo(self) -> None:
+        self.id_viaje_activo = None
+        self.solicitud_viaje_activo = None
