@@ -103,19 +103,18 @@ def test_con_viaje_activo_y_sin_ubicacion_asigna_una_ubicacion_simulada_utilizab
     assert len(uow.avisos_m4.listar_por_conductor(conductor.id)) == 1
 
 
-def test_con_viaje_activo_y_ubicacion_vieja_la_refresca(uow):
+def test_con_viaje_activo_y_ubicacion_vieja_conserva_el_punto_y_renueva_la_fecha(uow):
     from datetime import timedelta
     from uuid import uuid4
 
     from tests.unitarios.fakes.reloj_fijo import RelojFijo
 
-    vieja = FECHA_UBICACION - timedelta(minutes=10)
     conductor = guardar_conductor(
         uow,
         id_viaje_activo=uuid4(),
-        latitud=-27.0,
-        longitud=-58.0,
-        fecha_act_ubic=vieja,
+        latitud=-27.48,
+        longitud=-58.83,
+        fecha_act_ubic=FECHA_UBICACION - timedelta(minutes=10),
     )
     caso = ObtenerUbicacionConductor(
         uow,
@@ -127,12 +126,19 @@ def test_con_viaje_activo_y_ubicacion_vieja_la_refresca(uow):
     )
 
     resultado = caso.ejecutar(id_conductor=conductor.id)
+    persistido = uow.conductores.obtener(conductor.id)
 
     assert (resultado.latitud, resultado.longitud, resultado.fecha_act_ubic) == (
-        LATITUD,
-        LONGITUD,
+        -27.48,
+        -58.83,
         FECHA_UBICACION,
     )
+    assert (persistido.latitud, persistido.longitud, persistido.fecha_act_ubic) == (
+        -27.48,
+        -58.83,
+        FECHA_UBICACION,
+    )
+    assert len(uow.avisos_m4.listar_por_conductor(conductor.id)) == 1
 
 
 def test_conductor_inexistente_lanza_no_encontrado(uow, obtener_ubicacion):
