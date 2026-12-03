@@ -285,6 +285,51 @@ Invoke-RestMethod `
 Debe devolver `estado: "ACTIVO"`. Si el cliente no tiene perfil, M5 rechaza la
 solicitud con `422 Cliente inexistente`.
 
+### 2.8. Otras pantallas y el mapa de M4
+
+No hay una “segunda versión” de la demo: el guion de arriba es el flujo de
+integración. Además de las pantallas que ya usamos, hay herramientas de apoyo:
+
+| Pantalla | URL | Para qué sirve |
+|---|---|---|
+| M3 — Conductores | `http://localhost:3000/conductores` | Vista de operador. Con el login de conductor devuelve `403`; se usa con un token de operador. |
+| M3 — Diseño | `http://localhost:3000/diseno` | Muestra el sistema de diseño/componentes; no es parte del flujo. |
+| M6 — Panel | `http://localhost:3006` | Panel visual de persistencia de viajes. |
+| M6 — Swagger | `http://localhost:3006/docs` | Contrato y pruebas de la API de M6. |
+| M5 — Swagger | `http://localhost:8005/docs` | Contrato y pruebas de M5. |
+| M2 — Swagger | `http://localhost:8002/docs` | Contrato y pruebas de M2. |
+| M3 — Swagger | `http://localhost:8080/docs` | Contrato y pruebas de M3. |
+| Keycloak | `http://localhost:8082` | Usuarios, clientes y roles del realm compartido. |
+| RabbitMQ | `http://localhost:15674` | Exchange `m6.events` y cola `m5.g13.trip.cancelled`. |
+
+**El mapa de M4.** La UI de M4 tiene un “Mapa compartido” con OpenStreetMap y
+cuatro pestañas: Conductores y Estado, Cercanos y Reservas, Rutas y Direcciones
+y Salud y Logs.
+
+Es un **simulador**: los pines del mapa son conductores que agregás en la
+pestaña “Conductores y Estado” y viven en el navegador. El mapa no carga
+automáticamente al conductor real de M3. Para mostrar el mapa:
+
+1. Abrí `http://localhost:3002` y pegá el token de `.\demo.ps1 token-m4`.
+2. En “Conductores y Estado”, agregá un conductor simulado (podés usar el UUID
+   sugerido) y arrastrá el pin en el mapa.
+3. Marcá el conductor como **Disponible**; la UI envía `PUT /ubicacion` y
+   `PUT /estado-operativo` a M4.
+4. En “Cercanos y Reservas”, elegí un origen en el mapa y buscá; el conductor
+   simulado aparece en el resultado.
+
+El conductor real (`a1f3c5d7-…-0001`) se ve en **Cercanos y Reservas** como
+resultado (ID y distancia), y sus coordenadas exactas se ven en la pantalla
+**Ubicación** de M3. Esa pantalla dice explícitamente “Sin mapa”.
+
+> El mapa necesita internet para descargar los tiles de OpenStreetMap. Si la
+> demo se hace sin red, los pines y el panel siguen funcionando sobre un fondo
+> vacío.
+
+> Para la reserva manual desde la UI de M4, el contrato pide un token con
+> `solicitud-be` (`grupo-04`); el token de `grupo-03` alcanza para mapa,
+> ubicación, estado y cercanos. En el flujo integrado la reserva la hace M5.
+
 ---
 
 ## 3. Cierre sugerido (1 min)
