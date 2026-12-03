@@ -146,6 +146,7 @@ def crear_token(clave_rsa: rsa.RSAPrivateKey):
         kid: str = KID_PRUEBA,
         id_conductor: Any = None,
         sub: str = "usuario-de-prueba",
+        azp: str = "m3-api",
     ) -> str:
         ahora = datetime.now(UTC)
         expiracion = exp if exp is not None else ahora + timedelta(minutes=15)
@@ -154,6 +155,7 @@ def crear_token(clave_rsa: rsa.RSAPrivateKey):
             "sub": sub,
             "iat": int(ahora.timestamp()),
             "exp": expiracion,
+            "azp": azp,
             "realm_access": {
                 "roles": roles if roles is not None else ["conductor"],
             },

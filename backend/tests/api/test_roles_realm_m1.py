@@ -51,6 +51,7 @@ def token_con(clave_rsa: rsa.RSAPrivateKey):
             "sub": "cliente-m1",
             "iat": int(ahora.timestamp()),
             "exp": ahora + timedelta(minutes=15),
+            "azp": "m3-api",
             **claims_de_roles,
         }
         token = jwt.encode(payload, clave_rsa, algorithm="RS256", headers={"kid": KID_PRUEBA})

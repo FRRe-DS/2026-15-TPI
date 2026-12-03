@@ -154,13 +154,18 @@ def requerir_usuario(
             signing_key.key,
             algorithms=["RS256"],
             issuer=emisor,
-            # El realm de M1 agrega `aud` según los scopes de cada grupo (p. ej. M5 lleva
-            # `m2-clientes`); la autorización se decide por rol, no por audiencia.
-            options={"require": ["exp", "iss"], "verify_aud": False},
+            # El realm de M1 arma `aud` según los scopes de cada grupo; el cliente que
+            # emitió el token se valida con `azp`, que no depende de esos scopes.
+            options={"require": ["exp", "iss", "azp"], "verify_aud": False},
         )
     except (jwt.PyJWTError, PyJWKClientError, ValueError, TypeError):
         _limitar_autenticacion_invalida(rate_limiter, settings, identidad_ip)
         raise no_autenticado() from None
+
+    cliente = payload.get("azp")
+    if not isinstance(cliente, str) or cliente not in settings.clientes_jwt_permitidos:
+        _limitar_autenticacion_invalida(rate_limiter, settings, identidad_ip)
+        raise no_autenticado()
 
     issuer = payload.get("iss")
     sujeto = payload.get("sub")
@@ -241,11 +246,7 @@ def requerir_operador_o_servicio(
 def requerir_operador_o_conductor(
     identidad: Annotated[Identidad, Depends(requerir_identidad)],
 ) -> Identidad:
-    """Operaciones de operador o conductor sin id de conductor en la ruta.
-
-    Es el alta (1): usa `ROLES_ALTA_CONDUCTOR`, así que cambiar ese conjunto cambia esa fila
-    de la matriz. El servicio no escribe.
-    """
+    """Operaciones sin id de conductor en la ruta: el alta (1) es solo de operador."""
     verificar_rol(identidad, ROLES_ALTA_CONDUCTOR)
     return identidad
 

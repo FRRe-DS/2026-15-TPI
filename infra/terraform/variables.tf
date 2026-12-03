@@ -82,16 +82,10 @@ variable "keycloak_m3_client_secret" {
   sensitive   = true
 }
 
-variable "m3_operador_username" {
-  description = "Usuario operador usado por el frontend para consultas de operador."
+variable "keycloak_clientes_permitidos" {
+  description = "Clientes Keycloak autorizados a emitir tokens para la API (CSV de azp)."
   type        = string
-  default     = "operador.m3"
-}
-
-variable "m3_operador_password" {
-  description = "Contraseña del usuario operador configurado en el realm de Keycloak."
-  type        = string
-  sensitive   = true
+  default     = ""
 }
 
 variable "api_image_name" {

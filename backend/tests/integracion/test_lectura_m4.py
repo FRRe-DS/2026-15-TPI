@@ -34,6 +34,7 @@ def cliente_m4(monkeypatch, fabrica_sesiones):
             "iss": "http://localhost:8081/realms/m3",
             "sub": "usuario-m4-prueba",
             "exp": datetime.now(UTC) + timedelta(minutes=5),
+            "azp": "m3-api",
             # M4 lee con la cuenta de servicio; el conductor solo lee su propio id.
             "realm_access": {"roles": ["servicio"]},
         },

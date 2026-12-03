@@ -122,6 +122,43 @@ def test_rechaza_emisor_incorrecto(
     assert respuesta.json()["codigo"] == "NO_AUTENTICADO"
 
 
+@pytest.mark.parametrize(
+    "claims",
+    [{"azp": None}, {"azp": "otro-cliente"}],
+    ids=["sin-azp", "cliente-no-permitido"],
+)
+def test_rechaza_token_sin_cliente_autorizado(
+    client_protegido: TestClient,
+    crear_token,
+    claims: dict[str, object],
+) -> None:
+    token = crear_token(roles=["conductor"], **claims)
+
+    respuesta = client_protegido.get(
+        URL_COMUN,
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert respuesta.status_code == 401
+    assert respuesta.json()["codigo"] == "NO_AUTENTICADO"
+
+
+def test_acepta_cliente_configurado_como_permitido(
+    client_protegido: TestClient,
+    crear_token,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("KEYCLOAK_CLIENTES_PERMITIDOS", "m3-api,otro-cliente")
+    token = crear_token(roles=["conductor"], azp="otro-cliente")
+
+    respuesta = client_protegido.get(
+        URL_COMUN,
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert respuesta.status_code == 200
+
+
 @pytest.mark.parametrize("roles", [["conductor"], ["operador"]])
 def test_permite_roles_validos_en_endpoint_comun(
     client_protegido: TestClient,

@@ -14,6 +14,8 @@ VARIABLES_REQUERIDAS = [
 def entorno_configuracion(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("KEYCLOAK_URL", "http://localhost:8080")
     monkeypatch.setenv("KEYCLOAK_REALM", "m3")
+    monkeypatch.setenv("KEYCLOAK_CLIENT_ID", "m3-api")
+    monkeypatch.setenv("KEYCLOAK_CLIENTES_PERMITIDOS", "")
     monkeypatch.setenv("REDIS_URL", "redis://localhost:6379/0")
     monkeypatch.setenv("REDIS_PASSWORD", "redis-secret-for-tests")
     monkeypatch.setenv(
@@ -62,6 +64,28 @@ def test_configuracion_falla_si_falta_variable(
     assert variable in str(error.value), (
         f"El error debe identificar la variable faltante: {variable}"
     )
+
+
+def test_clientes_jwt_permitidos_usa_el_cliente_por_defecto(
+    entorno_configuracion: None,
+) -> None:
+    settings = Settings(_env_file=None)
+
+    assert settings.clientes_jwt_permitidos == frozenset({"m3-api"})
+
+
+def test_clientes_jwt_permitidos_lee_lista_explicita(
+    entorno_configuracion: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(
+        "KEYCLOAK_CLIENTES_PERMITIDOS",
+        " m3-api, m3-bff, ",
+    )
+
+    settings = Settings(_env_file=None)
+
+    assert settings.clientes_jwt_permitidos == frozenset({"m3-api", "m3-bff"})
 
 
 def test_ubicacion_simulada_tiene_valores_por_defecto(entorno_configuracion: None) -> None:

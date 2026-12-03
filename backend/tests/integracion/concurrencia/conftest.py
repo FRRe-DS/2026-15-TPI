@@ -68,6 +68,7 @@ def crear_token(clave_rsa: rsa.RSAPrivateKey):
         roles: list[str] | None = None,
         id_operador: Any = None,
         id_conductor: Any = None,
+        azp: str = "m3-api",
     ) -> str:
         ahora = datetime.now(UTC)
         payload: dict[str, Any] = {
@@ -75,6 +76,7 @@ def crear_token(clave_rsa: rsa.RSAPrivateKey):
             "sub": "usuario-concurrencia",
             "iat": int(ahora.timestamp()),
             "exp": ahora + timedelta(minutes=15),
+            "azp": azp,
             "realm_access": {
                 "roles": roles if roles is not None else ["conductor"],
             },

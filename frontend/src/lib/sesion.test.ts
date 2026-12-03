@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { ErrorAutenticacion } from "./token";
+import { ErrorAutenticacion } from "./keycloak";
 import {
   iniciarSesion,
   leerIdConductor,

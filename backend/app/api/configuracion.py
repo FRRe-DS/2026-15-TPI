@@ -12,6 +12,8 @@ class Settings(BaseSettings):
     KEYCLOAK_PUBLIC_URL: str | None = None
     KEYCLOAK_URL: str
     KEYCLOAK_REALM: str
+    KEYCLOAK_CLIENT_ID: str = "m3-api"
+    KEYCLOAK_CLIENTES_PERMITIDOS: str = ""
     DATABASE_URL: str
     REDIS_URL: str = "redis://localhost:6379/0"
     REDIS_PASSWORD: SecretStr = SecretStr("")
@@ -92,6 +94,15 @@ class Settings(BaseSettings):
         if faltantes:
             raise ValueError(f"Con M4_BASE_URL hace falta configurar {', '.join(faltantes)}")
         return self
+
+    @property
+    def clientes_jwt_permitidos(self) -> frozenset[str]:
+        configurados = {
+            cliente.strip()
+            for cliente in self.KEYCLOAK_CLIENTES_PERMITIDOS.split(",")
+            if cliente.strip()
+        }
+        return frozenset(configurados or {self.KEYCLOAK_CLIENT_ID})
 
     @property
     def integracion_m4_habilitada(self) -> bool:

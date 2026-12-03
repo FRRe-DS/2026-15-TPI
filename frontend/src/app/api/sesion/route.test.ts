@@ -3,7 +3,7 @@ import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { POST, DELETE } from "./route";
 import * as apiModule from "../../../lib/api";
 import * as sesion from "../../../lib/sesion";
-import { ErrorAutenticacion } from "../../../lib/token";
+import { ErrorAutenticacion } from "../../../lib/keycloak";
 import { uid } from "../../../mocks/ids.mock";
 
 vi.mock("../../../lib/sesion", async (importOriginal) => {

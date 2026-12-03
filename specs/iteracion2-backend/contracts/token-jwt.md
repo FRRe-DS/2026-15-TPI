@@ -8,6 +8,7 @@ Punto de sincronización entre el **Stack 3** (emite, vía Keycloak), el **Stack
 |---|---|---|---|
 | `iss` | texto | Debe coincidir con el emisor configurado | sin cambios |
 | `exp` | número | Token vencido → `401` | sin cambios |
+| `azp` | texto | Cliente Keycloak que emitió el token; debe pertenecer a la allowlist configurada | **nuevo** |
 | `realm_access.roles` | lista | Contiene `operador`, `conductor` y/o `servicio` | suma `servicio` |
 | `id_operador` | texto (UUID) | Solo operadores; se guarda en el evento de habilitación | sin cambios |
 | `id_conductor` | texto (UUID) | Solo conductores; identifica al conductor dueño del token | **nuevo** |
@@ -18,7 +19,7 @@ Punto de sincronización entre el **Stack 3** (emite, vía Keycloak), el **Stack
 
 ## Reglas de validación
 
-1. Sin encabezado `Authorization: Bearer ...`, firma inválida, token vencido o emisor distinto → `401`.
+1. Sin encabezado `Authorization: Bearer ...`, firma inválida, token vencido, emisor distinto, `azp` ausente o `azp` fuera de la allowlist → `401`.
 2. Un token sin ningún rol reconocido (`operador`, `conductor`, `servicio`) → `403`.
 3. Cada operación admite ciertos roles (matriz de abajo). Un rol que no está admitido → `403` `SIN_PERMISOS`. El rol `servicio` solo puede leer: cualquier escritura → `403`.
 4. Un token de conductor sin `id_conductor` UUID (claim de texto) → `403` `ACCESO_PROHIBIDO` en cualquier operación sobre un conductor.
@@ -32,7 +33,7 @@ Punto de sincronización entre el **Stack 3** (emite, vía Keycloak), el **Stack
 
 | # | Operación | operador | conductor | servicio |
 |---|---|---|---|---|
-| 1 | `POST /conductores` | sí | sí | — |
+| 1 | `POST /conductores` | sí | — | — |
 | 2 | `GET /conductores` | sí | — | sí |
 | 3 | `GET /conductores/{id}` | sí | propio | sí |
 | 4 | `GET /conductores/{id}/habilitacion` | sí | propio | sí |
@@ -51,7 +52,7 @@ Punto de sincronización entre el **Stack 3** (emite, vía Keycloak), el **Stack
 | 17 | `POST /solicitudes/{id_solicitud}` | sí | solo si es la dueña | — |
 
 Notas:
-- El alta (`POST /conductores`) es de operador y conductor porque todavía no existe un `id_conductor` propio. El rol `servicio` no da altas.
+- El alta (`POST /conductores`) es solo de operador: un conductor no puede darse de alta a sí mismo ni a otros. El rol `servicio` tampoco da altas.
 - En la operación 17 el conductor dueño se conoce al leer la solicitud: inexistente → `404`; ajena, pedida por un conductor → `403` `ACCESO_PROHIBIDO`.
 - Los operadores y las cuentas de servicio no tienen restricción por conductor dentro de lo que su rol permite.
 - El contrato 1.2.0 no tiene operaciones de integración: el rol `servicio` solo aparece en las lecturas de la matriz (operaciones 2, 3, 4, 8, 9, 11, 13 y 15).
@@ -59,7 +60,7 @@ Notas:
 ## Cómo se aplica
 
 - **Stack 1**: `backend/app/aplicacion/politicas/acceso.py`, función pura sin dependencias de FastAPI ni de JWT. Recibe roles, ids y los roles admitidos de la operación.
-- **Stack 2**: dependencias reutilizables en `backend/app/api/seguridad.py`, una por patrón de la matriz: operador o servicio; operador o conductor (el alta, sin id); conductor propio, operador o servicio; conductor propio u operador; solo operador (la existente). Cada router elige la que corresponde a su operación.
+- **Stack 2**: dependencias reutilizables en `backend/app/api/seguridad.py`, una por patrón de la matriz: operador o servicio; operador (el alta, sin id); conductor propio, operador o servicio; conductor propio u operador; solo operador (la existente). Cada router elige la que corresponde a su operación. Antes de evaluar roles se valida `azp` contra `KEYCLOAK_CLIENT_ID`/`KEYCLOAK_CLIENTES_PERMITIDOS`.
 - Un cambio en la matriz se hace primero en este documento y después en las dependencias y sus tests.
 
 ## Realm de prueba (Stack 3)

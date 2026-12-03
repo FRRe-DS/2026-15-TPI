@@ -17,9 +17,6 @@ keycloak_admin_password   = "REEMPLAZAR_CON_PASSWORD_KEYCLOAK_123!"
 keycloak_realm_name       = "m3"
 keycloak_m3_client_secret = "REEMPLAZAR_CON_CLIENT_SECRET_LARGO"
 
-m3_operador_username = "operador.m3"
-m3_operador_password = "REEMPLAZAR_CON_PASSWORD_OPERADOR_123!"
-
 redis_password         = "REEMPLAZAR_CON_PASSWORD_REDIS_32_CHARS"
 rate_limit_hmac_secret = "REEMPLAZAR_CON_SECRETO_HMAC_DE_AL_MENOS_32_CARACTERES"
 

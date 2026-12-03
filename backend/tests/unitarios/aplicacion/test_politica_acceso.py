@@ -133,14 +133,14 @@ def test_listar_conductores_rechaza_al_conductor():
         verificar_rol(identidad("conductor", id_conductor=uid(7)), ROLES_LISTAR_CONDUCTORES)
 
 
-@pytest.mark.parametrize("rol", ["operador", "conductor"])
-def test_el_alta_de_conductor_admite_operador_y_conductor(rol):
-    verificar_rol(identidad(rol), ROLES_ALTA_CONDUCTOR)
+def test_el_alta_de_conductor_admite_solo_al_operador():
+    verificar_rol(identidad("operador"), ROLES_ALTA_CONDUCTOR)
 
 
-def test_el_alta_de_conductor_rechaza_al_servicio():
+@pytest.mark.parametrize("rol", ["conductor", "servicio"])
+def test_el_alta_de_conductor_rechaza_al_conductor_y_al_servicio(rol):
     with pytest.raises(RolNoAutorizado):
-        verificar_rol(identidad("servicio"), ROLES_ALTA_CONDUCTOR)
+        verificar_rol(identidad(rol), ROLES_ALTA_CONDUCTOR)
 
 
 def test_verificar_rol_pasa_si_alguno_de_varios_roles_esta_admitido():

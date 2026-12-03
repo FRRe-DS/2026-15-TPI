@@ -136,6 +136,8 @@ services:
       KEYCLOAK_URL: ${KEYCLOAK_URL:-http://keycloak:8080}
       KEYCLOAK_PUBLIC_URL: ${KEYCLOAK_PUBLIC_URL:-http://localhost:${KEYCLOAK_PORT:-8081}}
       KEYCLOAK_REALM: ${KEYCLOAK_REALM:-m3}
+      KEYCLOAK_CLIENT_ID: ${KEYCLOAK_M3_CLIENT_ID:-m3-api}
+      KEYCLOAK_CLIENTES_PERMITIDOS: ${KEYCLOAK_CLIENTES_PERMITIDOS:-}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
       REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD debe estar configurada}
       RATE_LIMIT_HMAC_SECRET: ${RATE_LIMIT_HMAC_SECRET:?RATE_LIMIT_HMAC_SECRET debe estar configurado}
@@ -224,8 +226,6 @@ services:
       PERMITIR_DEMO: ${PERMITIR_DEMO:-false}
       # #167: M1/M6 confirmaron m3-bff como audiencia/azp del token del conductor.
       M6_AUDIENCE: ${M6_AUDIENCE:-m3-bff}
-      TEST_USER: ${M3_OPERADOR_USERNAME}
-      TEST_PASSWORD: ${M3_OPERADOR_PASSWORD}
       USE_MOCK: ${USE_MOCK:-false}
     ports:
       - "${FRONTEND_PORT:-3000}:3000"

@@ -20,11 +20,6 @@ resource "azurerm_container_app" "frontend" {
     value = var.keycloak_m3_client_secret
   }
 
-  secret {
-    name  = "m3-operador-password"
-    value = var.m3_operador_password
-  }
-
   ingress {
     external_enabled = true
     target_port      = 3000
@@ -69,16 +64,6 @@ resource "azurerm_container_app" "frontend" {
       env {
         name        = "KEYCLOAK_CLIENT_SECRET"
         secret_name = "keycloak-client-secret"
-      }
-
-      env {
-        name  = "TEST_USER"
-        value = var.m3_operador_username
-      }
-
-      env {
-        name        = "TEST_PASSWORD"
-        secret_name = "m3-operador-password"
       }
 
       startup_probe {

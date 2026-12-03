@@ -73,6 +73,8 @@ def crear_token(clave_rsa: rsa.RSAPrivateKey):
         kid: str = KID_PRUEBA,
         id_conductor: Any = None,
         sub: str = SUJETO_PRUEBA,
+        azp: str | None = "m3-api",
+        aud: Any = None,
     ) -> str:
         ahora = datetime.now(UTC)
         expiracion = exp if exp is not None else ahora + timedelta(minutes=15)
@@ -85,6 +87,10 @@ def crear_token(clave_rsa: rsa.RSAPrivateKey):
                 "roles": roles if roles is not None else ["conductor"],
             },
         }
+        if azp is not None:
+            payload["azp"] = azp
+        if aud is not None:
+            payload["aud"] = aud
         if id_operador is not None:
             payload["id_operador"] = como_claim(id_operador)
         if id_conductor is not None:

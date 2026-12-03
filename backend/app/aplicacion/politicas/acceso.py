@@ -26,7 +26,7 @@ ROL_M1_SOLICITUD = "solicitud-be"
 ROLES_M1 = frozenset({ROL_M1_CLIENTES, ROL_M1_CONDUCTORES, ROL_M1_UBICACION, ROL_M1_SOLICITUD})
 
 ROLES_LISTAR_CONDUCTORES = frozenset({ROL_OPERADOR, ROL_SERVICIO, ROL_M1_UBICACION})
-ROLES_ALTA_CONDUCTOR = frozenset({ROL_OPERADOR, ROL_CONDUCTOR})
+ROLES_ALTA_CONDUCTOR = frozenset({ROL_OPERADOR})
 # Lecturas generales: habilitación, vehículos y tipos de servicio. M4 no entra.
 ROLES_LECTURA_CONDUCTOR = frozenset({ROL_OPERADOR, ROL_CONDUCTOR, ROL_SERVICIO})
 # Lecturas que sí puede hacer M4: detalle, estado y ubicación.

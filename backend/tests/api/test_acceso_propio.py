@@ -143,13 +143,15 @@ def test_el_servicio_no_da_altas(client, casos, headers_servicio) -> None:
     assert casos["crear_conductor"].llamadas == []
 
 
-def test_el_operador_y_el_conductor_dan_altas(
-    client, casos, headers_operador, headers_conductor_de
-) -> None:
-    for headers in (headers_operador, headers_conductor_de(uid(1))):
-        respuesta = client.post(BASE, json=ALTA_CONDUCTOR, headers=headers)
-        assert respuesta.status_code == 201
-    assert len(casos["crear_conductor"].llamadas) == 2
+def test_solo_el_operador_da_altas(client, casos, headers_operador, headers_conductor_de) -> None:
+    rechazado = client.post(BASE, json=ALTA_CONDUCTOR, headers=headers_conductor_de(uid(1)))
+    assert rechazado.status_code == 403
+    assert rechazado.json()["codigo"] == "SIN_PERMISOS"
+    assert casos["crear_conductor"].llamadas == []
+
+    respuesta = client.post(BASE, json=ALTA_CONDUCTOR, headers=headers_operador)
+    assert respuesta.status_code == 201
+    assert len(casos["crear_conductor"].llamadas) == 1
 
 
 # --- Operaciones 5 y 10: habilitaciones, solo del operador --------------------

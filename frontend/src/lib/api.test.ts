@@ -1,11 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { listarConductores, obtenerEstado, ErrorApi } from "./api";
-import * as tokenModule from "./token";
 import type { ConductorConUbicacion } from "./tipos";
 import { uid } from "../mocks/ids.mock";
 
 describe("listarConductores", () => {
   const originalEnv = process.env;
+  const opciones = { token: "test-bearer-token" };
 
   beforeEach(() => {
     vi.restoreAllMocks();
@@ -13,8 +13,6 @@ describe("listarConductores", () => {
       ...originalEnv,
       API_URL: "http://api.test:8080/api/v1",
     };
-    // Mock default token resolution
-    vi.spyOn(tokenModule, "obtenerToken").mockResolvedValue("test-bearer-token");
   });
 
   afterEach(() => {
@@ -56,7 +54,7 @@ describe("listarConductores", () => {
     });
     vi.stubGlobal("fetch", mockFetch);
 
-    const resultado = await listarConductores();
+    const resultado = await listarConductores(opciones);
 
     expect(resultado).toEqual(mockConductores);
     expect(mockFetch).toHaveBeenCalledTimes(1);
@@ -79,10 +77,10 @@ describe("listarConductores", () => {
     });
     vi.stubGlobal("fetch", mockFetch);
 
-    await expect(listarConductores()).rejects.toThrow(ErrorApi);
+    await expect(listarConductores(opciones)).rejects.toThrow(ErrorApi);
 
     try {
-      await listarConductores();
+      await listarConductores(opciones);
     } catch (err: unknown) {
       expect(err).toBeInstanceOf(ErrorApi);
       const apiErr = err as ErrorApi;
@@ -103,10 +101,10 @@ describe("listarConductores", () => {
     });
     vi.stubGlobal("fetch", mockFetch);
 
-    await expect(listarConductores()).rejects.toThrow(ErrorApi);
+    await expect(listarConductores(opciones)).rejects.toThrow(ErrorApi);
 
     try {
-      await listarConductores();
+      await listarConductores(opciones);
     } catch (err: unknown) {
       expect(err).toBeInstanceOf(ErrorApi);
       const apiErr = err as ErrorApi;
@@ -127,7 +125,7 @@ describe("listarConductores", () => {
       }),
     }));
 
-    const error = await listarConductores().catch((e: unknown) => e);
+    const error = await listarConductores(opciones).catch((e: unknown) => e);
 
     expect(error).toBeInstanceOf(ErrorApi);
     const apiErr = error as ErrorApi;

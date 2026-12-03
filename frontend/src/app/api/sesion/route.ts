@@ -5,7 +5,7 @@ import {
   iniciarSesion,
   opcionesCookieSesion,
 } from "../../../lib/sesion";
-import { ErrorAutenticacion } from "../../../lib/token";
+import { ErrorAutenticacion } from "../../../lib/keycloak";
 
 /**
  * La cookie solo puede marcarse `Secure` si la petición llegó por HTTPS.

@@ -1,5 +1,4 @@
 import { ErrorApi, leerRetryAfter } from "./errorIntegracion";
-import { obtenerToken } from "./token";
 import type {
   ConductorConUbicacion,
   CalificacionCliente,
@@ -28,20 +27,20 @@ export interface FiltrosListarConductores {
 
 export interface ListarConductoresOpciones {
   apiUrl?: string;
-  token?: string;
+  token: string;
   filtros?: FiltrosListarConductores;
 }
 
 export async function listarConductores(
-  opciones?: ListarConductoresOpciones
+  opciones: ListarConductoresOpciones
 ): Promise<ConductorConUbicacion[]> {
-  const token = opciones?.token ?? (await obtenerToken());
-  const rawApiUrl = opciones?.apiUrl ?? process.env.API_URL ?? "http://localhost:8080/api/v1";
+  const token = opciones.token;
+  const rawApiUrl = opciones.apiUrl ?? process.env.API_URL ?? "http://localhost:8080/api/v1";
   const apiUrl = rawApiUrl.replace(/\/$/, "");
 
   let url = `${apiUrl}/conductores`;
 
-  if (opciones?.filtros) {
+  if (opciones.filtros) {
     const params = new URLSearchParams();
     if (opciones.filtros.estado) {
       params.append("estado", opciones.filtros.estado);

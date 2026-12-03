@@ -32,7 +32,6 @@ Las variables se leen en el servidor de Next. No llegan al navegador y no deben 
 | `KEYCLOAK_REALM` | Realm de login. Por defecto `m3` en el stack local; `ds-2026-realm` para el realm compartido. |
 | `KEYCLOAK_CLIENT_ID` | Cliente de login. `m3-api` (confidencial) en local o `m3-bff` (confidencial, password grant) en el realm compartido. `m3-desarrollo` es el cliente público histórico y no debe usarse con la imagen M1 de #167. `m3-front` es el cliente público de Authorization Code + PKCE S256 y no se usa en este login server-side. La cookie se acepta solo si `azp` coincide con este valor. |
 | `KEYCLOAK_CLIENT_SECRET` | Secreto de `m3-api` o `m3-bff` según el realm. `m3-front` no se usa para password grant. |
-| `TEST_USER` / `TEST_PASSWORD` | Usuario de servicio u operador que usa el listado de conductores (`GET /conductores`). No es el login del conductor. |
 | `M5_KEYCLOAK_URL` | **Server-only (BFF).** Keycloak que emite el token de servicio de M5. **Obligatorio**: no cae a `KEYCLOAK_URL` para no enviar el secreto a otro emisor (#163.7). |
 | `M5_KEYCLOAK_REALM` | Realm del token de servicio. Por defecto `ds-2026-realm`. |
 | `M5_CLIENT_ID` | Cliente de servicio de M5. Por defecto `grupo-15` (identidad de este repositorio en el realm de M1). |
@@ -89,8 +88,6 @@ KEYCLOAK_JWKS_URL=http://localhost:8081/realms/m3/protocol/openid-connect/certs
 KEYCLOAK_REALM=m3
 KEYCLOAK_CLIENT_ID=m3-api
 KEYCLOAK_CLIENT_SECRET=<mismo valor que KEYCLOAK_M3_CLIENT_SECRET>
-TEST_USER=operador.m3
-TEST_PASSWORD=<mismo valor que M3_OPERADOR_PASSWORD>
 # M5: completar con la cuenta de servicio y el Keycloak compartido
 M5_KEYCLOAK_URL=<URL del Keycloak compartido>
 M5_KEYCLOAK_REALM=ds-2026-realm

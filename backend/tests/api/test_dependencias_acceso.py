@@ -196,18 +196,16 @@ def test_requerir_operador_sigue_exigiendo_operador_con_id(
 # --- requerir_operador_o_conductor (alta) ------------------------------------
 
 
-def test_alta_admite_operador_y_conductor_y_rechaza_al_servicio(
+def test_alta_admite_solo_al_operador(
     client_acceso, crear_token, headers_conductor_de, headers_servicio
 ) -> None:
     operador = _headers(crear_token, roles=["operador"], id_operador=uid(7))
 
     assert client_acceso.get("/api/v1/alta", headers=operador).status_code == 200
-    assert (
-        client_acceso.get("/api/v1/alta", headers=headers_conductor_de(uid(1))).status_code == 200
-    )
-    rechazado = client_acceso.get("/api/v1/alta", headers=headers_servicio)
-    assert rechazado.status_code == 403
-    assert rechazado.json()["codigo"] == "SIN_PERMISOS"
+    for headers in (headers_conductor_de(uid(1)), headers_servicio):
+        rechazado = client_acceso.get("/api/v1/alta", headers=headers)
+        assert rechazado.status_code == 403
+        assert rechazado.json()["codigo"] == "SIN_PERMISOS"
 
 
 # --- el id sale de la ruta, nunca de la consulta -------------------------------

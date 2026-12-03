@@ -347,7 +347,7 @@ uv run pytest --ignore=tests/e2e --cov=app --cov-fail-under=65
 
 ## 11. Frontend (`Next.js BFF`)
 
-* **Funcionalidades:** Panel administrativo con listado y gestión de habilitación de conductores; portal del conductor con inicio de sesión, control de estado operativo, consulta de solicitudes y vista de viaje en curso.
+* **Funcionalidades:** Portada pública sin datos de conductores; portal del conductor con inicio de sesión, control de estado operativo, consulta de solicitudes y vista de viaje en curso. El listado queda como componente reutilizable para una futura pantalla autenticada.
 * **Arquitectura BFF:** Las peticiones al backend y la obtención de tokens contra Keycloak se ejecutan desde el servidor de Next.js utilizando cookies `httpOnly`, evitando exponer secretos o tokens en el navegador.
 * **Ejecución en modo desarrollo independiente:**
 

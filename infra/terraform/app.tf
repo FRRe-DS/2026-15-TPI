@@ -85,6 +85,16 @@ resource "azurerm_container_app" "api" {
       }
 
       env {
+        name  = "KEYCLOAK_CLIENT_ID"
+        value = var.keycloak_m3_client_id
+      }
+
+      env {
+        name  = "KEYCLOAK_CLIENTES_PERMITIDOS"
+        value = var.keycloak_clientes_permitidos
+      }
+
+      env {
         name  = "REDIS_URL"
         value = "redis://127.0.0.1:6379/0"
       }
