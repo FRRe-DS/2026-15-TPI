@@ -20,7 +20,6 @@ describe("Navegacion", () => {
     render(<Navegacion />);
 
     const pantallas = [
-      { nombre: "Conductores", ruta: "/conductores" },
       { nombre: "Iniciar sesión", ruta: "/login" },
       { nombre: "Estado", ruta: "/estado" },
       { nombre: "Solicitudes", ruta: "/solicitudes" },
@@ -35,18 +34,13 @@ describe("Navegacion", () => {
     }
   });
 
-  it("marca la pantalla activa", () => {
-    usePathnameMock.mockReturnValue("/conductores");
+  it("no muestra el enlace al listado público de conductores", () => {
+    usePathnameMock.mockReturnValue("/");
     render(<Navegacion />);
 
-    expect(screen.getByRole("link", { name: "Conductores" })).toHaveAttribute(
-      "aria-current",
-      "page",
-    );
-    expect(screen.getByRole("link", { name: "Estado" })).not.toHaveAttribute(
-      "aria-current",
-      "page",
-    );
+    expect(
+      screen.queryByRole("link", { name: "Conductores" }),
+    ).not.toBeInTheDocument();
   });
 
   it.each(["/login", "/estado", "/solicitudes", "/viaje", "/ubicacion"])(

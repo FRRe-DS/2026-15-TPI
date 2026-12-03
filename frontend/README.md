@@ -58,7 +58,7 @@ npm run dev
 
 Abrí `http://localhost:3000/login`. En este modo:
 
-- El listado de `/` usa `src/mocks/conductores.mock.ts`.
+- `/` redirige a `/login`; no hay listado público de conductores. Los mocks de `src/mocks/conductores.mock.ts` alimentan `/estado`.
 - `/estado`, `/solicitudes` y `/viaje` usan `src/mocks/conductor.mock.ts`.
 - Fixtures deterministas cubren casos de éxito/error para M3/M5/M6 en tests/mocks (`MOCK_M3_RESPUESTAS`, `MOCK_M5_RESPUESTAS`, `MOCK_M6_RESPUESTAS`).
 - Los cambios son simulados y no se guardan en ninguna API.
