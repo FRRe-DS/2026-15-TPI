@@ -4,20 +4,21 @@ Este documento registra la corrida manual de los PR 5 a 9 del plan
 `specs/testing-frontend-integraciones/tasks.md`. La verificación se hace contra el
 entorno conjunto (M3, M4, M5 y M6), que no forma parte del CI.
 
-> **Estado: en preparación.** La corrida real todavía no se ejecutó. Las secciones
-> marcadas como «Pendiente» describen el procedimiento y lo que ya se verificó de
-> forma estática o con tests; no son evidencia de una corrida.
+> **Estado: corrida del 2026-12-03 para los escenarios 1 a 3 (PR 8).** Las
+> secciones de PR 5 a 7 y 9 todavía no tienen corrida real; lo que sigue marcado
+> como «Pendiente» describe el procedimiento o la verificación estática.
 
 ## Entorno
 
 | Dato | Valor |
 |---|---|
-| Fecha de la corrida | Pendiente |
-| M3 | Local / Compose, contrato 3.0.1 |
-| M4 | Pendiente de URL real |
-| M5 | Pendiente de URL real |
-| M6 | Pendiente de URL real |
-| Keycloak compartido | `ds-2026-realm` |
+| Fecha de la corrida | 2026-12-03 |
+| M3 | API `ghcr.io/frre-ds/conductores-grupo15:sha-c8c3169`; frontend local; contrato 3.0.1 |
+| M4 | `http://localhost:8004`; frontend `http://localhost:3002` |
+| M5 | `http://localhost:8005` |
+| M6 | `http://localhost:3006` |
+| Keycloak compartido | `http://localhost:8082`, realm `ds-2026-realm` |
+| Red del entorno conjunto | `tpi-integracion` |
 | Credencial de servicio M5 | `grupo-02`, audiencia `grupo-13`, rol `SERVICIO` |
 
 No registrar secretos en este documento. La credencial se pasa por variable de
@@ -367,3 +368,83 @@ Invoke-WebRequest -Method Post -Uri "$m6/trips/$tripId/start" `
 | `trip.cancelled` en `m6.events` | publicado con el `tripId` | Pendiente | Pendiente |
 
 **Conclusión T935**: Pendiente de la corrida.
+
+---
+
+## PR 8 — E2E: escenarios 1 a 3
+
+**Corrida**: 2026-12-03, entorno conjunto sobre la red `tpi-integracion`.
+
+**Cómo se ejecutó**: `integracion-ghcr/demo.ps1` para preparar el conductor,
+crear la solicitud, aceptar la oferta y completar el viaje; las lecturas puntuales
+se hicieron con `Invoke-RestMethod` y `docker exec` contra los contenedores.
+
+> Los IDs de esta sección son de la corrida y no son secretos. Las credenciales
+> se pasaron por variables de entorno y no se registran en este documento.
+
+### T941 — Escenario 1: login, CONECTADO, DISPONIBLE y ubicación en M4
+
+**Estado**: confirmado.
+
+| Paso | Request | Respuesta observada |
+|---|---|---|
+| Login del conductor del seed (`conductor.m3`) | `POST /realms/ds-2026-realm/protocol/openid-connect/token` | `200`; `iss=http://localhost:8082/realms/ds-2026-realm`, `azp=m3-desarrollo`, `aud=grupo-13,m3-bff`, `roles=CONDUCTOR`, `id_conductor=a1f3c5d7-…-0001` |
+| Pasar a `CONECTADO` | `PATCH /api/v1/conductores/{id}/estado` con `{"estado":"CONECTADO"}` | `200`, `estado=CONECTADO`, `actualizado=17:00:58Z` |
+| Pasar a `DISPONIBLE` con ubicación | `PATCH .../estado` con `{"estado":"DISPONIBLE","latitud":-27.4511,"longitud":-58.9867}` | `200`, `estado=DISPONIBLE`, `actualizado=17:01:00Z` |
+| M4 ve al conductor | `GET http://localhost:8004/api/v1/conductores/cercanos?...tipo_vehiculo=AUTO` | `200`, 1 conductor, `distancia=0.03 km` |
+| M3 tiene la ubicación | `GET http://localhost:8080/api/v1/conductores/{id}/ubicacion` | `200`, `lat=-27.451316167436417`, `lon=-58.986580701973864`, `fecha=17:01:07Z` |
+| Outbox hacia M4 | `SELECT id_conductor, tipo, estado, ocurrido_en FROM aviso_m4 ...` | `ESTADO_OPERATIVO ENVIADO` a las 17:00:58 y 17:01:00; `UBICACION ENVIADO` a las 17:01:00/04/07/10 |
+
+**Conclusión T941**: el login del seed funciona, el conductor pasa por
+`CONECTADO` y `DISPONIBLE`, y M4 recibe el estado y la ubicación. La simulación
+de M3 siguió actualizando la ubicación durante la corrida (varias filas
+`UBICACION/ENVIADO`).
+
+### T942 — Escenario 2: M5 ofrece, el conductor acepta, M3 OCUPADO y M4 lo recibe
+
+**Estado**: confirmado.
+
+| Paso | Request | Respuesta observada |
+|---|---|---|
+| Perfil del cliente | `GET http://localhost:8002/api/v1/clientes/{cliente1}/estado-cuenta` | `200`, `estado=ACTIVO` |
+| Crear solicitud | `POST http://localhost:8005/api/v1/solicitudes` | `201`, `solicitud_id=ecdeb7bc-80fd-4789-95d0-f0e7acf14fb8`, `estado=pendiente` |
+| Oferta generada | `GET http://localhost:8005/api/v1/solicitudes/{id}/ofertas` | `200`, `oferta_id=49483df6-6fd2-4081-b95c-5e9b0601b654`, `conductor_id=a1f3c5d7-…-0001`, `vence_en=17:01:46Z` |
+| Aceptar | `POST http://localhost:8005/api/v1/ofertas/{oferta}/responder` | `200`, `{"repetida":false}` |
+| M5 asigna | `GET .../solicitudes/{id}` | `estado=asignada`, conductor `a1f3c5d7-…-0001` |
+| M3 pasa a `OCUPADO` | `GET http://localhost:8080/api/v1/conductores/{id}/estado` | `estado=OCUPADO` |
+| M4 recibe el estado | Redis `CacheEstOp:{id}` | `connected=1`, `available=0`, `timestamp_evento=17:01:17.671199Z` |
+| M4 deja de ofrecerlo | `GET .../conductores/cercanos` | `200`, 0 candidatos |
+| Outbox | `aviso_m4` | `ESTADO_OPERATIVO ENVIADO` a las 17:01:17 |
+| M6 crea el viaje | `GET http://localhost:3006/api/v1/trips/{viaje}` | `state=PENDING_ARRIVAL`, `requestId=ecdeb7bc…`, `driverId=a1f3c5d7-…-0001` |
+
+**Conclusión T942**: confirmado. M5 valida M2, reserva en M4 y envía la oferta a
+M3; al aceptar, M3 pasa a `OCUPADO`, M4 recibe `available=false` y el conductor
+deja de aparecer en `/cercanos`. M5 crea el viaje en M6 con `requestId` igual al
+`solicitud_id`.
+
+### T943 — Escenario 3: M6 crea el viaje y registra llegada y finalización
+
+**Estado**: confirmado.
+
+| Paso | Request | Respuesta observada |
+|---|---|---|
+| Viaje creado | (ver T942) | `48649743-6ad2-4df8-bb45-33a20f94d876`, `PENDING_ARRIVAL` |
+| Llegada | `POST http://localhost:3006/api/v1/trips/{id}/arrived` | `200`, `DRIVER_ARRIVED` |
+| Inicio | `POST .../start` con `{"verificationToken":"demo-qr-…"}` | `200`, `IN_PROGRESS` |
+| Finalización | `POST .../complete` con `{"finalLatitude":-27.46,"finalLongitude":-58.98}` | `200`, `COMPLETED`, `distanceKm=1.5` |
+| Detalle final | `GET .../trips/{id}` | `createdAt=17:01:17.601Z`, `arrivedAt=17:01:30.523Z`, `startedAt=17:01:30.644Z`, `completedAt=17:01:30.749Z`; `closure.distanceKm=1.5` |
+| Eventos | logs de M6 | `TripCreated`, `DriverArrived`, `TripStarted` y `TripCompleted` con `EVENT PUBLISHED` |
+| M5 | base de M5 | la solicitud queda `asignada`; M5 solo consume `trip.cancelled`, no `trip.completed` |
+
+**Conclusión T943**: confirmado para la finalización. M6 registró llegada, inicio
+y cierre, calculó 1.5 km y publicó los cuatro eventos. La vuelta del conductor a
+`DISPONIBLE` y la calificación quedan para los escenarios 4 y 5 (PR 9).
+
+### Observaciones de la corrida
+
+- M3 se ejecutó con la imagen `sha-c8c3169` y el workaround `sql_avisos_m4.py`
+  (predicado literal del `ON CONFLICT`) para que la outbox no fallara.
+- El token del conductor lleva `aud=grupo-13,m3-bff`: `grupo-13` para M5 y
+  `m3-bff` para el BFF de M6.
+- No se registraron secretos; las credenciales se leyeron de Keycloak y de
+  variables server-side.
