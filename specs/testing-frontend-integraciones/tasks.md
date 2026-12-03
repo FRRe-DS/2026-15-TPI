@@ -153,11 +153,14 @@
 
 **Antes de empezar**: el conductor del seed y los tokens reales ya se usan en `backend/tests/e2e/`; el entorno conjunto agrega M4, M5 y M6.
 
-- [ ] T941 [US7] Escenario 1: login del conductor del seed, `CONECTADO`, `DISPONIBLE` y ubicación simulada llegando a M4.
-- [ ] T942 [US7] Escenario 2: M5 ofrece, el conductor acepta, M3 pasa a `OCUPADO` y M4 lo recibe.
-- [ ] T943 [US7] Escenario 3: M6 crea el viaje y se registra la llegada, la cancelación o la finalización.
+- [x] T941 [US7] Escenario 1: login del conductor del seed, `CONECTADO`, `DISPONIBLE` y ubicación simulada llegando a M4.
+- [x] T942 [US7] Escenario 2: M5 ofrece, el conductor acepta, M3 pasa a `OCUPADO` y M4 lo recibe.
+- [x] T943 [US7] Escenario 3: M6 crea el viaje y se registra la llegada, la cancelación o la finalización.
 
 **Criterio independiente**: los tres escenarios quedan registrados con request, response y estado final observable.
+
+**Corrida**: 2026-12-03, entorno conjunto. Evidencia en
+[`docs/integraciones/verificacion-conjunta.md`](../../docs/integraciones/verificacion-conjunta.md#pr-8--e2e-escenarios-1-a-3).
 
 ---
 
