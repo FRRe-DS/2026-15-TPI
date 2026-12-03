@@ -335,6 +335,38 @@ describe("Página de solicitudes", () => {
     expect(await itemDeLaOferta()).toHaveTextContent("OCUPADO");
   });
 
+  it("[T928] ignora un conductor_id ajeno del cuerpo y responde con el de la sesión", async () => {
+    const servidores = simularServidores();
+    const responder = obtenerAccionResponder(await Page());
+
+    const resultado = await responder(uid(341), {
+      oferta_id: uid(341),
+      solicitud_id: uid(401),
+      id_conductor: uid(999),
+      respuesta: "aceptado",
+    });
+
+    expect(servidores.responderOferta).toHaveBeenCalledTimes(1);
+    expect(servidores.responderOferta).toHaveBeenCalledWith(
+      {
+        solicitud_id: uid(401),
+        oferta_id: uid(341),
+        conductor_id: uid(1),
+        respuesta: "aceptado",
+      },
+      { token: TOKEN_M5 },
+    );
+    expect(servidores.actualizarEstado).toHaveBeenCalledWith(
+      uid(1),
+      expect.objectContaining({ estado: "OCUPADO" }),
+      expect.objectContaining({ token: expect.any(String) }),
+    );
+    expect(resultado).toMatchObject({
+      id_conductor: uid(1),
+      estado: "OCUPADO",
+    });
+  });
+
   it("bloquea un doble envío mientras M5 todavía no confirma", async () => {
     const servidores = simularServidores({ demorarM5: true });
 

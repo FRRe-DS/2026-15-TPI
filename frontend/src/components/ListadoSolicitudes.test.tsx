@@ -13,6 +13,7 @@ import {
   type ResponderSolicitud,
 } from "./ListadoSolicitudes";
 import { ErrorApi } from "../lib/api";
+import { normalizarError } from "../lib/errorIntegracion";
 import type { Solicitud, TipoVehiculo } from "../lib/tipos";
 import { uid } from "../mocks/ids.mock";
 
@@ -388,6 +389,42 @@ describe("ListadoSolicitudes con ofertas M3 3.0.1", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent(/conflicto/i);
   });
+
+  it.each([
+    ["ya_asignada", 409, "solicitud_no_disponible", /ya no está disponible/i],
+    ["solicitud_cancelada", 409, "solicitud_no_disponible", /ya no está disponible/i],
+    ["ya_aceptada", 409, "solicitud_no_disponible", /ya no está disponible/i],
+    ["oferta_no_vigente", 410, "oferta_no_vigente", /ya no está vigente/i],
+  ] as const)(
+    "[T929] muestra el error real de M5 (%s) sin reenviar la oferta",
+    async (motivo, status, codigo, texto) => {
+      const responder = crearResponder().mockResolvedValue({
+        fallo: normalizarError(
+          Object.assign(new Error("detalle interno"), {
+            name: "ErrorM5",
+            status,
+            codigo,
+            motivo,
+          }),
+          "frontend",
+        ),
+        decisionIncierta: null,
+      });
+
+      render(
+        <ListadoSolicitudes
+          solicitudes={[crearOferta(341, "PENDIENTE", "2026-11-13T12:00:30Z")]}
+          responder={responder}
+        />,
+      );
+
+      fireEvent.click(screen.getByRole("button", { name: /aceptar/i }));
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(texto);
+      expect(responder).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole("button", { name: /aceptar/i })).toBeEnabled();
+    },
+  );
 
   it("muestra el estado de carga", () => {
     render(<ListadoSolicitudes cargando />);
