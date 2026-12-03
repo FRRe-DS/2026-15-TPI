@@ -211,6 +211,7 @@ Keycloak, hay que repetirlos.
 |---|---|
 | Agregar el rol `ubicacion-be` al service account de `grupo-13` | M5 lo necesita, además de `solicitud-be`, para `GET /conductores/{id}/estado` en M3 y poder crear el viaje en M6. |
 | Agregar el client scope `m5-token` a los *default client scopes* de `m3-desarrollo` | El token de `cliente1` y de la UI debe llevar `aud: grupo-13`; si no, M5 responde `401 Token inválido`. |
+| Agregar el mapper de audiencia `m3-bff` al scope `m3-token` | El BFF de M3 exige que el token de sesión esté dirigido a M6; sin esto, `/viaje` muestra “La sesión no está autorizada para el servicio de viajes”. |
 
 El resto de los roles ya viene en el realm de M1: `grupo-03` tiene
 `ubicacion-be` para M4 → M3 y `grupo-15` tiene `conductores-be` para M3 → M4.

@@ -262,6 +262,30 @@ function Preparar-Keycloak {
         "m3-desarrollo / m5-token: agregado"
     }
 
+    # 3. Audiencia m3-bff en el scope m3-token (la exige el BFF para M6).
+    $scopesM3 = Invoke-Api -Method Get -Url "$($script:KC)/admin/realms/$($script:Realm)/client-scopes" -Token $admin
+    $scopeM3 = $scopesM3 | ForEach-Object { $_ } | Where-Object { $_.name -eq 'm3-token' } | Select-Object -First 1
+    $mappers = Invoke-Api -Method Get -Url "$($script:KC)/admin/realms/$($script:Realm)/client-scopes/$($scopeM3.id)/protocol-mappers/models" -Token $admin
+    if ($mappers | ForEach-Object { $_ } | Where-Object { $_.name -eq 'audiencia m3-bff' }) {
+        "m3-token / audiencia m3-bff: ya estaba"
+    } else {
+        $mapper = @{
+            name           = 'audiencia m3-bff'
+            protocol       = 'openid-connect'
+            protocolMapper = 'oidc-audience-mapper'
+            config         = @{
+                'included.custom.audience'   = 'm3-bff'
+                'access.token.claim'         = 'true'
+                'id.token.claim'             = 'false'
+                'introspection.token.claim'  = 'true'
+            }
+        }
+        Invoke-Api -Method Post `
+            -Url "$($script:KC)/admin/realms/$($script:Realm)/client-scopes/$($scopeM3.id)/protocol-mappers/models" `
+            -Token $admin -Body $mapper | Out-Null
+        "m3-token / audiencia m3-bff: agregado"
+    }
+
     # M5 cachea el token de servicio: hay que reiniciarlo para que tome el rol nuevo.
     Write-Step 'Recreando m5-api para limpiar el cache de tokens'
     $prev = $ErrorActionPreference

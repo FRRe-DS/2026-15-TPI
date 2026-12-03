@@ -47,7 +47,7 @@ Qué hace cada uno:
 
 | Comando | Para qué |
 |---|---|
-| `preparar-keycloak` | Agrega `ubicacion-be` a `grupo-13` y `m5-token` a `m3-desarrollo`. Si Keycloak se reinicia, hay que repetirlo. También recrea `m5-api` para que tome el rol nuevo. |
+| `preparar-keycloak` | Agrega `ubicacion-be` a `grupo-13`, `m5-token` a `m3-desarrollo` y la audiencia `m3-bff` al scope `m3-token`. Si Keycloak se reinicia, hay que repetirlo. También recrea `m5-api` para que tome el rol nuevo. |
 | `arreglar-esquema` | Corrige el índice parcial de `aviso_m4` y reinicia `m3-api`. Es un fallback: el compose ya monta `sql_avisos_m4.py` con el `ON CONFLICT` literal. |
 | `reset` | Deja al conductor `a1f3c5d7-…-0001` en `DISPONIBLE`, le borra la reserva en M4 y verifica que M4 lo vea en `/cercanos`. |
 
@@ -356,6 +356,7 @@ resultado (ID y distancia), y sus coordenadas exactas se ven en la pantalla
 | La UI vuelve a `/login` después de poner las credenciales | `KEYCLOAK_PUBLIC_URL` quedó en `8081` y la cookie se verifica contra el emisor equivocado | Recrear `frontend` con el override; debe quedar `KEYCLOAK_PUBLIC_URL=http://localhost:8082` |
 | La UI dice “La conexión con el servicio de ofertas todavía no está autorizada” | `M5_RESPUESTA_HABILITADA=false` | Recrear `frontend` con el override; debe quedar `true` |
 | M5 responde `401 Token inválido` con token de `cliente1` | El token no lleva `aud: grupo-13` | `.\demo.ps1 preparar-keycloak` y volver a pedir el token |
+| `/viaje` dice “La sesión no está autorizada para el servicio de viajes” | El token de sesión no lleva `aud: m3-bff` | `.\demo.ps1 preparar-keycloak` y volver a iniciar sesión |
 | M3 responde `403 SIN_PERMISOS` a M5 en `/estado` | Falta `ubicacion-be` en `grupo-13` | `.\demo.ps1 preparar-keycloak` (recrea M5) |
 | M4 responde `422` al reservar | M5 está apuntando a M4 directo y manda `Idempotency-Key` | Verificá `m4-proxy` y `M4_URL=http://m4-proxy:8080`; recreá `m5-api` |
 | No aparecen ofertas | M4 no ve al conductor, está reservado o no está `DISPONIBLE` | `.\demo.ps1 reset` |
