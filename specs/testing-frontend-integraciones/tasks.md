@@ -172,12 +172,15 @@
 
 **Antes de empezar**: PR 8 estable; el escenario 4 depende de #166.
 
-- [ ] T944 [US7] Escenario 4: cierre del viaje y vuelta a `DISPONIBLE` (depende de #166).
-- [ ] T945 [US7] Escenario 5: calificación del cliente a M3 con los ids que devuelve M6.
-- [ ] T946 [US7] Escenario 6: caídas de cada módulo: timeouts, `429` con `Retry-After` y recuperación sin duplicar efectos.
-- [ ] T947 [US7] Documento `docs/integraciones/verificacion-conjunta.md`: fecha, entorno, versión de cada módulo, resultados de los seis escenarios y supuestos confirmados o corregidos.
+- [x] T944 [US7] Escenario 4: cierre del viaje y vuelta a `DISPONIBLE` (depende de #166).
+- [x] T945 [US7] Escenario 5: calificación del cliente a M3 con los ids que devuelve M6.
+- [x] T946 [US7] Escenario 6: caídas de cada módulo: timeouts, `429` con `Retry-After` y recuperación sin duplicar efectos.
+- [x] T947 [US7] Documento `docs/integraciones/verificacion-conjunta.md`: fecha, entorno, versión de cada módulo, resultados de los seis escenarios y supuestos confirmados o corregidos.
 
 **Criterio independiente**: una corrida documentada de los seis escenarios, con los supuestos de #168 confirmados o corregidos.
+
+**Corrida**: 2026-12-03, entorno conjunto. Evidencia en
+[`docs/integraciones/verificacion-conjunta.md`](../../docs/integraciones/verificacion-conjunta.md#pr-9--e2e-escenarios-4-a-6-y-cierre).
 
 ---
 

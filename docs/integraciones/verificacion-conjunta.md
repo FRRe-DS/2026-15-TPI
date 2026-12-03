@@ -4,19 +4,21 @@ Este documento registra la corrida manual de los PR 5 a 9 del plan
 `specs/testing-frontend-integraciones/tasks.md`. La verificación se hace contra el
 entorno conjunto (M3, M4, M5 y M6), que no forma parte del CI.
 
-> **Estado: corrida del 2026-12-03 para los escenarios 1 a 3 (PR 8).** Las
-> secciones de PR 5 a 7 y 9 todavía no tienen corrida real; lo que sigue marcado
+> **Estado: corrida del 2026-12-03 para los seis escenarios (PR 8 y PR 9).** Las
+> secciones de PR 5 a 7 todavía no tienen corrida real; lo que sigue marcado
 > como «Pendiente» describe el procedimiento o la verificación estática.
 
 ## Entorno
 
 | Dato | Valor |
 |---|---|
-| Fecha de la corrida | 2026-12-03 |
-| M3 | API `ghcr.io/frre-ds/conductores-grupo15:sha-c8c3169`; frontend local; contrato 3.0.1 |
-| M4 | `http://localhost:8004`; frontend `http://localhost:3002` |
-| M5 | `http://localhost:8005` |
-| M6 | `http://localhost:3006` |
+| Fecha de la corrida | 2026-12-03 (horas en UTC) |
+| M1 | Keycloak `ghcr.io/lucasbarbagallo/2026-tpi-m1/keycloak:sha-8961ea2` |
+| M2 | API `ghcr.io/frre-ds/2026-01-tpi-api:sha-4d7d2ea` |
+| M3 | API `ghcr.io/frre-ds/conductores-grupo15:sha-c8c3169`; frontend local `m3-frontend:local`; contrato 3.0.1 |
+| M4 | API `ghcr.io/frre-ds/m4-g03:v0.1.9`; frontend demo local `m4-front-demo:local` |
+| M5 | API `ghcr.io/frre-ds/2026-13-tpi:74d9d6885e892de6f35405875f4888d1dcbcbb40` |
+| M6 | API `ghcr.io/frre-ds/m6-viajes-g12:sha-2dc7b57` |
 | Keycloak compartido | `http://localhost:8082`, realm `ds-2026-realm` |
 | Red del entorno conjunto | `tpi-integracion` |
 | Credencial de servicio M5 | `grupo-02`, audiencia `grupo-13`, rol `SERVICIO` |
@@ -438,7 +440,7 @@ deja de aparecer en `/cercanos`. M5 crea el viaje en M6 con `requestId` igual al
 
 **Conclusión T943**: confirmado para la finalización. M6 registró llegada, inicio
 y cierre, calculó 1.5 km y publicó los cuatro eventos. La vuelta del conductor a
-`DISPONIBLE` y la calificación quedan para los escenarios 4 y 5 (PR 9).
+`DISPONIBLE` y la calificación se verificaron en los escenarios 4 y 5 (PR 9).
 
 ### Observaciones de la corrida
 
@@ -448,3 +450,120 @@ y cierre, calculó 1.5 km y publicó los cuatro eventos. La vuelta del conductor
   `m3-bff` para el BFF de M6.
 - No se registraron secretos; las credenciales se leyeron de Keycloak y de
   variables server-side.
+
+---
+
+## PR 9 — E2E: escenarios 4 a 6 y cierre
+
+**Corrida**: 2026-12-03, mismas imágenes y red que el PR 8 (ver «Entorno»).
+
+**Cómo se ejecutó**: `demo.ps1` para crear y cerrar un viaje nuevo; consultas
+puntuales a M3, M4 y M6, `docker exec` sobre las bases de M3/M5 y Redis de M4.
+Las caídas se provocaron deteniendo o pausando el contenedor del módulo.
+
+> Los IDs y las horas de esta sección son de la corrida. No se registran
+> secretos: las credenciales se leyeron de Keycloak o de variables del host.
+
+### T944 — Escenario 4: cierre del viaje y vuelta a `DISPONIBLE`
+
+**Estado**: confirmado, con una corrección sobre la reserva de M4.
+
+| Paso | Request | Respuesta observada |
+|---|---|---|
+| Punto de partida | `demo.ps1 reset` | M3 `DISPONIBLE`; M4 con 1 candidato a 0.67 km |
+| Viaje de la corrida | `demo.ps1 nuevo` | solicitud `09473658-de0c-4fdf-bfec-930949de84a2`; oferta `59513c8b-eee7-4c5d-8bca-e3b7f1280fa0`; viaje `1124656e-1784-4625-bd9a-cef646d32bfd`; `requestId` igual al `solicitud_id` |
+| Aceptación | `POST http://localhost:8005/api/v1/ofertas/{oferta}/responder` | `200`, `{"repetida":false}`; M5 queda `asignada`; M3 `OCUPADO` a las `17:19:06.364935Z` |
+| Cierre | `POST http://localhost:3006/api/v1/trips/{viaje}/complete` con las coordenadas finales | `200`, `COMPLETED`, `completedAt=17:19:09.224Z`, `distanceKm=1.5` |
+| Eventos en M3 | `SELECT ... FROM evento_viaje_m6 WHERE trip_id=...` | cuatro filas: `trip.created`, `trip.arrived`, `trip.started` y `trip.completed`, procesadas entre `17:19:08.165Z` y `17:19:10.182Z` |
+| Vuelta de M3 | `GET /api/v1/conductores/{id}/estado` cada segundo | `17:19:09` → `OCUPADO`; `17:19:10` → `DISPONIBLE`; `actualizado=17:19:10.185608Z` |
+| Aviso a M4 | Redis `CacheEstOp:{id}` y `aviso_m4` | `available=1`, `connected=1`, `timestamp_evento=17:19:10.185608Z`; outbox `ESTADO_OPERATIVO ENVIADO` |
+| Reserva de M4 | Redis `CacheResTemp:{id}` | sigue `estado_temporal=RESERVADO` con `expira_en=17:29:05.036630Z`; `/cercanos` devuelve 0 hasta liberarla o vencerla |
+| Recuperación de la reserva | `demo.ps1 reset` | M4 vuelve a devolver 1 candidato |
+
+**Conclusión T944**: el consumidor de M3 (#166) procesa `trip.completed`, limpia
+el viaje activo y devuelve al conductor a `DISPONIBLE` en aproximadamente un
+segundo, y M4 recibe `available=1`. **Supuesto corregido**: el cierre del viaje
+no libera la reserva temporal de M4; la reserva queda `RESERVADO` con
+`expira_en` a 10 minutos. No se esperó el vencimiento: se liberó con
+`demo.ps1 reset`. Por eso el conductor no vuelve a `/cercanos` inmediatamente
+aunque su estado en M3 y M4 sea disponible. Es un hallazgo de integración
+M4/M5, no un fallo de #166.
+
+### T945 — Escenario 5: calificación del cliente con los ids de M6
+
+**Estado**: confirmado.
+
+| Paso | Request | Respuesta observada |
+|---|---|---|
+| Datos de M6 | `GET http://localhost:3006/api/v1/trips/1124656e-…` | `state=COMPLETED`, `requestId=09473658-…`, `driverId=a1f3c5d7-…-0001` |
+| Identidad usada | `client_credentials` de M2 (`grupo-01`) | roles `SERVICIO,clientes-be`; es la credencial que M3 acepta para calificar en nombre del cliente |
+| Estado previo | `GET http://localhost:8080/api/v1/conductores/{id}` | `puntaje_promedio=4.8`, `cantidad_calificaciones=5` |
+| Calificar | `POST http://localhost:8080/api/v1/conductores/{id}/calificaciones` con `{"id_viaje":"1124656e-…","puntaje":4}` | `201`; `id=f0a52b02-8cf0-472b-afad-b534f6c25c38`, `id_viaje` igual al de M6, `fecha=17:19:56.474343Z` |
+| Reintento idéntico | mismo `POST` | `201` con el mismo `id`; no se creó otra calificación |
+| Estado posterior | `GET /api/v1/conductores/{id}` | `puntaje_promedio=4.67`, `cantidad_calificaciones=6` |
+
+**Conclusión T945**: M3 acepta el `id_viaje` que devuelve M6 y registra una sola
+calificación aunque se repita el pedido. El llamador es el backend de M2 con rol
+`clientes-be`; el token de usuario `cliente1` no se usa porque M3 exige
+`clientes-be` o `servicio` en esta ruta.
+
+### T946 — Escenario 6: caídas, timeouts, `429` y recuperación
+
+**Estado**: confirmado.
+
+| Falla provocada | Respuesta observada | Recuperación |
+|---|---|---|
+| M4 detenido | `/health/ready` falla | vuelve a `200` en 1 s; `/cercanos` devuelve 1 candidato |
+| M3 detenido | M4 sigue respondiendo y `/cercanos` devuelve 0, sin error 5xx | M3 vuelve a `200` en 2 s; `/cercanos` vuelve a 1 |
+| M6 detenido | `/health` falla | vuelve a `200` en 3 s |
+| M5 detenido | `/health/ready` falla | vuelve a `200` en 1 s |
+| M1 detenido | el pedido de token falla; un token ya emitido sigue funcionando en M3 (`200`) | OIDC vuelve a `200` en 7 s |
+| M2 pausado | `POST /solicitudes` en M5 devuelve `503` sin cuerpo tras el timeout | al reanudar, el mismo `Idempotency-Key` devuelve `201` con una sola fila |
+| Mismo `requestId` en M6 | primer `POST /trips`: `201` `a691454b-72d2-402f-879c-ac9b319e2735`; segundo: `200` con el mismo `id` | no se crea un segundo viaje |
+| Límite de M3 | request 121 en un minuto: `429`, `Retry-After=57` | el límite se aplica por ventana |
+| Límite de M6 | request 121 en un minuto: `429`, `Retry-After=58` | el límite se aplica por ventana |
+
+**Conclusión T946**: las caídas de M1, M3, M4, M5 y M6 se manifiestan como error
+de salud o timeout controlado, y los servicios se recuperan sin reiniciar el
+resto del entorno. M4 tolera M3 caído devolviendo una lista vacía. Los reintentos
+probados no duplican efectos: M5 conserva una sola solicitud por
+`Idempotency-Key` y M6 devuelve el mismo viaje para el mismo `requestId`. M3 y
+M6 responden `429` con `Retry-After` al superar 120 pedidos por minuto.
+
+### T947 — Cierre: resultados de los seis escenarios y supuestos
+
+| Escenario | Resultado | Evidencia |
+|---|---|---|
+| 1. Login, `CONECTADO`, `DISPONIBLE` y ubicación en M4 | Confirmado | T941 |
+| 2. M5 ofrece, el conductor acepta, M3 `OCUPADO` y M4 actualizado | Confirmado | T942 |
+| 3. M6 crea el viaje, llegada, inicio y finalización | Confirmado | T943 |
+| 4. Cierre y vuelta a `DISPONIBLE` | Confirmado con corrección: M3 vuelve solo; M4 conserva la reserva temporal | T944 |
+| 5. Calificación con los ids de M6 | Confirmado | T945 |
+| 6. Caídas, timeouts, `429` y recuperación | Confirmado sin duplicar efectos en M5/M6 | T946 |
+
+**Supuestos de #168 confirmados o corregidos**:
+
+| Supuesto | Resultado |
+|---|---|
+| `Trip.requestId` es igual al `solicitud_id` de M3 | Confirmado en T942 y T944 |
+| M6 publica `trip.created`, `trip.arrived`, `trip.started` y `trip.completed` | Confirmado en T944 |
+| `trip.completed` devuelve el conductor de M3 a `DISPONIBLE` | Confirmado en T944 (aproximadamente 1 s) |
+| M4 recibe el estado disponible del conductor | Confirmado: `available=1` en `CacheEstOp` |
+| El cierre libera la reserva de M4 | **Corregido**: no la libera; queda `RESERVADO` con TTL de 10 minutos (no se esperó el vencimiento) |
+| M5 cierra la solicitud cuando M6 completa el viaje | **Corregido**: M5 solo consume `trip.cancelled`; la solicitud queda `asignada` |
+| La calificación usa el `id_viaje` de M6 y no duplica al reintentar | Confirmado en T945 |
+| M5 no duplica una solicitud al reintentar después de un timeout | Confirmado en T946 |
+| M6 no duplica un viaje con el mismo `requestId` | Confirmado en T946 |
+| M3 y M6 aplican `429` con `Retry-After` | Confirmado: 57 s y 58 s respectivamente |
+| Un token ya emitido sigue funcionando si M1 se cae | Confirmado en T946 |
+
+**Hallazgos abiertos fuera de esta suite**:
+
+- La reserva de M4 no se libera al completar el viaje; el conductor no vuelve a
+  `/cercanos` hasta que la reserva se libere o venza (TTL de 10 minutos; no se
+  esperó el vencimiento). Debe acordarse con M4/M5 si el cierre del viaje
+  dispara una liberación explícita.
+- M5 deja la solicitud en `asignada` después de `trip.completed`; solo consume
+  `trip.cancelled`. No se corrige en Testing.
+
+No se agregaron jobs de CI ni se registraron secretos en esta corrida.
