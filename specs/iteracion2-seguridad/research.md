@@ -53,6 +53,23 @@
 - Probar la atomicidad con Redis real en integración, además de fakes para las pruebas unitarias/API. El `TestClient` se ejecuta en contexto para activar el lifespan.
 - El nombre de usuario/repositorio Docker Hub lo proporciona el secreto `DOCKER_IMAGE`; debe coincidir con la cuenta del secreto `DOCKER_USERNAME`.
 
+## Identidad, token y audiencias (#167)
+
+Las decisiones de identidad entre M3, M5 y M6 se documentan en
+[`identidad-m5-m6.md`](./identidad-m5-m6.md). Resumen:
+
+- La cookie de sesión se verifica con RS256, `iss`, `azp`, `id_conductor` y rol
+  de conductor; `leerSesion` queda solo como guard de UX.
+- `id_conductor` es el claim canónico. M1 confirmó `sub == id_conductor` para
+  `conductor.m3`; el código mantiene el claim explícito para el resto.
+- El token de M6 exige `iss`, `CONDUCTOR`, `id_conductor` y
+  `M6_AUDIENCE=m3-bff`, confirmado por M1/M6; sin el valor falla cerrado.
+- La credencial de M5 usa `M5_CLIENT_ID=grupo-15`, `M5_KEYCLOAK_URL` explícito
+  (sin fallback a `KEYCLOAK_URL`) y la escritura real queda detrás de
+  `M5_RESPUESTA_HABILITADA`.
+- Un solo emisor por despliegue; no se mezclan el realm local `m3` y
+  `ds-2026-realm`. El BFF compartido usa `m3-bff`; el local, `m3-api`.
+
 ## Fuentes consultadas
 
 - Redis, cliente Python: <https://redis.io/docs/latest/develop/clients/redis-py/>

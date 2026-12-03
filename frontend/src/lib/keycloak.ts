@@ -52,7 +52,10 @@ export async function pedirTokenConPassword(
     throw new ErrorAutenticacion("Falta configurar el cliente de Keycloak.");
   }
 
-  // El cliente público m3-desarrollo omite el secreto; el cliente local m3-api lo envía.
+  // El realm compartido usa el cliente confidencial `m3-bff` para este login
+  // server-side; `m3-front` (Authorization Code + PKCE S256) no se usa acá.
+  // El cliente local `m3-api` también lleva secreto. Se omite el campo cuando
+  // está vacío para no enviar un secreto vacío.
   const cuerpo = new URLSearchParams({ grant_type: "password", client_id: clientId, username, password });
   if (clientSecret.trim()) cuerpo.set("client_secret", clientSecret);
 

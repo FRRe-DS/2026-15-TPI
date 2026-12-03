@@ -52,4 +52,5 @@ services:
   #       KEYCLOAK_ISSUER: ${M1_KEYCLOAK_PUBLIC_URL:-http://localhost:8082}/realms/ds-2026-realm
   #       KEYCLOAK_JWKS_URL: http://m1-keycloak:8080/realms/ds-2026-realm/protocol/openid-connect/certs
   #       KEYCLOAK_REALM: ds-2026-realm
-  #       KEYCLOAK_CLIENT_ID: m3-desarrollo
+  #       KEYCLOAK_CLIENT_ID: m3-bff
+  #       KEYCLOAK_CLIENT_SECRET: ${KEYCLOAK_CLIENT_SECRET:?secreto de m3-bff}

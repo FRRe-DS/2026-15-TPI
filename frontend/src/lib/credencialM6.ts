@@ -11,10 +11,10 @@ import type { SesionVerificada } from "./sesion-verificada";
 const ROLES_CONDUCTOR_M6 = ["CONDUCTOR", "conductor"] as const;
 
 /**
- * #163.4: issuer y audiencia que M6 debe confirmar. El issuer se deriva del
- * realm configurado; la audiencia no tiene valor por defecto, porque todavía
- * no está acordada con M1 y M6. Sin `M6_AUDIENCE` la credencial queda bloqueada
- * en vez de reenviar el token de sesión sin control.
+ * #163.4/#167: el issuer se deriva del realm configurado y M1/M6 confirmaron
+ * `m3-bff` como audiencia/azp del token del conductor. La audiencia se lee de
+ * entorno y no tiene valor por defecto: sin `M6_AUDIENCE` la credencial falla
+ * cerrada en vez de reenviar el token de sesión sin control.
  */
 function resolverIssuerM6(): string {
   const explicito = (process.env.KEYCLOAK_ISSUER ?? "").trim();
@@ -83,6 +83,11 @@ export interface CredencialM6 {
  * el emisor, el `azp`, el `id_conductor` y el rol ya fueron validados por
  * `verificarSesion` con `jose`. Además se comprueba que el objeto recibido
  * corresponda al token, para que un llamador no pueda mezclar identidades.
+ *
+ * #167: M1/M6 confirmaron `m3-bff` como cliente/audiencia del conductor. M1
+ * confirmó además que `sub` coincide con `id_conductor` para `conductor.m3`;
+ * este módulo mantiene el claim explícito para no depender de esa equivalencia
+ * en otros usuarios.
  */
 export function obtenerCredencialM6(
   sesion: SesionVerificada,

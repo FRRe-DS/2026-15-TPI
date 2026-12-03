@@ -211,15 +211,15 @@ services:
       # KEYCLOAK_URL: el secreto de servicio no debe viajar a otro emisor.
       M5_KEYCLOAK_URL: ${M5_KEYCLOAK_URL:-}
       M5_KEYCLOAK_REALM: ${M5_KEYCLOAK_REALM:-ds-2026-realm}
-      M5_CLIENT_ID: ${M5_CLIENT_ID:-grupo-02}
+      M5_CLIENT_ID: ${M5_CLIENT_ID:-grupo-15}
       M5_CLIENT_SECRET: ${M5_CLIENT_SECRET:-}
       M5_AUDIENCE: ${M5_AUDIENCE:-grupo-13}
       M5_API_URL: ${M5_API_URL:-}
       # Gate de #163.11: la escritura real en M5 queda apagada hasta cerrar T002.
       M5_RESPUESTA_HABILITADA: ${M5_RESPUESTA_HABILITADA:-false}
       M6_API_URL: ${M6_API_URL:-}
-      # Sin M6_AUDIENCE la credencial de M6 queda bloqueada (#163.4).
-      M6_AUDIENCE: ${M6_AUDIENCE:-}
+      # #167: M1/M6 confirmaron m3-bff como audiencia/azp del token del conductor.
+      M6_AUDIENCE: ${M6_AUDIENCE:-m3-bff}
       TEST_USER: ${M3_OPERADOR_USERNAME}
       TEST_PASSWORD: ${M3_OPERADOR_PASSWORD}
       USE_MOCK: ${USE_MOCK:-false}

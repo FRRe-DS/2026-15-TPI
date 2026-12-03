@@ -28,7 +28,7 @@ function sesionDe(
 }
 
 const ISSUER = "http://keycloak.test/realms/m3";
-const AUDIENCIA_M6 = "m6-api";
+const AUDIENCIA_M6 = "m3-bff";
 
 const tokenConductor = (payload: Record<string, unknown> = {}) =>
   crearToken({

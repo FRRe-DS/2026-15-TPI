@@ -1045,7 +1045,10 @@ describe("Acciones del viaje real", () => {
       const cancelar = vi.spyOn(apiM6Module, "cancelarViaje");
       const completar = vi.spyOn(apiM6Module, "completarViaje");
 
-      const resultado = await accionesDelViaje(pagina).cancelarViajeReal(motivo);
+      const resultado = await accionesDelViaje(pagina).cancelarViajeReal(
+        motivo,
+        "clave-cancelar",
+      );
 
       expect(resultado).toMatchObject({
         ok: false,
@@ -1062,14 +1065,18 @@ describe("Acciones del viaje real", () => {
     ["latitud fuera de rango", { latitud: 91, longitud: 0 }],
     ["longitud fuera de rango", { latitud: 0, longitud: 181 }],
     ["string", { latitud: "1", longitud: 0 }],
-  ])("rechaza coordenadas %s en la finalización sin llamar a M6", async (_caso, coordenadas) => {
-    const { pagina } = await abrir("IN_PROGRESS");
+  ])("rechaza coordenadas %s de M3 en la finalización sin llamar a M6", async (_caso, coordenadas) => {
+    const { pagina, ubicacion } = await abrir("IN_PROGRESS");
+    ubicacion.mockResolvedValue({
+      id_conductor: uid(1),
+      ...(coordenadas as { latitud: number; longitud: number }),
+      fecha_act_ubic: new Date().toISOString(),
+    });
     const completar = vi.spyOn(apiM6Module, "completarViaje");
 
-    vi.spyOn(apiM3, "obtenerUbicacion").mockResolvedValue({
-      ...ubicacionM3, ...(coordenadas as Partial<typeof ubicacionM3>),
-    });
-    const resultado = await accionesDelViaje(pagina).completarViajeReal();
+    const resultado = await accionesDelViaje(pagina).completarViajeReal(
+      "clave-finalizar",
+    );
 
     expect(resultado).toMatchObject({
       ok: false,
@@ -1083,7 +1090,7 @@ describe("Acciones del viaje real", () => {
     const { pagina, obtener } = await abrir("DRIVER_ARRIVED");
     const llegada = vi.spyOn(apiM6Module, "registrarLlegada");
 
-    const resultado = await accionesDelViaje(pagina).registrarLlegada();
+    const resultado = await accionesDelViaje(pagina).registrarLlegada("clave-llegada");
 
     expect(resultado).toEqual({ ok: true, estado: "DRIVER_ARRIVED" });
     expect(llegada).not.toHaveBeenCalled();
@@ -1108,7 +1115,7 @@ describe("Acciones del viaje real", () => {
     vi.mocked(aceptacionM5Module.verificarOfertaAceptadaM5).mockResolvedValue(null);
     const llegada = vi.spyOn(apiM6Module, "registrarLlegada");
 
-    const resultado = await accionesDelViaje(pagina).registrarLlegada();
+    const resultado = await accionesDelViaje(pagina).registrarLlegada("clave-llegada");
 
     expect(resultado).toMatchObject({
       ok: false,
