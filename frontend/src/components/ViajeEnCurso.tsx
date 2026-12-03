@@ -570,7 +570,7 @@ export function ViajeEnCurso({
                   aria-busy={liberando}
                   onClick={handleLiberarConductor}
                 >
-                  {liberando ? "Actualizando disponibilidad…" : "Volver a DISPONIBLE"}
+                  {liberando ? "Consultando disponibilidad…" : "Consultar disponibilidad"}
                 </button>
                 {errorLiberacion && <p className={styles.errorAlert} role="alert">{errorLiberacion}</p>}
               </>
