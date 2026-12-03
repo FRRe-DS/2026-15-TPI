@@ -1,4 +1,4 @@
-"""T086b: un token real de Keycloak trae los IDs como enteros.
+"""T086b: un token real de Keycloak trae los IDs como UUID en texto.
 
 Levanta Keycloak con Testcontainers, importa el realm y pide un token con
 concesión de contraseña. El test se omite si Docker no está disponible.

@@ -29,13 +29,13 @@ variable "postgres_version" {
 }
 
 variable "postgres_admin_username" {
-  description = "Usuario administrador de Azure Database for PostgreSQL."
+  description = "Usuario administrador de Azure Database for PostgreSQL, usado solo por los init containers de bootstrap."
   type        = string
   default     = "m3admin"
 }
 
 variable "postgres_admin_password" {
-  description = "Contraseña del administrador de PostgreSQL (mín. 8 caracteres, mayúsculas, minúsculas y números)."
+  description = "Contraseña del administrador de PostgreSQL, usada solo por los init containers de bootstrap (mín. 8 caracteres, mayúsculas, minúsculas y números)."
   type        = string
   sensitive   = true
 }

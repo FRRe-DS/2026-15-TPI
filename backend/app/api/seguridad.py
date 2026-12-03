@@ -17,6 +17,7 @@ from app.api.errores import (
     servicio_temporalmente_no_disponible,
     sin_permisos,
 )
+from app.api.ip_cliente import obtener_ip_cliente
 from app.api.rate_limit import Limitador
 from app.aplicacion.politicas.acceso import (
     ROL_CONDUCTOR,
@@ -127,7 +128,7 @@ def requerir_usuario(
     rate_limiter: Annotated[Limitador, Depends(obtener_rate_limiter)],
 ) -> dict[str, Any]:
     """Valida el JWT y exige al menos un rol reconocido."""
-    identidad_ip = request.client.host if request.client is not None else "unknown"
+    identidad_ip = obtener_ip_cliente(request, settings)
     if credentials is None:
         rate_limiter.verificar(
             scope="ip",

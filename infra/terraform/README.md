@@ -6,10 +6,10 @@ Esta carpeta aprovisiona la infraestructura completa del microservicio **M3 (Con
 
 | Componente | Servicio Azure | Detalles clave |
 | --- | --- | --- |
-| **Backend (`m3-api`) + Redis local** | Azure Container Apps (`ca-<prefix>-api`) | Contenedor único (compatible con entornos Express): inicia `redis-server` local en `127.0.0.1:6379` para rate limiting, ejecuta `alembic upgrade head` (+ seed idempotente opcional) y levanta FastAPI en puerto `8080` con `FORWARDED_ALLOW_IPS="*"` y probe `/salud`. |
+| **Backend (`m3-api`) + Redis local** | Azure Container Apps (`ca-<prefix>-api`) | Contenedor único (compatible con entornos Express): inicia `redis-server` local en `127.0.0.1:6379` para rate limiting, un contenedor de inicialización crea el rol SQL de mínimo privilegio, ejecuta `alembic upgrade head` (+ seed idempotente opcional) y levanta FastAPI en puerto `8080` con `TRUST_X_FORWARDED_FOR=true` (solo el último valor de `X-Forwarded-For`, agregado por el ingress) y probe `/salud`. |
 | **Frontend (`m3-frontend`)** | Azure Container Apps (`ca-<prefix>-web`) | Next.js en puerto `3000`, HTTPS automático, cookie de sesión `httpOnly` + `secure` (`NODE_ENV=production`), consume `API_URL` y `KEYCLOAK_URL` por HTTPS. |
 | **Keycloak (M1)** | Azure Container Apps (`ca-<prefix>-keycloak`) | `quay.io/keycloak/keycloak:26.8.1`, contenedor único (`args = ["start"]`), conectado a la base `keycloak` con `?sslmode=require`, probes en puerto `9000`. |
-| **Base de datos** | Azure Database for PostgreSQL Flexible Server | PostgreSQL 16, SKU `B_Standard_B1ms` (750 h/mes gratis en Azure for Students), bases `m3` y `keycloak`, TLS obligatorio (`sslmode=require`), firewall `0.0.0.0` para servicios Azure. |
+| **Base de datos** | Azure Database for PostgreSQL Flexible Server | PostgreSQL 16, SKU `B_Standard_B1ms` (750 h/mes gratis en Azure for Students), bases `m3` y `keycloak` con roles SQL separados, TLS obligatorio (`sslmode=require`) y acceso privado por Private Endpoint dentro de la VNet (sin firewall público). |
 | **Registro Docker** | Azure Container Registry (ACR) | SKU `Basic`, `admin_enabled = false`, pull sin contraseñas vía User-Assigned Managed Identity (`AcrPull`). |
 | **Observabilidad** | Log Analytics Workspace | SKU `PerGB2018` (5 GB/mes gratis), conectado al Container Apps Environment. |
 | **CI/CD** | GitHub Actions (`.github/workflows/deploy-azure.yml`) | Autenticación OIDC sin contraseñas, tests de backend y frontend, `docker build/push` de ambas imágenes al ACR y `az containerapp update`. |
@@ -53,6 +53,11 @@ az provider register --namespace Microsoft.OperationalInsights --wait
 ---
 
 ## 2. Secuencia de despliegue inicial
+
+> La base PostgreSQL ya no acepta conexiones públicas. Terraform crea una VNet, integra el
+> Container Apps Environment y publica PostgreSQL por Private Endpoint. Si actualizás una
+> instalación anterior, revisá el `terraform plan`: el cambio de red del environment puede
+> recrear recursos.
 
 ```bash
 # 1. Preparar variables (completar regiones permitidas y claves seguras)

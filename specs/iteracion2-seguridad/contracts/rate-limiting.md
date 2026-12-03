@@ -7,7 +7,7 @@ Contrato entre infraestructura de plataforma, la API y Testing. No agrega rutas 
 - Aplicar el limitador a solicitudes de la API protegida bajo `/api/v1`.
 - Excluir `GET /salud`, que usa Docker Compose y CI.
 - Sin bearer token, aplicar la cuota anónima por IP del peer ASGI. Con bearer token, aplicar primero una cuota preliminar por IP antes de consultar JWKS o verificar la firma; después de validar el JWT, aplicar además la cuota por el par `(iss, sub)` verificado. `sub` debe estar presente y ser texto no vacío; un token inválido o firmado sin identidad estable se rechaza y también usa la cuota anónima por IP.
-- Un proxy reenviado solo es fuente de IP si el peer inmediato está configurado explícitamente como proxy confiable.
+- Un proxy reenviado solo es fuente de IP si la plataforma está configurada explícitamente como proxy confiable. En Azure Container Apps se usa únicamente el último valor de `X-Forwarded-For`, que agrega el ingress; el resto de la cadena puede ser falsificado por el cliente. La confianza está desactivada por defecto fuera de ese despliegue.
 
 ## Política inicial
 

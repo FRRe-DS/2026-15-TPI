@@ -17,6 +17,9 @@ class Settings(BaseSettings):
     DATABASE_URL: str
     REDIS_URL: str = "redis://localhost:6379/0"
     REDIS_PASSWORD: SecretStr = SecretStr("")
+    # Solo se activa detrás de Azure Container Apps o un proxy que garantice que el
+    # último valor de X-Forwarded-For lo agrega la plataforma.
+    TRUST_X_FORWARDED_FOR: bool = False
     RATE_LIMIT_HMAC_SECRET: SecretStr = Field(min_length=32)
     RATE_LIMIT_ANON_REQUESTS: int = Field(default=60, gt=0)
     RATE_LIMIT_PREAUTH_REQUESTS: int = Field(default=1000, gt=0)

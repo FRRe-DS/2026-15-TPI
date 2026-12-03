@@ -5,7 +5,7 @@
 project_name = "m3equipo15"
 environment  = "prod"
 location     = "chilecentral"
-# Opcional: si `location` no tiene cupo para PostgreSQL B_Standard_B1ms, elegí otra región permitida:
+# Opcional: si `location` no tiene cupo para PostgreSQL B_Standard_B1ms, elegí otra región permitida.
 # postgres_location = "canadacentral"
 
 postgres_admin_username = "m3admin"

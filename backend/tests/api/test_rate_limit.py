@@ -270,6 +270,41 @@ def test_solicitud_sin_jwt_se_limita_por_ip(
     ]
 
 
+def test_rate_limit_usa_el_ultimo_x_forwarded_for_cuando_se_confia(
+    cliente_jwks,
+    entorno: None,
+    crear_token,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("TRUST_X_FORWARDED_FOR", "true")
+    router = APIRouter()
+
+    @router.get("/protegido")
+    def protegido() -> dict[str, bool]:
+        return {"ok": True}
+
+    limitador = LimitadorCaptura()
+    app = crear_app(routers=[router])
+    app.dependency_overrides[obtener_cliente_jwks] = lambda: cliente_jwks
+    app.dependency_overrides[obtener_rate_limiter] = lambda: limitador
+    token = crear_token(sub="subject-verificado")
+    with TestClient(app) as client:
+        respuesta = client.get(
+            "/api/v1/protegido",
+            headers={
+                "Authorization": f"Bearer {token}",
+                "X-Forwarded-For": "203.0.113.99, 198.51.100.10",
+            },
+        )
+    app.dependency_overrides.clear()
+
+    assert respuesta.status_code == 200
+    assert [llamada["identidad"] for llamada in limitador.llamadas] == [
+        "198.51.100.10",
+        "http://localhost:8080/realms/m3\0subject-verificado",
+    ]
+
+
 def test_jwt_verificado_se_limita_por_issuer_y_subject(
     client_y_limitador: tuple[TestClient, LimitadorCaptura],
     crear_token,

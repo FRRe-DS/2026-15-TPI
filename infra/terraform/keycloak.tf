@@ -6,8 +6,13 @@ resource "azurerm_container_app" "keycloak" {
   tags                         = local.common_tags
 
   secret {
-    name  = "postgres-password"
+    name  = "postgres-admin-password"
     value = var.postgres_admin_password
+  }
+
+  secret {
+    name  = "keycloak-db-password"
+    value = random_password.keycloak_db.result
   }
 
   secret {
@@ -30,6 +35,83 @@ resource "azurerm_container_app" "keycloak" {
     min_replicas = var.min_replicas
     max_replicas = 1
 
+    init_container {
+      name    = "keycloak-db-bootstrap"
+      image   = "postgres:17-alpine"
+      cpu     = 0.25
+      memory  = "0.5Gi"
+      command = ["/bin/sh", "-c"]
+      args = [
+        <<-EOT
+          until pg_isready -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -d "$PGDATABASE"; do
+            sleep 2
+          done
+          psql --no-password --set=ON_ERROR_STOP=1 \
+            --set=db="$DB_NAME" --set=user="$DB_USER" --set=pass="$DB_PASSWORD" <<'SQL'
+          SELECT format('CREATE ROLE %I LOGIN', :'user')
+          WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'user') \gexec
+          SELECT format('ALTER ROLE %I WITH LOGIN PASSWORD %L', :'user', :'pass') \gexec
+          SELECT format('REVOKE ALL ON DATABASE %I FROM PUBLIC', :'db') \gexec
+          SELECT format('GRANT CONNECT, TEMP ON DATABASE %I TO %I', :'db', :'user') \gexec
+          SQL
+          psql --no-password --set=ON_ERROR_STOP=1 --dbname "$DB_NAME" \
+            --set=user="$DB_USER" <<'SQL'
+          SELECT format('ALTER SCHEMA public OWNER TO %I', :'user') \gexec
+          SELECT format('GRANT ALL ON SCHEMA public TO %I', :'user') \gexec
+          SQL
+          psql --no-password --set=ON_ERROR_STOP=1 \
+            --set=db="$DB_NAME" --set=user="$DB_USER" <<'SQL'
+          SELECT format('ALTER DATABASE %I OWNER TO %I', :'db', :'user') \gexec
+          SQL
+        EOT
+      ]
+
+      env {
+        name  = "PGHOST"
+        value = azurerm_postgresql_flexible_server.main.fqdn
+      }
+
+      env {
+        name  = "PGPORT"
+        value = "5432"
+      }
+
+      env {
+        name  = "PGUSER"
+        value = var.postgres_admin_username
+      }
+
+      env {
+        name        = "PGPASSWORD"
+        secret_name = "postgres-admin-password"
+      }
+
+      env {
+        name  = "PGDATABASE"
+        value = "postgres"
+      }
+
+      env {
+        name  = "PGSSLMODE"
+        value = "require"
+      }
+
+      env {
+        name  = "DB_NAME"
+        value = azurerm_postgresql_flexible_server_database.keycloak.name
+      }
+
+      env {
+        name  = "DB_USER"
+        value = local.keycloak_db_user
+      }
+
+      env {
+        name        = "DB_PASSWORD"
+        secret_name = "keycloak-db-password"
+      }
+    }
+
     container {
       name   = "keycloak"
       image  = var.keycloak_image
@@ -44,17 +126,17 @@ resource "azurerm_container_app" "keycloak" {
 
       env {
         name  = "KC_DB_URL"
-        value = "jdbc:postgresql://${azurerm_postgresql_flexible_server.main.fqdn}:5432/${azurerm_postgresql_flexible_server_database.keycloak.name}?sslmode=require"
+        value = local.keycloak_jdbc_url
       }
 
       env {
         name  = "KC_DB_USERNAME"
-        value = var.postgres_admin_username
+        value = local.keycloak_db_user
       }
 
       env {
         name        = "KC_DB_PASSWORD"
-        secret_name = "postgres-password"
+        secret_name = "keycloak-db-password"
       }
 
       env {
@@ -123,7 +205,7 @@ resource "azurerm_container_app" "keycloak" {
   }
 
   depends_on = [
-    azurerm_postgresql_flexible_server_firewall_rule.allow_azure_services,
+    azurerm_private_endpoint.postgres,
     azurerm_postgresql_flexible_server_database.keycloak,
   ]
 }

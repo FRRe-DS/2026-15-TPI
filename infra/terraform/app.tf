@@ -17,7 +17,17 @@ resource "azurerm_container_app" "api" {
 
   secret {
     name  = "database-url"
-    value = "postgresql+psycopg://${urlencode(var.postgres_admin_username)}:${urlencode(var.postgres_admin_password)}@${azurerm_postgresql_flexible_server.main.fqdn}:5432/${azurerm_postgresql_flexible_server_database.m3.name}?sslmode=require"
+    value = local.m3_database_url
+  }
+
+  secret {
+    name  = "postgres-admin-password"
+    value = var.postgres_admin_password
+  }
+
+  secret {
+    name  = "m3-db-password"
+    value = random_password.m3_db.result
   }
 
   secret {
@@ -31,7 +41,7 @@ resource "azurerm_container_app" "api" {
   }
 
   dynamic "secret" {
-    for_each = var.otel_exporter_otlp_headers != "" ? [1] : []
+    for_each = toset(var.otel_exporter_otlp_headers != "" ? ["1"] : [])
     content {
       name  = "otel-exporter-otlp-headers"
       value = var.otel_exporter_otlp_headers
@@ -54,6 +64,83 @@ resource "azurerm_container_app" "api" {
     min_replicas = var.min_replicas
     max_replicas = 1
 
+    init_container {
+      name    = "m3-db-bootstrap"
+      image   = "postgres:17-alpine"
+      cpu     = 0.25
+      memory  = "0.5Gi"
+      command = ["/bin/sh", "-c"]
+      args = [
+        <<-EOT
+          until pg_isready -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -d "$PGDATABASE"; do
+            sleep 2
+          done
+          psql --no-password --set=ON_ERROR_STOP=1 \
+            --set=db="$DB_NAME" --set=user="$DB_USER" --set=pass="$DB_PASSWORD" <<'SQL'
+          SELECT format('CREATE ROLE %I LOGIN', :'user')
+          WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'user') \gexec
+          SELECT format('ALTER ROLE %I WITH LOGIN PASSWORD %L', :'user', :'pass') \gexec
+          SELECT format('REVOKE ALL ON DATABASE %I FROM PUBLIC', :'db') \gexec
+          SELECT format('GRANT CONNECT, TEMP ON DATABASE %I TO %I', :'db', :'user') \gexec
+          SQL
+          psql --no-password --set=ON_ERROR_STOP=1 --dbname "$DB_NAME" \
+            --set=user="$DB_USER" <<'SQL'
+          SELECT format('ALTER SCHEMA public OWNER TO %I', :'user') \gexec
+          SELECT format('GRANT ALL ON SCHEMA public TO %I', :'user') \gexec
+          SQL
+          psql --no-password --set=ON_ERROR_STOP=1 \
+            --set=db="$DB_NAME" --set=user="$DB_USER" <<'SQL'
+          SELECT format('ALTER DATABASE %I OWNER TO %I', :'db', :'user') \gexec
+          SQL
+        EOT
+      ]
+
+      env {
+        name  = "PGHOST"
+        value = azurerm_postgresql_flexible_server.main.fqdn
+      }
+
+      env {
+        name  = "PGPORT"
+        value = "5432"
+      }
+
+      env {
+        name  = "PGUSER"
+        value = var.postgres_admin_username
+      }
+
+      env {
+        name        = "PGPASSWORD"
+        secret_name = "postgres-admin-password"
+      }
+
+      env {
+        name  = "PGDATABASE"
+        value = "postgres"
+      }
+
+      env {
+        name  = "PGSSLMODE"
+        value = "require"
+      }
+
+      env {
+        name  = "DB_NAME"
+        value = azurerm_postgresql_flexible_server_database.m3.name
+      }
+
+      env {
+        name  = "DB_USER"
+        value = local.m3_db_user
+      }
+
+      env {
+        name        = "DB_PASSWORD"
+        secret_name = "m3-db-password"
+      }
+    }
+
     container {
       name    = "m3-api"
       image   = "${azurerm_container_registry.main.login_server}/${var.api_image_name}:${var.api_image_tag}"
@@ -61,7 +148,7 @@ resource "azurerm_container_app" "api" {
       memory  = "1Gi"
       command = ["/bin/sh", "-c"]
       args = [
-        "redis-server --bind 127.0.0.1 --port 6379 --dir /tmp --save \"\" --appendonly no --requirepass \"$${REDIS_PASSWORD}\" --daemonize yes && alembic -c /app/infra/migraciones/alembic.ini upgrade head && if [ \"$${RUN_SEED_ON_START:-false}\" = \"true\" ]; then python /app/infra/seed/cargar_datos.py; fi && exec uvicorn app.api.main:app --host 0.0.0.0 --port 8080 --proxy-headers"
+        "redis-server --bind 127.0.0.1 --port 6379 --dir /tmp --save \"\" --appendonly no --requirepass \"$${REDIS_PASSWORD}\" --daemonize yes && alembic -c /app/infra/migraciones/alembic.ini upgrade head && if [ \"$${RUN_SEED_ON_START:-false}\" = \"true\" ]; then python /app/infra/seed/cargar_datos.py; fi && exec uvicorn app.api.main:app --host 0.0.0.0 --port 8080"
       ]
 
       env {
@@ -150,8 +237,8 @@ resource "azurerm_container_app" "api" {
       }
 
       env {
-        name  = "FORWARDED_ALLOW_IPS"
-        value = "*"
+        name  = "TRUST_X_FORWARDED_FOR"
+        value = "true"
       }
 
       env {
@@ -178,7 +265,7 @@ resource "azurerm_container_app" "api" {
       }
 
       dynamic "env" {
-        for_each = var.otel_exporter_otlp_headers != "" ? [1] : []
+        for_each = toset(var.otel_exporter_otlp_headers != "" ? ["1"] : [])
         content {
           name        = "OTEL_EXPORTER_OTLP_HEADERS"
           secret_name = "otel-exporter-otlp-headers"
@@ -230,7 +317,7 @@ resource "azurerm_container_app" "api" {
 
   depends_on = [
     azurerm_role_assignment.acr_pull,
-    azurerm_postgresql_flexible_server_firewall_rule.allow_azure_services,
+    azurerm_private_endpoint.postgres,
     azurerm_postgresql_flexible_server_database.m3,
     azurerm_container_app.keycloak,
   ]

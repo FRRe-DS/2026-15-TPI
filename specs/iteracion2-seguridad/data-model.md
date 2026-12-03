@@ -48,7 +48,7 @@ Concepto lógico, no entidad de negocio:
 3. Verificar el JWT según las reglas existentes (firma/JWKS, issuer y expiración) antes de leer `sub`.
 4. Si el JWT es válido y tiene `iss` y `sub` como texto no vacío, aplicar la cuota autenticada por ambos claims verificados. Si `sub` falta o no es válido, aplicar el límite anónimo por IP y rechazar la autenticación; no crear una cuota autenticada sin identidad estable.
 5. Si el JWT no se valida, aplicar también el límite anónimo por IP después del rechazo de autenticación.
-6. No aceptar `X-Forwarded-For` desde cualquier cliente. Solo se puede usar si el peer inmediato está en una lista explícita de proxies confiables.
+6. No aceptar `X-Forwarded-For` desde cualquier cliente. Solo se puede usar si la plataforma está configurada explícitamente como proxy confiable. En Azure Container Apps se toma únicamente el último valor de la cabecera, agregado por el ingress; los valores anteriores pueden ser falsificados. La confianza está desactivada por defecto.
 
 ## Transiciones y respuestas
 
