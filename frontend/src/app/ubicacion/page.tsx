@@ -1,8 +1,8 @@
 import React from "react";
+import { mensajeErrorIntegracion, normalizarError } from "../../lib/errorIntegracion";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { obtenerUbicacion } from "../../lib/api";
-import { mensajeErrorIntegracion, normalizarError } from "../../lib/errorIntegracion";
 import { NOMBRE_COOKIE_SESION } from "../../lib/sesion";
 import { verificarSesion } from "../../lib/sesion-verificada";
 import { MOCK_UBICACION } from "../../mocks/conductor.mock";

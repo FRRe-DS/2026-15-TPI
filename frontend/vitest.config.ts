@@ -17,6 +17,9 @@ export default defineConfig({
     },
   },
   resolve: {
-    alias: { "@": path.resolve(__dirname, "src") },
+    alias: {
+      "server-only": path.resolve(__dirname, "vitest.server-only.ts"),
+      "@": path.resolve(__dirname, "src"),
+    },
   },
 });

@@ -42,8 +42,22 @@ class Settings(BaseSettings):
     M1_CLIENT_ID: str | None = None
     M1_CLIENT_SECRET: SecretStr | None = None
 
+    # Integraci?n con M6: consumo de eventos de viaje por RabbitMQ. Apagada si no hay URL AMQP.
+    M6_EVENTOS_AMQP_URL: str | None = None
+    M6_EVENTOS_EXCHANGE: str = "m6.events"
+    M6_EVENTOS_QUEUE: str = "m3.viajes"
+    M6_EVENTOS_ROUTING_KEYS: str = (
+        "trip.created,trip.arrived,trip.started,trip.completed,trip.cancelled"
+    )
+    M6_EVENTOS_PREFETCH: int = Field(default=20, gt=0)
+
     @field_validator(
-        "M4_BASE_URL", "M1_TOKEN_URL", "M1_CLIENT_ID", "M1_CLIENT_SECRET", mode="before"
+        "M4_BASE_URL",
+        "M1_TOKEN_URL",
+        "M1_CLIENT_ID",
+        "M1_CLIENT_SECRET",
+        "M6_EVENTOS_AMQP_URL",
+        mode="before",
     )
     @classmethod
     def _vacio_es_no_configurado(cls, valor: object) -> object:
@@ -82,6 +96,14 @@ class Settings(BaseSettings):
     @property
     def integracion_m4_habilitada(self) -> bool:
         return self.M4_BASE_URL is not None
+
+    @property
+    def integracion_m6_eventos_habilitada(self) -> bool:
+        return self.M6_EVENTOS_AMQP_URL is not None
+
+    @property
+    def m6_eventos_routing_keys(self) -> list[str]:
+        return [k.strip() for k in self.M6_EVENTOS_ROUTING_KEYS.split(",") if k.strip()]
 
     model_config = SettingsConfigDict(
         env_file=".env",

@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { calcularVencimientoReintento, mensajeErrorIntegracion, type ErrorIntegracion } from "../lib/errorIntegracion";
 import type {
   EstadoConductorRequest,
   EstadoOperativo,
@@ -60,6 +62,10 @@ function nuevaClaveIdempotencia(accion: AccionIdempotente): string {
   return `m6-${accion}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 
+export type ResultadoLiberacionConductor =
+  | { ok: true }
+  | { ok: false; error: ErrorIntegracion };
+
 export interface ViajeEnCursoProps {
   viaje?: ViajeDetalle | null;
   cargando?: boolean;
@@ -69,11 +75,12 @@ export interface ViajeEnCursoProps {
   consultarEstadoReal?: () => Promise<ResultadoAccionViaje>;
   registrarLlegada?: (idempotencyKey: string) => Promise<ResultadoAccionViaje>;
   cancelarViajeReal?: (motivo: string, idempotencyKey: string) => Promise<ResultadoAccionViaje>;
+  liberarConductorReal?: () => Promise<ResultadoLiberacionConductor>;
   completarViajeReal?: (idempotencyKey: string) => Promise<ResultadoAccionViaje>;
   calificarCliente?: CalificarClienteFn;
   calificarClienteReal?: (datos: DatosCalificacionCliente) => Promise<ResultadoCalificacionCliente>;
   onFinalizado?: () => void;
-  modoSimulado?: boolean;
+  modoSimulado: boolean;
   etapaInicial?: EtapaViajeDemo;
 }
 
@@ -86,6 +93,7 @@ export function ViajeEnCurso({
   consultarEstadoReal,
   registrarLlegada,
   cancelarViajeReal,
+  liberarConductorReal,
   completarViajeReal,
   calificarCliente,
   calificarClienteReal,
@@ -101,10 +109,17 @@ export function ViajeEnCurso({
   const [bloqueoAccionHasta, setBloqueoAccionHasta] = useState<number | null>(null);
   const [bloqueoCalificacionHasta, setBloqueoCalificacionHasta] = useState<number | null>(null);
 
+  const [bloqueoLiberacionHasta, setBloqueoLiberacionHasta] = useState<number | null>(null);
+  const [liberando, setLiberando] = useState(false);
+  const liberacionEnCurso = useRef(false);
+  const [liberado, setLiberado] = useState(false);
+  const [errorLiberacion, setErrorLiberacion] = useState<string | null>(null);
+
   useEffect(() => {
     const timers = [
       [bloqueoAccionHasta, setBloqueoAccionHasta],
       [bloqueoCalificacionHasta, setBloqueoCalificacionHasta],
+      [bloqueoLiberacionHasta, setBloqueoLiberacionHasta],
     ] as const;
     const pendientes = timers.flatMap(([hasta, limpiar]) => {
       if (hasta === null) return [];
@@ -117,7 +132,7 @@ export function ViajeEnCurso({
       return [() => clearTimeout(temporizador)];
     });
     return () => pendientes.forEach((cancelar) => cancelar());
-  }, [bloqueoAccionHasta, bloqueoCalificacionHasta]);
+  }, [bloqueoAccionHasta, bloqueoCalificacionHasta, bloqueoLiberacionHasta]);
   const [etapaDemo, setEtapaDemo] = useState<EtapaViajeDemo>(etapaInicial);
   const [pasajeroSubio, setPasajeroSubio] = useState(false);
   const accionEnCurso = useRef(false);
@@ -174,9 +189,7 @@ export function ViajeEnCurso({
     cancelado: "Viaje cancelado",
   };
   const estadoConsultado = estadoRecuperado ?? ("estado_m6" in viaje ? viaje.estado_m6 : undefined);
-  // /viaje pasa false explícitamente. El prototipo omite la prop.
-  const esViajeReal = modoSimulado === false ||
-    (!modoSimulado && "estado_m6" in viaje);
+  const esViajeReal = !modoSimulado;
   const estadoM6 = esViajeReal && esEstadoViajeM6(estadoConsultado)
     ? confirmacion && (
         confirmacion.estado === "COMPLETED" ||
@@ -190,7 +203,7 @@ export function ViajeEnCurso({
   const cierreM6 = estadoM6 === "COMPLETED" || estadoM6 === "CANCELLED";
   const etapaActual = (estadoM6 ? etiquetasEstadoViajeM6[estadoM6] : undefined) ?? (esViajeReal
     ? "Sin confirmar en M6"
-    : modoSimulado ? etapaDemoTexto[etapaDemo] : "OCUPADO");
+    : etapaDemoTexto[etapaDemo]);
   const viajeTerminado =
     modoSimulado && (etapaDemo === "completado" || etapaDemo === "cancelado");
 
@@ -202,8 +215,10 @@ export function ViajeEnCurso({
     try {
       const resultado = await consultarEstadoReal();
       if (!resultado.ok) {
-        setErrorFinalizar(resultado.mensaje);
-        setBloqueoAccionHasta(resultado.error?.reintentarDesde ?? null);
+        const fallo = resultado.error;
+        const vence = calcularVencimientoReintento(fallo?.reintentarEnSegundos);
+        setErrorFinalizar(fallo ? mensajeErrorIntegracion(fallo, vence) : resultado.mensaje);
+        setBloqueoAccionHasta(vence);
         return;
       }
       if (!esEstadoViajeM6(resultado.estado)) {
@@ -248,12 +263,16 @@ export function ViajeEnCurso({
     try {
       const resultado = await accion(claveDeAccion(tipo));
       if (!resultado.ok) {
-        setErrorFinalizar(resultado.mensaje);
-        setBloqueoAccionHasta(resultado.error?.reintentarDesde ?? null);
-        const incierto = Boolean(resultado.error && (
-          resultado.error.incierto || resultado.error.status === 412 || resultado.error.status === 409 ||
-          resultado.error.codigo === "IDEMPOTENCY_KEY_REUSED"
-        ));
+        const fallo = resultado.error;
+        const vence = calcularVencimientoReintento(fallo?.reintentarEnSegundos);
+        setErrorFinalizar(fallo ? mensajeErrorIntegracion(fallo, vence) : resultado.mensaje);
+        setBloqueoAccionHasta(vence);
+        // Estos errores se generan antes de enviar la acción a M6.
+        const incierto = Boolean(fallo &&
+          fallo.codigo !== "UBICACION_NO_DISPONIBLE" && fallo.codigo !== "MOTIVO_INVALIDO" &&
+          (fallo.incierto || fallo.status === 412 || fallo.status === 409 ||
+            fallo.codigo === "IDEMPOTENCY_KEY_REUSED")
+        );
         // Solo se descarta la clave cuando el resultado es definitivo.
         if (!incierto) limpiarClave(tipo);
         setRequiereConsulta(incierto);
@@ -270,6 +289,30 @@ export function ViajeEnCurso({
     } finally {
       accionEnCurso.current = false;
       setFinalizando(false);
+    }
+  }
+
+  async function handleLiberarConductor() {
+    if (!cierreM6 || !liberarConductorReal || liberado || liberacionEnCurso.current ||
+      bloqueoLiberacionHasta !== null) return;
+
+    liberacionEnCurso.current = true;
+    setLiberando(true);
+    setErrorLiberacion(null);
+    try {
+      const resultado = await liberarConductorReal();
+      if (resultado.ok) {
+        setLiberado(true);
+      } else {
+        const vence = calcularVencimientoReintento(resultado.error.reintentarEnSegundos);
+        setErrorLiberacion(mensajeErrorIntegracion(resultado.error, vence));
+        setBloqueoLiberacionHasta(vence);
+      }
+    } catch {
+      setErrorLiberacion("No se pudo confirmar la disponibilidad. Podés volver a intentar.");
+    } finally {
+      liberacionEnCurso.current = false;
+      setLiberando(false);
     }
   }
 
@@ -304,7 +347,7 @@ export function ViajeEnCurso({
     if (
       !pasajeroSubio ||
       finalizando ||
-      (modoSimulado && etapaDemo !== "en_curso")
+      etapaDemo !== "en_curso"
     ) {
       return;
     }
@@ -315,9 +358,8 @@ export function ViajeEnCurso({
       if (finalizarViaje) {
         await finalizarViaje({ estado: "DISPONIBLE" });
       }
-      if (modoSimulado) setEtapaDemo("completado");
+      setEtapaDemo("completado");
       onFinalizado?.();
-      if (!modoSimulado) router.push("/solicitudes");
     } catch (err: unknown) {
       // #163.10: en el flujo real integrado no se muestra el mensaje interno.
       const msg =
@@ -387,12 +429,13 @@ export function ViajeEnCurso({
       } else if (calificarClienteReal) {
         const resultado = await calificarClienteReal(datos);
         if (!resultado.ok) {
-          setErrorCalificacion(resultado.mensaje);
+          const vence = calcularVencimientoReintento(resultado.error.reintentarEnSegundos);
+          setErrorCalificacion(mensajeErrorIntegracion(resultado.error, vence));
           setConflictoCalificacion(resultado.conflicto);
           if (resultado.error.modulo === "M3" && resultado.error.incierto) {
             setCalificacionIncierta(true);
           }
-          setBloqueoCalificacionHasta(resultado.error.reintentarDesde);
+          setBloqueoCalificacionHasta(vence);
           return;
         }
       }
@@ -432,13 +475,7 @@ export function ViajeEnCurso({
       {ubicacion !== undefined && <UbicacionActual ubicacion={ubicacion} />}
 
       <div className={styles.indicadorPaso} role="status">
-        {modoSimulado || esViajeReal
-          ? `Estado del viaje: ${etapaActual}`
-          : `Paso actual: ${
-              pasajeroSubio
-                ? "Viaje hacia el destino final"
-                : "Pasajero a bordo del vehículo"
-            }`}
+        Estado del viaje: {etapaActual}
       </div>
 
       {/* Stepper de progresión */}
@@ -562,103 +599,87 @@ export function ViajeEnCurso({
             </button>
           )}
           {finalizando && <p role="status">Procesando acción del viaje…</p>}
-          {cierreM6 && (
-            <p role="alert">
-              M6 confirmó el cierre. La disponibilidad en M3 quedó pendiente porque
-              no se puede actualizar sin riesgo para otra asignación.
-            </p>
-          )}
-          {cierreM6 && (
-            <button
-              type="button"
-              className={styles.btnCancelar}
-              onClick={() => router.push("/solicitudes")}
-            >
-              Volver a solicitudes
-            </button>
+          {cierreM6 && liberarConductorReal && (
+            liberado ? (
+              <>
+                <p role="status">M3 confirmó el estado DISPONIBLE.</p>
+                <Link className={styles.btnCancelar} href="/solicitudes">
+                  Volver a solicitudes
+                </Link>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  className={styles.btnFinalizar}
+                  disabled={liberando || bloqueoLiberacionHasta !== null}
+                  aria-busy={liberando}
+                  onClick={handleLiberarConductor}
+                >
+                  {liberando ? "Consultando disponibilidad…" : "Consultar disponibilidad"}
+                </button>
+                {errorLiberacion && <p className={styles.errorAlert} role="alert">{errorLiberacion}</p>}
+              </>
+            )
           )}
         </div>
       )}
 
       {!esViajeReal && !viajeTerminado && (
         <>
-          {modoSimulado ? (
-            <div className={styles.acciones}>
-              {etapaDemo === "aceptado" && (
-                <button
-                  type="button"
-                  className={styles.btnDemo}
-                  onClick={handleRegistrarLlegada}
-                  disabled={finalizando}
-                >
-                  Registrar llegada
-                </button>
-              )}
-              {etapaDemo === "llegada" && (
-                <button
-                  type="button"
-                  className={styles.btnDemo}
-                  onClick={handleIniciarViaje}
-                  disabled={finalizando}
-                >
-                  Iniciar viaje
-                </button>
-              )}
-              {etapaDemo === "en_curso" && (
-                <>
-                  <button
-                    type="button"
-                    className={styles.btnSubio}
-                    onClick={handlePasajeroSubio}
-                    disabled={pasajeroSubio || finalizando}
-                    aria-label="Pasajero subió"
-                  >
-                    Pasajero subió{pasajeroSubio ? " ✓" : ""}
-                  </button>
-                  <button
-                    type="button"
-                    className={styles.btnFinalizar}
-                    onClick={handleFinalizarViaje}
-                    disabled={!pasajeroSubio || finalizando}
-                    aria-busy={finalizando}
-                    aria-label="Finalizar viaje"
-                  >
-                    {finalizando ? "Finalizando viaje..." : "Finalizar viaje"}
-                  </button>
-                </>
-              )}
+          <div className={styles.acciones}>
+            {etapaDemo === "aceptado" && (
               <button
                 type="button"
-                className={styles.btnCancelar}
-                onClick={handleCancelarViaje}
+                className={styles.btnDemo}
+                onClick={handleRegistrarLlegada}
                 disabled={finalizando}
               >
-                Cancelar viaje
+                Registrar llegada
               </button>
-            </div>
-          ) : (
-            <div className={styles.acciones}>
+            )}
+            {etapaDemo === "llegada" && (
               <button
                 type="button"
-                className={styles.btnSubio}
-                onClick={handlePasajeroSubio}
-                disabled={pasajeroSubio || finalizando}
-                aria-label="Pasajero subió"
+                className={styles.btnDemo}
+                onClick={handleIniciarViaje}
+                disabled={finalizando}
               >
-                Pasajero subió{pasajeroSubio ? " ✓" : ""}
+                Iniciar viaje
               </button>
-              <button
-                type="button"
-                className={styles.btnFinalizar}
-                onClick={handleFinalizarViaje}
-                disabled={!pasajeroSubio || finalizando}
-                aria-busy={finalizando}
-                aria-label="Finalizar viaje"
-              >
-                {finalizando ? "Finalizando viaje..." : "Finalizar viaje"}
-              </button>
-            </div>
-          )}
+            )}
+            {etapaDemo === "en_curso" && (
+              <>
+                <button
+                  type="button"
+                  className={styles.btnSubio}
+                  onClick={handlePasajeroSubio}
+                  disabled={pasajeroSubio || finalizando}
+                  aria-label="Pasajero subió"
+                >
+                  Pasajero subió{pasajeroSubio ? " ✓" : ""}
+                </button>
+                <button
+                  type="button"
+                  className={styles.btnFinalizar}
+                  onClick={handleFinalizarViaje}
+                  disabled={!pasajeroSubio || finalizando}
+                  aria-busy={finalizando}
+                  aria-label="Finalizar viaje"
+                >
+                  {finalizando ? "Finalizando viaje..." : "Finalizar viaje"}
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              className={styles.btnCancelar}
+              onClick={handleCancelarViaje}
+              disabled={finalizando}
+            >
+              Cancelar viaje
+            </button>
+          </div>
 
           <p className={styles.notaInfo}>
             Al finalizar el viaje, se solicita el estado DISPONIBLE y se retorna

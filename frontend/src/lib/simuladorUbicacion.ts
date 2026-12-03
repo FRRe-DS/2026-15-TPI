@@ -1,4 +1,4 @@
-import { ErrorApi } from "./api";
+import { ErrorApi } from "./errorIntegracion";
 
 export interface PuntoUbicacion {
   latitud: number;

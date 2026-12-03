@@ -44,6 +44,8 @@ import type {
    * `id`, `id_viaje`, `respuesta` y `hora_rta` se conservan solo para el
    * recorrido demo heredado; no forman parte del contrato 3.0.1.
    */
+  export const MOCK_OFERTA_FALLO_M3 = uid(344);
+
   export const MOCK_SOLICITUDES: Solicitud[] = [
     {
       oferta_id: uid(340),
@@ -108,6 +110,20 @@ import type {
       vence_en: "2026-11-10T16:05:30Z",
       respuesta: null,
       hora_rta: null,
+    },
+    {
+      oferta_id: MOCK_OFERTA_FALLO_M3,
+      id: MOCK_OFERTA_FALLO_M3,
+      solicitud_id: uid(404),
+      id_conductor: uid(1),
+      id_viaje: uid(5525),
+      tipo_vehiculo: "AUTO",
+      origen_latitud: -34.61,
+      origen_longitud: -58.39,
+      destino_latitud: -34.6,
+      destino_longitud: -58.37,
+      estado: "PENDIENTE",
+      vence_en: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
     },
   ];
 

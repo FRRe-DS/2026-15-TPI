@@ -127,6 +127,7 @@ describe("Página de Ubicación (Server Component)", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(
       /M3 no disponible/i,
     );
+    expect(screen.queryByText(/error de prueba al obtener la ubicación/i)).not.toBeInTheDocument();
     expect(screen.queryByText("Ubicación desconocida")).not.toBeInTheDocument();
   });
 });

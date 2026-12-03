@@ -1,5 +1,5 @@
 // Marcador que Next resuelve a vacío en servidor y a error en cliente.
-import "next/dist/compiled/server-only";
+import "server-only";
 
 import { leerRetryAfter } from "./errorIntegracion";
 
@@ -74,9 +74,9 @@ export interface DatosInicioM6 {
 /**
  * Cuerpo de `POST /trips/{id}/complete`.
  *
- * M6 4.0.0 usa `distanceKm`. El contrato 4.1.0 (ya mergeado) lo reemplaza por la
- * última latitud/longitud y deja que M6 calcule distancia y duración; la UI usa
- * esa forma. La forma con `distanceKm` se conserva por compatibilidad con 4.0.0.
+ * M6 4.1.0 admite la distancia informada o estima la distancia a partir del
+ * par de coordenadas finales. La app envía ese par sin calcular kilómetros.
+ * El contrato también permite un objeto vacío; el cliente de M3 exige datos.
  */
 export type DatosFinalizacionM6 =
   | { distanceKm: number; finalLatitude?: never; finalLongitude?: never }
@@ -90,19 +90,19 @@ export class ErrorM6 extends Error {
   readonly status: number;
   readonly codigo?: string;
   readonly tipo?: string;
-  readonly reintentarDesde?: number;
+  readonly reintentarEnSegundos?: number;
 
   constructor(
     status: number,
     mensaje: string,
-    detalles: { codigo?: string; tipo?: string; reintentarDesde?: number } = {}
+    detalles: { codigo?: string; tipo?: string; reintentarEnSegundos?: number } = {}
   ) {
     super(mensaje);
     this.name = "ErrorM6";
     this.status = status;
     this.codigo = detalles.codigo;
     this.tipo = detalles.tipo;
-    this.reintentarDesde = detalles.reintentarDesde;
+    this.reintentarEnSegundos = detalles.reintentarEnSegundos;
   }
 }
 
@@ -242,7 +242,7 @@ async function leerErrorM6(response: Response): Promise<ErrorM6> {
     // Sin cuerpo problem+json: se conserva el estado HTTP.
   }
 
-  return new ErrorM6(response.status, mensaje, { codigo, tipo, reintentarDesde: leerRetryAfter(response) });
+  return new ErrorM6(response.status, mensaje, { codigo, tipo, reintentarEnSegundos: leerRetryAfter(response) });
 }
 
 async function pedir<T>(
@@ -261,6 +261,10 @@ async function pedir<T>(
   if (cuerpo !== undefined) headers["Content-Type"] = "application/json";
 
   const signal = AbortSignal.timeout(10_000);
+  function verificarTiempoLimite() {
+    if (signal.aborted) throw new ErrorM6(0, "M6 no respondió a tiempo.", { codigo: "TIEMPO_AGOTADO" });
+  }
+
   let response: Response;
   try {
     response = await fetch(`${resolverApiUrl(opciones.apiUrl)}${ruta}`, {
@@ -271,7 +275,7 @@ async function pedir<T>(
       cache: "no-store",
     });
   } catch (err: unknown) {
-    if (signal.aborted) throw new ErrorM6(0, "M6 no respondió a tiempo.", { codigo: "TIEMPO_AGOTADO" });
+    verificarTiempoLimite();
     const msg = err instanceof Error ? err.message : String(err);
     throw new ErrorM6(0, `Error de conexión con M6: ${msg}`);
   }
@@ -280,9 +284,9 @@ async function pedir<T>(
 
   return {
     datos: (await response.json().catch(() => {
-    if (signal.aborted) throw new ErrorM6(0, "M6 no respondió a tiempo.", { codigo: "TIEMPO_AGOTADO" });
-    throw new ErrorM6(502, "M6 devolvió una respuesta inconsistente.", { codigo: "RESPUESTA_INCONSISTENTE" });
-  })) as T,
+      verificarTiempoLimite();
+      throw new ErrorM6(502, "M6 devolvió una respuesta inconsistente.", { codigo: "RESPUESTA_INCONSISTENTE" });
+    })) as T,
     etag: response.headers?.get("etag") ?? undefined,
   };
 }

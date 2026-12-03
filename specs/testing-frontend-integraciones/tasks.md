@@ -36,10 +36,10 @@
 
 **Antes de empezar**: `frontend/src/app/viaje/page.test.tsx` prueba el camino feliz. `ejecutarAccionViaje` es privada en `page.tsx:177`; se ejercita por las props del componente o exportándola solo para el test.
 
-- [ ] T915 [US1] Red: en `frontend/src/app/viaje/page.test.tsx`, un motivo fuera de `motivosCancelacionConductor` y `CLIENT_NO_SHOW` desde `PENDING_ARRIVAL` se rechazan con el mensaje de validación y **no** llaman a `completarViaje` ni a `cancelarViaje` de M6.
-- [ ] T916 [US1] Red: coordenadas inválidas (`NaN`, fuera de rango, `string`) en la finalización se rechazan sin llamar a `completarViaje`.
-- [ ] T917 [US1] Red: la llegada es idempotente cuando M6 ya está en `DRIVER_ARRIVED` (no llama a `registrarLlegada`), y `CLIENT_NO_SHOW` solo se ofrece en `DRIVER_ARRIVED`.
-- [ ] T918 [US1] Red: `OFERTA_NO_VERIFICADA` en una acción no llega a M6.
+- [x] T915 [US1] Red: en `frontend/src/app/viaje/page.test.tsx`, un motivo fuera de `motivosCancelacionConductor` y `CLIENT_NO_SHOW` desde `PENDING_ARRIVAL` se rechazan con el mensaje de validación y **no** llaman a `completarViaje` ni a `cancelarViaje` de M6.
+- [x] T916 [US1] Red: coordenadas inválidas (`NaN`, fuera de rango, `string`) en la finalización se rechazan sin llamar a `completarViaje`.
+- [x] T917 [US1] Red: la llegada es idempotente cuando M6 ya está en `DRIVER_ARRIVED` (no llama a `registrarLlegada`), y `CLIENT_NO_SHOW` solo se ofrece en `DRIVER_ARRIVED`.
+- [x] T918 [US1] Red: `OFERTA_NO_VERIFICADA` en una acción no llega a M6.
 
 **Criterio independiente**: `npm test -- src/app/viaje/page.test.tsx` pasa y cada caso falla si se quita la guarda correspondiente.
 
@@ -53,9 +53,9 @@
 
 **Antes de empezar**: `api.test.ts`, `api.m6.test.ts` y `credencialM5.test.ts` existen y cubren el camino feliz; faltan estos casos de borde.
 
-- [ ] T919 [US1] Red: en `frontend/src/lib/api.test.ts`, timeout de `pedir` (`TIEMPO_AGOTADO` con `vi.advanceTimersByTime(10_000)`) y `RESPUESTA_INCONSISTENTE` cuando el 200 no es JSON.
-- [ ] T920 [US1] Red: propagación de `Retry-After` en `leerError` (`api.ts:129`), `leerErrorM6` (`api.m6.ts:221`) y `listarConductores` (`api.ts:46`): un `429` con `Retry-After: 30` define `reintentarDesde`.
-- [ ] T921 [US1] Red: en `frontend/src/lib/credencialM5.test.ts`, `M5_CREDENCIAL_TIEMPO_AGOTADO`, `fetch` que rechaza (`M5_CREDENCIAL_FALLIDA`), renovación al vencer con `vi.setSystemTime`, cambio de clave de caché y `M5_RESPUESTA_INVALIDA` (JSON inválido o sin `access_token`).
+- [x] T919 [US1] Red: en `frontend/src/lib/api.test.ts`, timeout de `pedir` (`TIEMPO_AGOTADO` con `vi.advanceTimersByTime(10_000)`) y `RESPUESTA_INCONSISTENTE` cuando el 200 no es JSON.
+- [x] T920 [US1] Red: propagación de `Retry-After` en `leerError` (`api.ts:129`), `leerErrorM6` (`api.m6.ts:221`) y `listarConductores` (`api.ts:46`): un `429` con `Retry-After: 30` define `reintentarDesde`.
+- [x] T921 [US1] Red: en `frontend/src/lib/credencialM5.test.ts`, `M5_CREDENCIAL_TIEMPO_AGOTADO`, `fetch` que rechaza (`M5_CREDENCIAL_FALLIDA`), renovación al vencer con `vi.setSystemTime`, cambio de clave de caché y `M5_RESPUESTA_INVALIDA` (JSON inválido o sin `access_token`).
 
 **Criterio independiente**: `npm test -- src/lib/api.test.ts src/lib/api.m6.test.ts src/lib/credencialM5.test.ts` pasa.
 
@@ -69,10 +69,10 @@
 
 **Antes de empezar**: `ViajeEnCurso.test.tsx` prueba la calificación de forma indirecta desde la página; el corte de 500 puntos de código está en `ViajeEnCurso.tsx:349` y el `fieldset` se deshabilita en `:653`.
 
-- [ ] T922 [US2] Red: el corte a 500 puntos de código en el cliente, en modo real (`"👍".repeat(501)`), no llama a `calificarClienteReal`.
-- [ ] T923 [US2] Red: `datos === null` en la acción, y respuesta de M3 con `comentario_cli: null` sin comentario enviado.
-- [ ] T924 [US2] Red: un caso con `modoSimulado={false}` y `estado_m6: "COMPLETED"` que cubra conflicto, bloqueo y reenvío (hoy todo se prueba de forma indirecta desde la página).
-- [ ] T925 [US2] Red: `calificacionIncierta` y `bloqueoCalificacionHasta` bloquean el formulario; el test "permite reenviar los mismos datos" debe fallar si se quita el `disabled` del `fieldset`.
+- [x] T922 [US2] Red: el corte a 500 puntos de código en el cliente, en modo real (`"👍".repeat(501)`), no llama a `calificarClienteReal`.
+- [x] T923 [US2] Red: `datos === null` en la acción, y respuesta de M3 con `comentario_cli: null` sin comentario enviado.
+- [x] T924 [US2] Red: un caso con `modoSimulado={false}` y `estado_m6: "COMPLETED"` que cubra conflicto, bloqueo y reenvío (hoy todo se prueba de forma indirecta desde la página).
+- [x] T925 [US2] Red: `calificacionIncierta` y `bloqueoCalificacionHasta` bloquean el formulario; el test "permite reenviar los mismos datos" debe fallar si se quita el `disabled` del `fieldset`.
 
 **Criterio independiente**: `npm test -- src/components/ViajeEnCurso.test.tsx` pasa y T925 falla al quitar el `disabled`.
 
@@ -86,8 +86,8 @@
 
 **Antes de empezar**: la correlación se decide en `page.tsx:123` y `page.tsx:396`; el test de "recarga" actual no ejercita ese camino.
 
-- [ ] T926 [US3] Red: la rama `aceptada.oferta_id !== oferta` (con `uid(102)` y `oferta: uid(101)`) muestra la alerta y **no** llama a `buscarViajePorSolicitud`.
-- [ ] T927 [US3] Refactor: eliminar o renombrar el test de "recarga" de `page.test.tsx`, que llama a `Page()` dos veces con el mismo objeto, a "la correlación depende solo del query `oferta`".
+- [x] T926 [US3] Red: la rama `aceptada.oferta_id !== oferta` (con `uid(102)` y `oferta: uid(101)`) muestra la alerta y **no** llama a `buscarViajePorSolicitud`.
+- [x] T927 [US3] Refactor: eliminar o renombrar el test de "recarga" de `page.test.tsx`, que llama a `Page()` dos veces con el mismo objeto, a "la correlación depende solo del query `oferta`".
 
 **Criterio independiente**: `npm test -- src/app/viaje/page.test.tsx` pasa y el test de T926 falla si se invierte la condición.
 

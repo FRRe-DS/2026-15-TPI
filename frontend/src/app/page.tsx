@@ -1,4 +1,5 @@
 import React from "react";
+import { mensajeErrorIntegracion, normalizarError } from "../lib/errorIntegracion";
 import { listarConductores } from "../lib/api";
 import { ListadoConductores } from "../components/ListadoConductores";
 import { MOCK_CONDUCTORES } from "../mocks/conductores.mock";
@@ -17,7 +18,7 @@ export default async function Page() {
     try {
       conductores = await listarConductores();
     } catch (err: unknown) {
-      error = err instanceof Error ? err.message : String(err);
+      error = mensajeErrorIntegracion(normalizarError(err, "M3"));
     }
   }
 

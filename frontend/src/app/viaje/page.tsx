@@ -1,11 +1,12 @@
-import { normalizarError, mensajeErrorIntegracion } from "../../lib/errorIntegracion";
 import React from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { normalizarError, mensajeErrorIntegracion } from "../../lib/errorIntegracion";
 import {
   ErrorApi,
-  calificarCliente as calificarClienteM3,
+  obtenerEstado,
   obtenerUbicacion,
+  calificarCliente as calificarClienteM3,
 } from "../../lib/api";
 import { NOMBRE_COOKIE_SESION } from "../../lib/sesion";
 import { verificarSesion } from "../../lib/sesion-verificada";
@@ -23,17 +24,16 @@ import {
 import { ErrorM5 } from "../../lib/api.m5";
 import { esEstadoViajeM6, motivosCancelacionConductor, puedeCancelarViajeM6 } from "../../lib/accionesViaje";
 import { esUuid, mismoUuid } from "../../lib/ids";
-import {
-  obtenerCredencialM6,
-  verificarOfertaAceptadaM5,
-} from "../../lib/credencialM6";
+import { obtenerCredencialM6 } from "../../lib/credencialM6";
+import { verificarOfertaAceptadaM5 } from "../../lib/aceptacionM5";
 import {
   MOCK_ESTADOS_CONDUCTOR,
+  MOCK_OFERTA_FALLO_M3,
   MOCK_SOLICITUDES,
   MOCK_UBICACION,
   MOCK_VIAJES,
 } from "../../mocks/conductor.mock";
-import { ViajeEnCurso, type ViajeDetalle } from "../../components/ViajeEnCurso";
+import { ViajeEnCurso, type ViajeDetalle, type ResultadoLiberacionConductor } from "../../components/ViajeEnCurso";
 import type {
   DatosCalificacionCliente,
   ResultadoCalificacionCliente,
@@ -46,8 +46,6 @@ export const dynamic = "force-dynamic";
 function usaMocks(): boolean {
   return process.env.USE_MOCK === "true";
 }
-
-
 
 function viajeDesdeM6(viaje: ViajeM6, idConductor: string): ViajeDetalle {
   return {
@@ -101,7 +99,7 @@ async function verificarOfertaParaViaje(ofertaId: string, conductorId: string) {
     const fallo = normalizarError(error, "M5");
     throw new ErrorM5(fallo.status ?? 0, fallo.mensaje, {
       codigo: fallo.codigo ?? undefined,
-      reintentarDesde: fallo.reintentarDesde ?? undefined,
+      reintentarEnSegundos: fallo.reintentarEnSegundos ?? undefined,
     });
   }
 }
@@ -121,8 +119,8 @@ async function autorizarAccionViaje(ofertaId: string, tripId: string) {
 
   if (
     !aceptada ||
-    aceptada.oferta_id !== ofertaId ||
-    aceptada.id_conductor !== sesion.idConductor
+    !mismoUuid(aceptada.oferta_id, ofertaId) ||
+    !mismoUuid(aceptada.id_conductor, sesion.idConductor)
   ) {
     throw new ErrorApi(
       403,
@@ -134,13 +132,13 @@ async function autorizarAccionViaje(ofertaId: string, tripId: string) {
   let credencial;
   let actual;
   try {
-    credencial = obtenerCredencialM6(token);
+    credencial = obtenerCredencialM6(sesion);
     actual = await obtenerViaje(tripId, credencial);
   } catch (error) {
     if (error instanceof ErrorM6) throw error;
     if (error instanceof ErrorApi) {
       throw new ErrorM6(error.status, error.message, {
-        codigo: error.codigo, reintentarDesde: error.reintentarDesde,
+        codigo: error.codigo, reintentarEnSegundos: error.reintentarEnSegundos,
       });
     }
     throw new ErrorM6(0, "No se pudo consultar el viaje.");
@@ -171,7 +169,7 @@ async function consultarEstadoViajeAction(ofertaId: string, tripId: string) {
     return { ok: true, estado: actual.datos.state } as const;
   } catch (error) {
     const fallo = normalizarError(error, "M6");
-    return { ok: false, mensaje: mensajeErrorIntegracion(fallo), error: fallo } as const;
+    return { ok: false, mensaje: fallo.mensaje, error: fallo } as const;
   }
 }
 
@@ -218,13 +216,22 @@ async function ejecutarAccionViaje(
       case "finalizar": {
         // #163.5: la coordenada final sale de la última ubicación que M3
         // conoce del conductor, no del navegador.
-        const ubicacion = await obtenerUbicacion(idConductor, { token });
+        const ubicacion = await obtenerUbicacion(idConductor, { token }).catch((error: unknown) => {
+          const fallo = normalizarError(error, "M3");
+          throw new ErrorApi(
+            fallo.status ?? 0,
+            "No se pudo consultar la ubicación en M3.",
+            "UBICACION_NO_DISPONIBLE",
+            fallo.reintentarEnSegundos ?? undefined,
+          );
+        });
         const { latitud, longitud } = ubicacion ?? {};
         if (
+          !mismoUuid(ubicacion?.id_conductor, idConductor) ||
           typeof latitud !== "number" || !Number.isFinite(latitud) || Math.abs(latitud) > 90 ||
           typeof longitud !== "number" || !Number.isFinite(longitud) || Math.abs(longitud) > 180
         ) {
-          throw new ErrorApi(409, "M3 no tiene una ubicación reciente del conductor para finalizar el viaje.", "UBICACION_NO_DISPONIBLE");
+          throw new ErrorApi(409, "Se necesita una ubicación válida en M3 para finalizar el viaje.", "UBICACION_NO_DISPONIBLE");
         }
         estadoEsperado = "COMPLETED";
         resultado = await completarViaje(tripId, {
@@ -246,7 +253,7 @@ async function ejecutarAccionViaje(
     return { ok: true, estado: estadoEsperado } as const;
   } catch (error) {
     const fallo = normalizarError(error, "M6");
-    return { ok: false, mensaje: mensajeErrorIntegracion(fallo), error: fallo } as const;
+    return { ok: false, mensaje: fallo.mensaje, error: fallo } as const;
   }
 }
 
@@ -276,6 +283,33 @@ async function completarViajeAction(
 ) {
   "use server";
   return ejecutarAccionViaje(ofertaId, tripId, "finalizar", undefined, idempotencyKey);
+}
+
+async function liberarConductorAction(
+  ofertaId: string,
+  tripId: string,
+): Promise<ResultadoLiberacionConductor> {
+  "use server";
+
+  try {
+    const { actual, idConductor, token } = await autorizarAccionViaje(ofertaId, tripId);
+    if (actual.datos.state !== "COMPLETED" && actual.datos.state !== "CANCELLED") {
+      throw new ErrorM6(409, "El viaje todavía no está cerrado.", { codigo: "VIAJE_NO_CERRADO" });
+    }
+
+    const estado = await obtenerEstado(idConductor, { token });
+    if (!mismoUuid(estado?.id_conductor, idConductor)) {
+      throw new ErrorApi(502, "M3 devolvió un conductor distinto.", "RESPUESTA_INCONSISTENTE");
+    }
+    if (estado.estado === "DISPONIBLE") return { ok: true };
+    if (estado.estado === "OCUPADO") {
+      // El estado público de M3 no identifica el viaje activo.
+      throw new ErrorApi(409, "M3 aún informa OCUPADO.", "LIBERACION_NO_VERIFICABLE");
+    }
+    throw new ErrorApi(409, "El estado del conductor no permite esta transición.", "ESTADO_NO_LIBERABLE");
+  } catch (error) {
+    return { ok: false, error: normalizarError(error, "M3") };
+  }
 }
 
 async function finalizarViajeDemoAction(
@@ -331,7 +365,7 @@ async function calificarClienteAction(
     return {
       ok: false,
       conflicto,
-      mensaje: mensajeErrorIntegracion(fallo),
+      mensaje: fallo.mensaje,
       error: fallo,
     };
   }
@@ -354,10 +388,12 @@ export default async function Page({
   if (usaMocks()) {
     const solicitudAceptada = oferta
       ? MOCK_SOLICITUDES.find(
-          (s) => s.oferta_id === oferta && s.estado === "ACEPTADO",
+          (s) => s.oferta_id === oferta && (s.estado === "ACEPTADO" || s.oferta_id === MOCK_OFERTA_FALLO_M3),
         )
       : MOCK_SOLICITUDES.find((s) => s.estado === "ACEPTADO");
-    const viajeMock = solicitudAceptada
+    const viajeMock = solicitudAceptada?.oferta_id === MOCK_OFERTA_FALLO_M3 && solicitudAceptada.id_viaje
+      ? { ...MOCK_VIAJES.aceptado, id_viaje: solicitudAceptada.id_viaje }
+      : solicitudAceptada
       ? Object.values(MOCK_VIAJES).find(
           (mock) =>
             mock.etapa === "aceptado" &&
@@ -410,13 +446,13 @@ export default async function Page({
           error =
             "No se puede mostrar el viaje real: no existe una oferta aceptada verificable para el conductor autenticado.";
         } else if (
-          aceptada.oferta_id !== oferta ||
-          aceptada.id_conductor !== sesion.idConductor
+          !mismoUuid(aceptada.oferta_id, oferta) ||
+          !mismoUuid(aceptada.id_conductor, sesion.idConductor)
         ) {
           error =
             "No se puede mostrar el viaje real: la aceptación verificada no corresponde a la oferta solicitada y al conductor autenticado.";
         } else {
-          const credencial = obtenerCredencialM6(token);
+          const credencial = obtenerCredencialM6(sesion);
           const correlacion = await buscarViajePorSolicitud(
             aceptada.solicitud_id,
             sesion.idConductor,
@@ -468,6 +504,9 @@ export default async function Page({
           : undefined}
         cancelarViajeReal={viajeReal
           ? cancelarViajeAction.bind(null, viajeReal.oferta, viajeReal.id)
+          : undefined}
+        liberarConductorReal={viajeReal
+          ? liberarConductorAction.bind(null, viajeReal.oferta, viajeReal.id)
           : undefined}
         completarViajeReal={viajeReal
           ? completarViajeAction.bind(null, viajeReal.oferta, viajeReal.id)
