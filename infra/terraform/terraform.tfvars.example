@@ -17,6 +17,11 @@ keycloak_admin_password   = "REEMPLAZAR_CON_PASSWORD_KEYCLOAK_123!"
 keycloak_realm_name       = "m3"
 keycloak_m3_client_secret = "REEMPLAZAR_CON_CLIENT_SECRET_LARGO"
 
+# CSV de clientes Keycloak autorizados a emitir tokens para la API (claim azp).
+# Vacío usa keycloak_m3_client_id (m3-api). Para el realm compartido, agregar
+# m3-bff y los clientes de los módulos que llamen a M3.
+keycloak_clientes_permitidos = ""
+
 redis_password         = "REEMPLAZAR_CON_PASSWORD_REDIS_32_CHARS"
 rate_limit_hmac_secret = "REEMPLAZAR_CON_SECRETO_HMAC_DE_AL_MENOS_32_CARACTERES"
 

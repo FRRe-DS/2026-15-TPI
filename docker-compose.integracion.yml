@@ -39,6 +39,9 @@ services:
       KEYCLOAK_URL: http://m1-keycloak:8080
       KEYCLOAK_PUBLIC_URL: ${M1_KEYCLOAK_PUBLIC_URL:-http://localhost:8082}
       KEYCLOAK_REALM: ds-2026-realm
+      # El realm compartido emite tokens con azp=m3-bff para el login del BFF.
+      # Sin este valor la allowlist cae a m3-api y la API responde 401.
+      KEYCLOAK_CLIENTES_PERMITIDOS: ${KEYCLOAK_CLIENTES_PERMITIDOS:-m3-api,m3-bff}
     depends_on:
       m1-keycloak:
         condition: service_healthy
