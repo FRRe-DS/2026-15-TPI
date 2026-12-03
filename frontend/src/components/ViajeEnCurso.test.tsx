@@ -585,6 +585,30 @@ describe("ViajeEnCurso — calificación real (T922-T925)", () => {
   });
 });
 
+describe("ViajeEnCurso — viaje cerrado", () => {
+  const completado = { id_viaje: "20a158ec-0000-4000-8000-000000000001", estado_m6: "COMPLETED" as const };
+
+  it("tras calificar vuelve al inicio con un aviso", async () => {
+    const calificar = vi.fn().mockResolvedValue({ ok: true });
+    const liberar = vi.fn().mockResolvedValue({ ok: true });
+    render(<ViajeEnCurso viaje={completado} modoSimulado={false} calificarClienteReal={calificar} liberarConductorReal={liberar} />);
+
+    fireEvent.click(screen.getByRole("radio", { name: "5 estrellas" }));
+    fireEvent.click(screen.getByRole("button", { name: "Enviar calificación" }));
+
+    expect(await screen.findByText("Sin viaje en curso")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Gracias por calificar al cliente.");
+    expect(screen.getByRole("link", { name: "Ver pedidos" })).toHaveAttribute("href", "/solicitudes");
+    expect(liberar).toHaveBeenCalledOnce();
+  });
+
+  it("no muestra pasajero si no hay datos", () => {
+    render(<ViajeEnCurso viaje={completado} modoSimulado={false} />);
+
+    expect(screen.queryByText(/pasajero asignado/i)).not.toBeInTheDocument();
+  });
+});
+
 describe("ViajeEnCurso — inicio del viaje sin QR (demo)", () => {
   const llegado = { id_viaje: "20a158ec-0000-4000-8000-000000000001", estado_m6: "DRIVER_ARRIVED" as const };
 

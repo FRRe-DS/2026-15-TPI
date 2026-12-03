@@ -25,6 +25,7 @@ import { esEstadoViajeM6, etiquetasEstadoViajeM6, motivosCancelacionConductor, p
 import type { EstadoViajeM6 } from "../lib/api.m6";
 import { UbicacionActual } from "./UbicacionActual";
 import { IlustracionRecorrido } from "./IlustracionRecorrido";
+import { Aviso } from "./Aviso";
 import type { UbicacionConductor } from "../lib/tipos";
 
 export interface ViajeInfo {
@@ -204,6 +205,19 @@ export function ViajeEnCurso({
     return <EstadoVacio mensaje="Sin viaje en curso" />;
   }
 
+  // Viaje cerrado y con la disponibilidad confirmada: la pantalla vuelve al inicio.
+  if (liberado) {
+    return (
+      <div className={styles.contenedor}>
+        <EstadoVacio mensaje="Sin viaje en curso" />
+        <Link className={styles.btnDemo} href="/solicitudes">
+          Ver pedidos
+        </Link>
+        <Aviso mensaje={calificacionEnviada ? "Gracias por calificar al cliente." : "Ya podés recibir otro viaje."} />
+      </div>
+    );
+  }
+
   const idViaje = viaje.id_viaje ?? viaje.id;
   const idCliente =
     "id_cliente" in viaje && typeof viaje.id_cliente === "string"
@@ -340,13 +354,15 @@ export function ViajeEnCurso({
       const resultado = await liberarConductorReal();
       if (resultado.ok) {
         setLiberado(true);
+        // Actualiza el estado que muestra la cabecera.
+        router.refresh();
       } else {
         const vence = calcularVencimientoReintento(resultado.error.reintentarEnSegundos);
         setErrorLiberacion(mensajeErrorIntegracion(resultado.error, vence));
         setBloqueoLiberacionHasta(vence);
       }
     } catch {
-      setErrorLiberacion("No se pudo confirmar la disponibilidad. Podés volver a intentar.");
+      setErrorLiberacion("No se pudo confirmar tu disponibilidad. Podés volver a intentar.");
     } finally {
       liberacionEnCurso.current = false;
       setLiberando(false);
@@ -481,6 +497,7 @@ export function ViajeEnCurso({
         }
       }
       setCalificacionEnviada(true);
+      if (!modoSimulado) await handleLiberarConductor();
     } catch (error) {
       if (!modoSimulado) setCalificacionIncierta(true);
       setErrorCalificacion(modoSimulado && error instanceof Error
@@ -701,33 +718,6 @@ export function ViajeEnCurso({
             </button>
           )}
           {finalizando && <p role="status">Procesando acción del viaje…</p>}
-          {cierreM6 && liberarConductorReal && (
-            liberado ? (
-              <>
-                <p role="status">Tu disponibilidad está confirmada.</p>
-                <Link className={styles.btnDemo} href="/solicitudes">
-                  Volver a solicitudes
-                </Link>
-              </>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  className={styles.btnFinalizar}
-                  disabled={liberando || bloqueoLiberacionHasta !== null}
-                  aria-busy={liberando}
-                  onClick={handleLiberarConductor}
-                >
-                  {liberando ? "Consultando disponibilidad…" : "Consultar disponibilidad"}
-                </button>
-                {errorLiberacion && (
-                  <p className={styles.errorAlert} role="alert">
-                    {mensajeSinModulos(errorLiberacion)}
-                  </p>
-                )}
-              </>
-            )
-          )}
         </div>
       )}
 
@@ -794,13 +784,8 @@ export function ViajeEnCurso({
         </>
       )}
 
-      {mostrarCalificacion && (
+      {mostrarCalificacion && !calificacionEnviada && (
         <section className={styles.calificacion} aria-label="Calificación del cliente">
-          {calificacionEnviada ? (
-            <p className={styles.confirmacionCalificacion} role="status">
-              Gracias por calificar al cliente.
-            </p>
-          ) : (
             <>
               {formularioDisponible ? (
                 <form onSubmit={handleEnviarCalificacion}>
@@ -853,8 +838,11 @@ export function ViajeEnCurso({
                     <button
                       type="button"
                       className={styles.btnCancelar}
-                      onClick={() => router.push("/solicitudes")}
-                      disabled={enviandoCalificacion}
+                      onClick={() => {
+                        if (esViajeReal && liberarConductorReal) void handleLiberarConductor();
+                        else router.push("/solicitudes");
+                      }}
+                      disabled={enviandoCalificacion || liberando}
                     >
                       Ahora no
                     </button>
@@ -866,8 +854,33 @@ export function ViajeEnCurso({
                 </p>
               )}
             </>
-          )}
         </section>
+      )}
+      {calificacionEnviada && <Aviso mensaje="Gracias por calificar al cliente." />}
+
+      {/* Tras calificar la verificación es automática; el botón queda para
+          cuando no hay calificación posible o la verificación falló. */}
+      {cierreM6 && liberarConductorReal && (
+        <div className={styles.acciones}>
+          {estadoM6 === "CANCELLED" && <p className={styles.notaInfo}>El viaje se canceló.</p>}
+          {errorLiberacion && (
+            <p className={styles.errorAlert} role="alert">
+              {mensajeSinModulos(errorLiberacion)}
+            </p>
+          )}
+          {(estadoM6 === "CANCELLED" || !formularioDisponible || calificacionEnviada ||
+            errorLiberacion || liberando) && (
+            <button
+              type="button"
+              className={styles.btnFinalizar}
+              disabled={liberando || bloqueoLiberacionHasta !== null}
+              aria-busy={liberando}
+              onClick={handleLiberarConductor}
+            >
+              {liberando ? "Volviendo al inicio…" : "Volver al inicio"}
+            </button>
+          )}
+        </div>
       )}
     </div>
   );
