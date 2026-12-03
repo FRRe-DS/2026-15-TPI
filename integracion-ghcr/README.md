@@ -23,6 +23,9 @@ M3 api (8080) ◄──── M4 api (8004) ◄──── M4 front (3002)
         └──► M2 api (8002)
 ```
 
+> **Demo:** la guía paso a paso está en [`GUIA-DEMO.md`](./GUIA-DEMO.md). El
+> script `demo.ps1` ejecuta los mismos pasos por consola.
+
 ---
 
 ## 1. Requisitos
@@ -418,6 +421,8 @@ docker network rm tpi-integracion
 | `compose.m3-m1.yml` | Override de M3 para usar M1 y unirse a la red compartida. |
 | `compose.m3-image.yml` | Usa la imagen publicada del backend de M3 en GHCR. |
 | `m4-proxy.conf` | Traduce `Idempotency-Key` (M5) a `idempotencyKey` (M4). |
+| `GUIA-DEMO.md` | Guía paso a paso de la demo de integración. |
+| `demo.ps1` | Guion ejecutable: reset, solicitud, aceptar, completar, cancelar y eventos. |
 | `start.ps1` | Crea la red y levanta todo en orden. `-BuildM3` construye el backend. |
 | `stop.ps1` | Detiene los módulos y M3. |
 | `.env.example` | Variables, imágenes y puertos. |

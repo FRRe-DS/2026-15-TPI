@@ -1,0 +1,337 @@
+# Guía de demo — integración M1 a M6
+
+Duración sugerida: **15–20 minutos**.
+Objetivo: mostrar el flujo completo de un viaje pasando por identidad (M1),
+conductores (M3), disponibilidad (M4), despacho (M5) y ciclo de vida (M6), con
+M2 validando la cuenta del cliente y los eventos viajando por RabbitMQ.
+
+Todo se ejecuta desde `integracion-ghcr`, salvo los comandos de M3 que se
+indican con la ruta de la raíz.
+
+---
+
+## 0. Antes de empezar (5 minutos)
+
+### 0.1. Verificar que el entorno está arriba
+
+```powershell
+cd integracion-ghcr
+docker compose ps
+```
+
+Deben estar `healthy` M1, M3, M4, M5, M6 y M2. El broker de eventos es
+`tpi-integracion-m6-rabbitmq-1`.
+
+Si arrancás desde cero:
+
+```powershell
+docker network create tpi-integracion   # solo si no existe
+.\start.ps1 -Eventos
+```
+
+`start.ps1 -Eventos` levanta el broker de M6 y el publicador de M2. M5 consume
+del **mismo** broker de M6; no hay un broker separado para M5.
+
+Si el broker es externo, no uses `-Eventos`: configurá en `integracion-ghcr/.env`
+la misma URL en `M5_RABBITMQ_URL` y `M6_RABBITMQ_URL`.
+
+### 0.2. Preparación obligatoria
+
+```powershell
+.\demo.ps1 preparar-keycloak
+.\demo.ps1 arreglar-esquema
+.\demo.ps1 reset
+```
+
+Qué hace cada uno:
+
+| Comando | Para qué |
+|---|---|
+| `preparar-keycloak` | Agrega `ubicacion-be` a `grupo-13` y `m5-token` a `m3-desarrollo`. Si Keycloak se reinicia, hay que repetirlo. También recrea `m5-api` para que tome el rol nuevo. |
+| `arreglar-esquema` | Corrige el índice parcial de `aviso_m4` para que el `ON CONFLICT` de la imagen nueva de M3 funcione. Reinicia `m3-api`. |
+| `reset` | Deja al conductor `a1f3c5d7-…-0001` en `DISPONIBLE`, le borra la reserva en M4 y verifica que M4 lo vea en `/cercanos`. |
+
+> Si la API de M3 devuelve `{"codigo":"ERROR_INTERNO"}` al cambiar el estado,
+> falta correr `.\demo.ps1 arreglar-esquema`.
+
+### 0.3. Pestañas para tener abiertas
+
+| Pestaña | URL |
+|---|---|
+| UI de M3 | `http://localhost:3000` |
+| UI de M4 | `http://localhost:3002` |
+| RabbitMQ (opcional) | `http://localhost:15674` (usuario `m6`, clave `m6`) |
+| Keycloak (opcional) | `http://localhost:8082` |
+
+---
+
+## 1. Mapa rápido de la demo
+
+| Módulo | Rol en la demo | URL |
+|---|---|---|
+| M1 | Keycloak compartido; emite todos los tokens | `http://localhost:8082` |
+| M3 | Conductores, estado, ofertas y outbox a M4 | `http://localhost:8080` |
+| M4 | Disponibilidad, ubicación y reserva temporal | `http://localhost:8004` |
+| M5 | Solicitud, búsqueda y despacho; crea el viaje en M6 | `http://localhost:8005` |
+| M6 | Ciclo de vida del viaje y eventos | `http://localhost:3006` |
+| M2 | Perfil y estado de cuenta del cliente | `http://localhost:8002` |
+
+Credenciales de desarrollo:
+
+| Usuario | Clave | Uso |
+|---|---|---|
+| `conductor.m3` | `conductor_pass` | UI de M3 y ciclo M6 |
+| `operador.m3` | `operador_pass` | Lecturas de operador en M3 |
+| `cliente1` | `cliente1-contrasena-de-desarrollo` | Crear solicitudes en M5 |
+
+---
+
+## 2. Guion de la demo
+
+### 2.1. M1 — una sola identidad (1 min)
+
+Mostrá el documento de descubrimiento:
+
+```powershell
+Invoke-RestMethod http://localhost:8082/realms/ds-2026-realm/.well-known/openid-configuration |
+    Select-Object issuer, authorization_endpoint, token_endpoint
+```
+
+Frase para decir:
+
+> “Todos los módulos validan contra el mismo realm. M3 no tiene un Keycloak
+> propio para la demo: usa el realm compartido `ds-2026-realm`.”
+
+Opcional: abrí `http://localhost:8082` y mostrá los clientes `grupo-03`,
+`grupo-13`, `grupo-15` y los usuarios `conductor.m3`, `cliente1`.
+
+### 2.2. M3 + M4 — estado, ubicación y disponibilidad (4 min)
+
+1. Abrí `http://localhost:3000`.
+2. Iniciá sesión con `conductor.m3` / `conductor_pass`.
+3. Mostrá la pestaña **Estado**: debe decir `DISPONIBLE`.
+4. Mostrá la pestaña **Ubicación**: las coordenadas se mueven cada 5 segundos
+   por la simulación de M3.
+5. Generá un token para la UI de M4:
+
+   ```powershell
+   .\demo.ps1 token-m4
+   ```
+
+6. Abrí `http://localhost:3002`, pegá el token en el campo **Token** y ejecutá
+   `/conductores/cercanos` con origen `-27.4511, -58.9867` y tipo `AUTO`.
+7. Debe aparecer `a1f3c5d7-2b4e-4f60-8a91-3c5e7d9f0001`.
+
+Qué explicar:
+
+> “M3 guarda el estado y la ubicación. Cada cambio deja un aviso en la outbox
+> `aviso_m4`; un hilo interno de M3 lo envía a M4. M4 mantiene su propia
+> proyección en Redis y la usa para buscar candidatos.”
+
+Verificación rápida:
+
+```powershell
+.\demo.ps1 estado
+```
+
+La salida debe mostrar M3 `DISPONIBLE` y M4 con 1 candidato.
+
+### 2.3. M5 — solicitud y oferta (4 min)
+
+Ejecutá:
+
+```powershell
+.\demo.ps1 solicitud
+```
+
+El comando:
+
+1. Verifica el perfil de `cliente1` en M2 (`ACTIVO`).
+2. Crea una solicitud en M5.
+3. Espera a que M5 consulte M4, reserve al conductor y envíe la oferta a M3.
+4. Imprime `solicitud_id`, `oferta_id` y `vence_en`.
+
+En la UI de M3, andá a **Solicitudes**: el conductor debe ver la oferta.
+
+Qué explicar:
+
+> “M5 valida la cuenta en M2, pide candidatos a M4, reserva al conductor por 10
+> minutos y publica el lote de ofertas en M3. La oferta vence en 30 segundos.”
+
+Si querés mostrar la oferta por API:
+
+```powershell
+.\demo.ps1 token-m5
+# y usarlo contra GET /api/v1/solicitudes/{solicitud_id}/ofertas
+```
+
+### 2.4. Aceptar la oferta y crear el viaje (4 min)
+
+Desde la UI de M3, aceptá la oferta en **Solicitudes**.
+O por consola:
+
+```powershell
+.\demo.ps1 aceptar
+```
+
+El comando:
+
+1. Responde la oferta en M5 como servicio (`grupo-02`).
+2. Pasa el conductor a `OCUPADO` en M3 (lo mismo que hace el frontend).
+3. Espera a que M5 lea el vehículo activo en M3 y cree el viaje en M6.
+4. Imprime el `viaje_id` y verifica que `requestId` = `solicitud_id`.
+
+Verificación:
+
+```powershell
+.\demo.ps1 estado
+```
+
+Debe mostrar:
+
+- M3: `OCUPADO`.
+- M4: 0 candidatos (el conductor está ocupado y reservado).
+- M6: viaje en `PENDING_ARRIVAL`, con `requestId` igual al `solicitud_id`.
+
+Frase para decir:
+
+> “La correlación oferta → viaje es por `requestId`, no por el `tripId` que
+> devuelve M5. M6 guarda el mismo `solicitud_id` que M3.”
+
+### 2.5. M6 — ciclo de vida (3 min)
+
+**Opción A: completar el viaje.**
+
+```powershell
+.\demo.ps1 completar
+```
+
+Hace `arrived` → `start` con un QR simulado → `complete` con coordenadas
+finales. La salida muestra estado `COMPLETED` y la distancia calculada
+(aproximadamente 1.5 km).
+
+> M8 no está en este entorno: M6 usa su simulación local de QR. El token se
+> consume una sola vez, igual que en el flujo real.
+
+**Opción B: cancelar y mostrar el evento.**
+
+```powershell
+.\demo.ps1 cancelar-viaje
+.\demo.ps1 eventos
+```
+
+M6 publica `trip.cancelled`; el consumidor de M5 marca la solicitud como
+`cancelada`.
+
+Después de completar o cancelar, el conductor queda `OCUPADO`. Para la próxima
+demo:
+
+```powershell
+.\demo.ps1 reset
+```
+
+### 2.6. Eventos — M6 → RabbitMQ → M5 (2 min)
+
+```powershell
+.\demo.ps1 eventos
+```
+
+La salida muestra:
+
+- cola `m5.g13.trip.cancelled` con **1 consumidor**;
+- últimos eventos `EVENT PUBLISHED` de M6;
+- estado de la solicitud en M5.
+
+En `http://localhost:15674` (usuario `m6`, clave `m6`) podés mostrar:
+
+- exchange `m6.events` (topic);
+- cola `m5.g13.trip.cancelled`;
+- mensajes publicados/consumidos.
+
+Frase para decir:
+
+> “No hay Celery ni worker aparte. M6 publica desde su outbox dentro del mismo
+> proceso y M5 consume en un hilo del proceso. El broker es el único servicio
+> externo de mensajería.”
+
+### 2.7. M2 — cuenta del cliente (1 min)
+
+El paso `solicitud` ya valida M2. Para mostrarlo aparte:
+
+```powershell
+.\demo.ps1 token-cliente
+```
+
+Con ese token:
+
+```powershell
+$t = "<token>"
+Invoke-RestMethod `
+  "http://localhost:8002/api/v1/clientes/c1e00000-0000-4000-8000-000000000001/estado-cuenta" `
+  -Headers @{ Authorization = "Bearer $t" }
+```
+
+Debe devolver `estado: "ACTIVO"`. Si el cliente no tiene perfil, M5 rechaza la
+solicitud con `422 Cliente inexistente`.
+
+---
+
+## 3. Cierre sugerido (1 min)
+
+- M3 usa la imagen publicada `ghcr.io/frre-ds/conductores-grupo15:sha-c8c3169`
+  para API, migraciones y seed.
+- El frontend de M3 sigue construyéndose localmente.
+- El PR de integración es
+  [FRRe-DS/2026-15-TPI#196](https://github.com/FRRe-DS/2026-15-TPI/pull/196).
+- Los avisos a M4, la simulación y los eventos se pueden prender/apagar por
+  variables de entorno; están documentados en el `README.md`.
+
+---
+
+## 4. Problemas frecuentes y solución
+
+| Síntoma | Causa | Solución |
+|---|---|---|
+| M5 responde `401 Token inválido` con token de `cliente1` | El token no lleva `aud: grupo-13` | `.\demo.ps1 preparar-keycloak` y volver a pedir el token |
+| M3 responde `403 SIN_PERMISOS` a M5 en `/estado` | Falta `ubicacion-be` en `grupo-13` | `.\demo.ps1 preparar-keycloak` (recrea M5) |
+| M4 responde `422` al reservar | M5 está apuntando a M4 directo y manda `Idempotency-Key` | Verificá `m4-proxy` y `M4_URL=http://m4-proxy:8080`; recreá `m5-api` |
+| No aparecen ofertas | M4 no ve al conductor, está reservado o no está `DISPONIBLE` | `.\demo.ps1 reset` |
+| M3 responde `ERROR_INTERNO` al cambiar estado | Índice de `aviso_m4` incompatible con el `ON CONFLICT` | `.\demo.ps1 arreglar-esquema` |
+| Los eventos no llegan a M5 | M5 y M6 apuntan a brokers distintos | Usá la misma URL en `M5_RABBITMQ_URL` y `M6_RABBITMQ_URL` |
+| La UI de M3 da `403` en **Conductores** | Esa vista es de operador; el login es de conductor | Usá **Estado**, **Solicitudes**, **Viaje** y **Ubicación** |
+| Keycloak se reinició y fallan los roles | El realm se reimporta y pierde los ajustes manuales | `.\demo.ps1 preparar-keycloak` |
+
+Comandos útiles:
+
+```powershell
+# Estado resumido
+.\demo.ps1 estado
+
+# Ver cola, eventos y estado de M5
+.\demo.ps1 eventos
+
+# Logs
+docker logs -f tpi-integracion-m5-api-1
+docker logs -f tpi-integracion-m6-api-1
+docker logs -f m3-api-1
+```
+
+---
+
+## 5. Anexo — puertos y clientes
+
+| Servicio | Puerto host | Cliente / rol |
+|---|---|---|
+| M1 Keycloak | `8082` | `grupo-03` (`ubicacion-be`), `grupo-13` (`solicitud-be`), `grupo-15` (`conductores-be`), `grupo-02` (`SERVICIO`) |
+| M3 API | `8080` | `grupo-15` para llamadas salientes a M4 |
+| M3 frontend | `3000` | `m3-desarrollo` (login de usuario) |
+| M4 API | `8004` | `grupo-03` |
+| M4 frontend | `3002` | token pegado a mano |
+| M4 proxy | `8006` | adaptador `Idempotency-Key` → `idempotencyKey` |
+| M5 API | `8005` | `grupo-13` saliente; `grupo-02` para responder ofertas |
+| M6 API | `3006` | `grupo-12` / tokens de conductor |
+| M2 API | `8002` | `grupo-01` / `grupo-17` |
+| RabbitMQ M6 | `15674` | `m6` / `m6` |
+
+No pongas secretos en las diapositivas. Los tokens de `demo.ps1` son de
+desarrollo y duran pocos minutos.
