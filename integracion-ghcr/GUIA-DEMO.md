@@ -48,7 +48,7 @@ Qué hace cada uno:
 | Comando | Para qué |
 |---|---|
 | `preparar-keycloak` | Agrega `ubicacion-be` a `grupo-13` y `m5-token` a `m3-desarrollo`. Si Keycloak se reinicia, hay que repetirlo. También recrea `m5-api` para que tome el rol nuevo. |
-| `arreglar-esquema` | Corrige el índice parcial de `aviso_m4` para que el `ON CONFLICT` de la imagen nueva de M3 funcione. Reinicia `m3-api`. |
+| `arreglar-esquema` | Corrige el índice parcial de `aviso_m4` y reinicia `m3-api`. Es un fallback: el compose ya monta `sql_avisos_m4.py` con el `ON CONFLICT` literal. |
 | `reset` | Deja al conductor `a1f3c5d7-…-0001` en `DISPONIBLE`, le borra la reserva en M4 y verifica que M4 lo vea en `/cercanos`. |
 
 > Si la API de M3 devuelve `{"codigo":"ERROR_INTERNO"}` al cambiar el estado,

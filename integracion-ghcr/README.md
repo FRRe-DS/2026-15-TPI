@@ -380,6 +380,11 @@ Invoke-RestMethod `
    al reservar y M5 no despacha. `m4-proxy` (Nginx) traduce ese header y M5
    apunta a `http://m4-proxy:8080`. Se puede eliminar cuando M5 o M4 corrijan
    el nombre del header.
+9. **Workaround de `aviso_m4`.** La imagen `sha-c8c3169` usa un predicado
+   parametrizado en el `ON CONFLICT` que a veces no infiere el índice parcial y
+   hace fallar el worker de simulación. `compose.m3-image.yml` monta
+   `sql_avisos_m4.py` con un literal. Cuando la imagen lo corrija, se puede
+   quitar el mount. `.\demo.ps1 arreglar-esquema` queda como fallback.
 
 ---
 
@@ -421,6 +426,7 @@ docker network rm tpi-integracion
 | `compose.m3-m1.yml` | Override de M3 para usar M1 y unirse a la red compartida. |
 | `compose.m3-image.yml` | Usa la imagen publicada del backend de M3 en GHCR. |
 | `m4-proxy.conf` | Traduce `Idempotency-Key` (M5) a `idempotencyKey` (M4). |
+| `sql_avisos_m4.py` | Workaround del `ON CONFLICT` de `aviso_m4` para la imagen de M3. |
 | `GUIA-DEMO.md` | Guía paso a paso de la demo de integración. |
 | `demo.ps1` | Guion ejecutable: reset, solicitud, aceptar, completar, cancelar y eventos. |
 | `start.ps1` | Crea la red y levanta todo en orden. `-BuildM3` construye el backend. |

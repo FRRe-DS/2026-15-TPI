@@ -19,6 +19,10 @@ services:
   api:
     image: ${M3_GHCR_IMAGE:-ghcr.io/frre-ds/conductores-grupo15:sha-c8c3169}
     build: !reset null
+    volumes:
+      # Workaround del índice parcial de aviso_m4: usa un literal en el
+      # ON CONFLICT para que PostgreSQL siempre infiera el índice.
+      - ./integracion-ghcr/sql_avisos_m4.py:/app/backend/app/infraestructura/repositorios/sql_avisos_m4.py:ro
 
   migraciones:
     image: ${M3_GHCR_IMAGE:-ghcr.io/frre-ds/conductores-grupo15:sha-c8c3169}
