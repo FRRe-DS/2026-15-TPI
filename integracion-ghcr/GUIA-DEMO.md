@@ -227,8 +227,19 @@ Después de completar o cancelar, el conductor queda `OCUPADO`. Para la próxima
 demo:
 
 ```powershell
+.\demo.ps1 nuevo
+```
+
+`nuevo` hace `reset` + `solicitud` + `aceptar` en un solo paso y deja un viaje
+fresco en `PENDING_ARRIVAL`. Si solo querés liberar al conductor:
+
+```powershell
 .\demo.ps1 reset
 ```
+
+> Si intentás cancelar un viaje que ya está `COMPLETED` o `CANCELLED`, M6
+> responde `409`. El guion ahora lo detecta y te sugiere `.\demo.ps1 nuevo`.
+> Un viaje `IN_PROGRESS` solo lo puede cancelar el operador.
 
 ### 2.6. Eventos — M6 → RabbitMQ → M5 (2 min)
 
@@ -297,6 +308,7 @@ solicitud con `422 Cliente inexistente`.
 | M3 responde `403 SIN_PERMISOS` a M5 en `/estado` | Falta `ubicacion-be` en `grupo-13` | `.\demo.ps1 preparar-keycloak` (recrea M5) |
 | M4 responde `422` al reservar | M5 está apuntando a M4 directo y manda `Idempotency-Key` | Verificá `m4-proxy` y `M4_URL=http://m4-proxy:8080`; recreá `m5-api` |
 | No aparecen ofertas | M4 no ve al conductor, está reservado o no está `DISPONIBLE` | `.\demo.ps1 reset` |
+| `cancelar-viaje` responde `409` | El viaje ya está `COMPLETED`/`CANCELLED`, o está `IN_PROGRESS` | `.\demo.ps1 nuevo` crea otro viaje; un viaje en curso solo lo cancela el operador |
 | M3 responde `ERROR_INTERNO` al cambiar estado | Índice de `aviso_m4` incompatible con el `ON CONFLICT` | `.\demo.ps1 arreglar-esquema` |
 | Los eventos no llegan a M5 | M5 y M6 apuntan a brokers distintos | Usá la misma URL en `M5_RABBITMQ_URL` y `M6_RABBITMQ_URL` |
 | La UI de M3 da `403` en **Conductores** | Esa vista es de operador; el login es de conductor | Usá **Estado**, **Solicitudes**, **Viaje** y **Ubicación** |

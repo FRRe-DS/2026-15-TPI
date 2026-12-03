@@ -19,6 +19,7 @@ param(
         'reset',
         'solicitud',
         'aceptar',
+        'nuevo',
         'completar',
         'cancelar-viaje',
         'estado',
@@ -439,6 +440,16 @@ function Aceptar-Oferta {
     Show-Resumen
 }
 
+function Nuevo-Viaje {
+    Reset-Demo
+    Crear-Solicitud
+    $demo = Read-DemoState
+    if (-not $demo -or -not $demo.oferta_id) {
+        throw 'No se generó la oferta; revisá el estado antes de continuar.'
+    }
+    Aceptar-Oferta
+}
+
 function Completar-Viaje {
     $demo = Read-DemoState
     if (-not $demo -or -not $demo.viaje_id) { throw 'Primero ejecutá .\demo.ps1 aceptar.' }
@@ -483,12 +494,33 @@ function Cancelar-Viaje {
     $cliente = Get-ClienteToken
     Write-Step 'M6 - cancelar desde el cliente'
     $viaje = Get-M6Viaje $cliente $demo.viaje_id
-    Invoke-Api -Method Post -Url "$($script:M6)/trips/$($demo.viaje_id)/cancel" -Token $cliente -Body @{
-        reason = 'CHANGE_OF_PLANS'
-    } -Headers @{
-        'Idempotency-Key' = [guid]::NewGuid().ToString()
-        'If-Match'        = $viaje.etag
-    } | Out-Null
+    $estadoActual = $viaje.json.state
+
+    if ($estadoActual -eq 'COMPLETED' -or $estadoActual -eq 'CANCELLED') {
+        Write-Warning "El viaje $($demo.viaje_id) ya está $estadoActual; no se puede volver a cancelar."
+        Write-Host 'Para la demo de cancelación creá un viaje nuevo:' -ForegroundColor Yellow
+        Write-Host '  .\demo.ps1 nuevo' -ForegroundColor Yellow
+        return
+    }
+    if ($estadoActual -eq 'IN_PROGRESS') {
+        Write-Warning 'El viaje está IN_PROGRESS: en M6 solo el operador puede cancelar un viaje en curso.'
+        Write-Host 'Para la demo, cancelá antes de iniciar el viaje o usá un token de operador.' -ForegroundColor Yellow
+        return
+    }
+
+    try {
+        Invoke-Api -Method Post -Url "$($script:M6)/trips/$($demo.viaje_id)/cancel" -Token $cliente -Body @{
+            reason = 'CHANGE_OF_PLANS'
+        } -Headers @{
+            'Idempotency-Key' = [guid]::NewGuid().ToString()
+            'If-Match'        = $viaje.etag
+        } | Out-Null
+    } catch {
+        $detalle = $_.ErrorDetails.Message
+        if (-not $detalle) { $detalle = $_.Exception.Message }
+        Write-Warning "M6 rechazó la cancelación: $detalle"
+        return
+    }
 
     $cancelado = Get-M6Viaje $cliente $demo.viaje_id
     "M6: estado=$($cancelado.json.state) canceladoPor=$($cancelado.json.cancellation.cancelledBy)"
@@ -557,6 +589,7 @@ switch ($Accion) {
     'reset'             { Reset-Demo }
     'solicitud'         { Crear-Solicitud }
     'aceptar'           { Aceptar-Oferta }
+    'nuevo'             { Nuevo-Viaje }
     'completar'         { Completar-Viaje }
     'cancelar-viaje'    { Cancelar-Viaje }
     'estado'            { Show-Resumen }
