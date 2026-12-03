@@ -54,6 +54,9 @@ services:
       M5_AUDIENCE: ${M5_AUDIENCE:-grupo-13}
       M5_API_URL: http://m5-api:8000
       M6_API_URL: http://m6-api:3006
+      # Demo: habilitar aceptar/rechazar ofertas desde la UI y el inicio sin QR.
+      M5_RESPUESTA_HABILITADA: "true"
+      M6_INICIO_SIN_QR: "true"
     networks:
       - m3
       - tpi

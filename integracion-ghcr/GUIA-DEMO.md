@@ -174,6 +174,11 @@ O por consola:
 .\demo.ps1 aceptar
 ```
 
+> El override de integración deja `M5_RESPUESTA_HABILITADA=true` para que la UI
+> pueda aceptar/rechazar ofertas, y `M6_INICIO_SIN_QR=true` para iniciar el
+> viaje sin escanear un QR. Si ves “La conexión con el servicio de ofertas
+> todavía no está autorizada”, recreá el frontend con el override.
+
 El comando:
 
 1. Responde la oferta en M5 como servicio (`grupo-02`).
@@ -349,6 +354,7 @@ resultado (ID y distancia), y sus coordenadas exactas se ven en la pantalla
 | Síntoma | Causa | Solución |
 |---|---|---|
 | La UI vuelve a `/login` después de poner las credenciales | `KEYCLOAK_PUBLIC_URL` quedó en `8081` y la cookie se verifica contra el emisor equivocado | Recrear `frontend` con el override; debe quedar `KEYCLOAK_PUBLIC_URL=http://localhost:8082` |
+| La UI dice “La conexión con el servicio de ofertas todavía no está autorizada” | `M5_RESPUESTA_HABILITADA=false` | Recrear `frontend` con el override; debe quedar `true` |
 | M5 responde `401 Token inválido` con token de `cliente1` | El token no lleva `aud: grupo-13` | `.\demo.ps1 preparar-keycloak` y volver a pedir el token |
 | M3 responde `403 SIN_PERMISOS` a M5 en `/estado` | Falta `ubicacion-be` en `grupo-13` | `.\demo.ps1 preparar-keycloak` (recrea M5) |
 | M4 responde `422` al reservar | M5 está apuntando a M4 directo y manda `Idempotency-Key` | Verificá `m4-proxy` y `M4_URL=http://m4-proxy:8080`; recreá `m5-api` |
