@@ -7,6 +7,7 @@ import { NOMBRE_COOKIE_SESION } from "../../lib/sesion";
 import { MOCK_ESTADOS_CONDUCTOR } from "../../mocks/conductor.mock";
 import { MOCK_CONDUCTORES } from "../../mocks/conductores.mock";
 import { uid } from "../../mocks/ids.mock";
+import { verificarSesionDePrueba } from "../../mocks/sesionVerificada.mock";
 
 const { cookiesMock, getCookieMock, redirectMock, pushMock } = vi.hoisted(
   () => ({
@@ -24,6 +25,14 @@ vi.mock("next/headers", () => ({
 vi.mock("next/navigation", () => ({
   redirect: redirectMock,
   useRouter: () => ({ push: pushMock, replace: vi.fn() }),
+}));
+
+const { verificarSesionMock } = vi.hoisted(() => ({
+  verificarSesionMock: vi.fn(),
+}));
+
+vi.mock("../../lib/sesion-verificada", () => ({
+  verificarSesion: verificarSesionMock,
 }));
 
 function crearToken(payload: Record<string, unknown>): string {
@@ -45,6 +54,7 @@ function simularCookie(token: string | null) {
       : undefined
   );
   cookiesMock.mockResolvedValue({ get: getCookieMock });
+  verificarSesionMock.mockImplementation(verificarSesionDePrueba);
 }
 
 describe("Página de Estado (Server Component)", () => {
@@ -164,5 +174,22 @@ describe("Página de Estado (Server Component)", () => {
     expect(actualizarEstado).not.toHaveBeenCalled();
     expect(pushMock).not.toHaveBeenCalled();
     expect(screen.getByTestId("estado-actual")).toHaveTextContent("OCUPADO");
+  });
+
+  it("no muestra el mensaje crudo de M3 al cargar el estado (#163.10)", async () => {
+    process.env.USE_MOCK = "false";
+    simularCookie(tokenVigente());
+    vi.spyOn(apiModule, "obtenerEstado").mockRejectedValue(
+      new apiModule.ErrorApi(500, "Detalle interno de la base"),
+    );
+    vi.spyOn(apiModule, "obtenerConductor").mockResolvedValue(
+      MOCK_CONDUCTORES[0],
+    );
+
+    render(await Page());
+
+    const alerta = await screen.findByRole("alert");
+    expect(alerta).not.toHaveTextContent(/Detalle interno de la base/i);
+    expect(alerta).toHaveTextContent(/M3 no disponible/i);
   });
 });

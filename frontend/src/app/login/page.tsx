@@ -2,20 +2,23 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { FormularioLogin } from "../../components/FormularioLogin";
 import { obtenerEstado } from "../../lib/api";
-import { NOMBRE_COOKIE_SESION, leerSesion } from "../../lib/sesion";
+import { NOMBRE_COOKIE_SESION } from "../../lib/sesion";
+import { verificarSesion } from "../../lib/sesion-verificada";
 
 export const dynamic = "force-dynamic";
 
 export default async function Page() {
   const token = (await cookies()).get(NOMBRE_COOKIE_SESION)?.value;
 
-  // Si ya hay una sesión vigente, el conductor no necesita volver a
-  // autenticarse. Si está ocupado, entra directo al viaje.
-  const sesion = leerSesion(token);
-  if (token && sesion) {
+  // Solo una sesión con firma válida evita volver a autenticarse. Si el
+  // conductor está ocupado, entra directo al viaje.
+  const sesion = await verificarSesion(token);
+  if (sesion) {
     let destino = "/estado";
     try {
-      const actual = await obtenerEstado(sesion.idConductor, { token });
+      const actual = await obtenerEstado(sesion.idConductor, {
+        token: sesion.token,
+      });
       if (actual.estado === "OCUPADO") destino = "/viaje";
     } catch {
       // Sin respuesta de M3 se mantiene el estado como destino seguro.

@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from app.aplicacion.puertos.reloj import Reloj
 from app.aplicacion.puertos.unidad_de_trabajo import UnidadDeTrabajo
 from app.dominio.aviso_m4 import aviso_de_estado_operativo, aviso_de_ubicacion
-from app.dominio.conductor import EstadoConductor
+from app.dominio.disponibilidad import liberar_tras_viaje
 from app.dominio.evento_viaje_m6 import EventoViajeM6, TipoEventoViajeM6
 
 
@@ -80,11 +80,14 @@ class ProcesarEventoViajeM6:
             conductor.limpiar_viaje_activo()
             conductor.borrar_destino()
 
-            if conductor.estado is not EstadoConductor.DISPONIBLE:
-                conductor.estado = EstadoConductor.DISPONIBLE
-                conductor.fecha_ultimo_cambio_estado = ahora
-                if self._avisar_a_m4:
-                    self._uow.avisos_m4.encolar(aviso_de_estado_operativo(conductor, ahora))
+            vehiculo_activo = (
+                None
+                if conductor.id_vehiculo_activo is None
+                else self._uow.vehiculos.obtener(conductor.id, conductor.id_vehiculo_activo)
+            )
+            cambio = liberar_tras_viaje(conductor, vehiculo_activo, ahora=ahora)
+            if cambio and self._avisar_a_m4:
+                self._uow.avisos_m4.encolar(aviso_de_estado_operativo(conductor, ahora))
 
             self._uow.conductores.guardar(conductor)
             return True, False

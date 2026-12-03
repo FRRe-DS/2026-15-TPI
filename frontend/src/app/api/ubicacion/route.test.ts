@@ -10,6 +10,22 @@ vi.mock("../../../lib/api", async (importOriginal) => {
   return { ...original, actualizarEstado: vi.fn() };
 });
 
+vi.mock("../../../lib/sesion-verificada", () => ({
+  verificarSesion: async (token: string | null | undefined) => {
+    if (!token) return null;
+    try {
+      const payload = JSON.parse(
+        Buffer.from(token.split(".")[1], "base64url").toString("utf8"),
+      );
+      if (typeof payload.exp !== "number" || payload.exp * 1000 <= Date.now()) return null;
+      if (typeof payload.id_conductor !== "string") return null;
+      return { idConductor: payload.id_conductor, token, roles: ["CONDUCTOR"] };
+    } catch {
+      return null;
+    }
+  },
+}));
+
 const AHORA = Math.floor(Date.now() / 1000);
 
 function crearToken(payload: Record<string, unknown>): string {

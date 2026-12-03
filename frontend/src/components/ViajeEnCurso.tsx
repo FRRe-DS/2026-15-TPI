@@ -1,11 +1,13 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   calcularVencimientoReintento,
   mensajeErrorIntegracion,
   mensajeSinModulos,
+  type ErrorIntegracion,
 } from "../lib/errorIntegracion";
 import type {
   EstadoConductorRequest,
@@ -22,7 +24,7 @@ import { idCorto } from "../lib/ids";
 import { esEstadoViajeM6, etiquetasEstadoViajeM6, motivosCancelacionConductor, puedeCancelarViajeM6, type ResultadoAccionViaje } from "../lib/accionesViaje";
 import type { EstadoViajeM6 } from "../lib/api.m6";
 import { UbicacionActual } from "./UbicacionActual";
-import type { UbicacionConductor, UbicacionConductorRequest } from "../lib/tipos";
+import type { UbicacionConductor } from "../lib/tipos";
 
 export interface ViajeInfo {
   estado_m6?: EstadoViajeM6;
@@ -55,21 +57,32 @@ export type CalificarClienteFn = (
   calificacion: CalificacionClienteRequest,
 ) => Promise<unknown> | unknown;
 
+type AccionIdempotente = "llegada" | "cancelar" | "finalizar";
+
+/** Clave estable para un intento lógico; el servidor la usa para deduplicar. */
+function nuevaClaveIdempotencia(accion: AccionIdempotente): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `m6-${accion}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
+export type ResultadoLiberacionConductor =
+  | { ok: true }
+  | { ok: false; error: ErrorIntegracion };
+
 export interface ViajeEnCursoProps {
   viaje?: ViajeDetalle | null;
   cargando?: boolean;
   error?: string | null;
-  avisoM6?: string | null;
-  estadoM3?: string | null;
   inicioSinQr?: boolean;
-  quedarDisponibleReal?: () => Promise<{ liberado: boolean; motivo?: string }>;
   ubicacion?: UbicacionConductor | null;
   finalizarViaje?: FinalizarViajeFn;
   consultarEstadoReal?: () => Promise<ResultadoAccionViaje>;
-  registrarLlegada?: () => Promise<ResultadoAccionViaje>;
-  iniciarViajeReal?: (verificationToken: string) => Promise<ResultadoAccionViaje>;
-  cancelarViajeReal?: (motivo: string) => Promise<ResultadoAccionViaje>;
-  completarViajeReal?: (coordenadas: UbicacionConductorRequest) => Promise<ResultadoAccionViaje>;
+  registrarLlegada?: (idempotencyKey: string) => Promise<ResultadoAccionViaje>;
+  cancelarViajeReal?: (motivo: string, idempotencyKey: string) => Promise<ResultadoAccionViaje>;
+  liberarConductorReal?: () => Promise<ResultadoLiberacionConductor>;
+  completarViajeReal?: (idempotencyKey: string) => Promise<ResultadoAccionViaje>;
   calificarCliente?: CalificarClienteFn;
   calificarClienteReal?: (datos: DatosCalificacionCliente) => Promise<ResultadoCalificacionCliente>;
   onFinalizado?: () => void;
@@ -81,16 +94,13 @@ export function ViajeEnCurso({
   viaje,
   cargando = false,
   error = null,
-  avisoM6 = null,
-  estadoM3 = null,
   inicioSinQr = false,
-  quedarDisponibleReal,
   ubicacion,
   finalizarViaje,
   consultarEstadoReal,
   registrarLlegada,
-  iniciarViajeReal,
   cancelarViajeReal,
+  liberarConductorReal,
   completarViajeReal,
   calificarCliente,
   calificarClienteReal,
@@ -106,10 +116,17 @@ export function ViajeEnCurso({
   const [bloqueoAccionHasta, setBloqueoAccionHasta] = useState<number | null>(null);
   const [bloqueoCalificacionHasta, setBloqueoCalificacionHasta] = useState<number | null>(null);
 
+  const [bloqueoLiberacionHasta, setBloqueoLiberacionHasta] = useState<number | null>(null);
+  const [liberando, setLiberando] = useState(false);
+  const liberacionEnCurso = useRef(false);
+  const [liberado, setLiberado] = useState(false);
+  const [errorLiberacion, setErrorLiberacion] = useState<string | null>(null);
+
   useEffect(() => {
     const timers = [
       [bloqueoAccionHasta, setBloqueoAccionHasta],
       [bloqueoCalificacionHasta, setBloqueoCalificacionHasta],
+      [bloqueoLiberacionHasta, setBloqueoLiberacionHasta],
     ] as const;
     const pendientes = timers.flatMap(([hasta, limpiar]) => {
       if (hasta === null) return [];
@@ -122,12 +139,21 @@ export function ViajeEnCurso({
       return [() => clearTimeout(temporizador)];
     });
     return () => pendientes.forEach((cancelar) => cancelar());
-  }, [bloqueoAccionHasta, bloqueoCalificacionHasta]);
+  }, [bloqueoAccionHasta, bloqueoCalificacionHasta, bloqueoLiberacionHasta]);
   const [etapaDemo, setEtapaDemo] = useState<EtapaViajeDemo>(etapaInicial);
   const [pasajeroSubio, setPasajeroSubio] = useState(false);
   const accionEnCurso = useRef(false);
+  /**
+   * #163.6: una clave por intento lógico. Se reutiliza mientras el resultado
+   * siga incierto y se descarta cuando hay un resultado definitivo. Nunca se
+   * deriva del cuerpo (ni del `verificationToken` ni de las coordenadas).
+   */
+  const clavesIdempotencia = useRef<Record<AccionIdempotente, string | null>>({
+    llegada: null,
+    cancelar: null,
+    finalizar: null,
+  });
   const [motivo, setMotivo] = useState("");
-  const [codigoQr, setCodigoQr] = useState("");
   const [confirmacion, setConfirmacion] = useState<Extract<ResultadoAccionViaje, { ok: true }> | null>(null);
   const [finalizando, setFinalizando] = useState(false);
   const [errorFinalizar, setErrorFinalizar] = useState<string | null>(null);
@@ -139,10 +165,6 @@ export function ViajeEnCurso({
   const [enviandoCalificacion, setEnviandoCalificacion] = useState(false);
   const [errorCalificacion, setErrorCalificacion] = useState<string | null>(null);
   const [calificacionEnviada, setCalificacionEnviada] = useState(false);
-  const [disponibilidadManual, setDisponibilidadManual] = useState<{
-    liberado: boolean;
-    motivo?: string;
-  } | null>(null);
 
   if (cargando) {
     return <EstadoCarga mensaje="Cargando viaje en curso..." />;
@@ -179,18 +201,13 @@ export function ViajeEnCurso({
     ? confirmacion && (
         confirmacion.estado === "COMPLETED" ||
         confirmacion.estado === "CANCELLED" ||
-        (estadoConsultado === "PENDING_ARRIVAL" && confirmacion.estado === "DRIVER_ARRIVED") ||
-        (estadoConsultado === "DRIVER_ARRIVED" && confirmacion.estado === "IN_PROGRESS")
+        (estadoConsultado === "PENDING_ARRIVAL" && confirmacion.estado === "DRIVER_ARRIVED")
       )
       ? confirmacion.estado
       : estadoConsultado
     : undefined;
   const bloqueadaAccionReal = finalizando || consultando || requiereConsulta || bloqueoAccionHasta !== null;
   const cierreM6 = estadoM6 === "COMPLETED" || estadoM6 === "CANCELLED";
-  const disponibilidadCierre =
-    confirmacion?.disponibilidad ??
-    disponibilidadManual ??
-    (estadoM3 === "DISPONIBLE" ? { liberado: true } : null);
   const etapaActual = (estadoM6 ? etiquetasEstadoViajeM6[estadoM6] : undefined) ?? (esViajeReal
     ? "Sin confirmar"
     : etapaDemoTexto[etapaDemo]);
@@ -219,6 +236,8 @@ export function ViajeEnCurso({
       setConfirmacion(null);
       setErrorFinalizar(null);
       setRequiereConsulta(false);
+      // La consulta ya dio un estado definitivo: el próximo intento es nuevo.
+      clavesIdempotencia.current = { llegada: null, cancelar: null, finalizar: null };
     } catch {
       setErrorFinalizar("No pudimos consultar el estado del viaje. Volvé a consultar antes de operar.");
     } finally {
@@ -227,36 +246,80 @@ export function ViajeEnCurso({
     }
   }
 
-  async function enviarAccionReal(accion: () => Promise<ResultadoAccionViaje>) {
+  function claveDeAccion(accion: AccionIdempotente): string {
+    const existente = clavesIdempotencia.current[accion];
+    if (existente) return existente;
+    const nueva = nuevaClaveIdempotencia(accion);
+    clavesIdempotencia.current[accion] = nueva;
+    return nueva;
+  }
+
+  function limpiarClave(accion: AccionIdempotente): void {
+    clavesIdempotencia.current[accion] = null;
+  }
+
+  async function enviarAccionReal(
+    tipo: AccionIdempotente,
+    accion: (idempotencyKey: string) => Promise<ResultadoAccionViaje>,
+  ) {
     if (accionEnCurso.current || requiereConsulta || consultaEnCurso.current || bloqueoAccionHasta !== null) return;
     accionEnCurso.current = true;
     setFinalizando(true);
     setErrorFinalizar(null);
 
     try {
-      const resultado = await accion();
+      const resultado = await accion(claveDeAccion(tipo));
       if (!resultado.ok) {
         const fallo = resultado.error;
         const vence = calcularVencimientoReintento(fallo?.reintentarEnSegundos);
         setErrorFinalizar(fallo ? mensajeErrorIntegracion(fallo, vence) : resultado.mensaje);
         setBloqueoAccionHasta(vence);
         // Estos errores se generan antes de enviar la acción a M6.
-        setRequiereConsulta(Boolean(fallo &&
+        const incierto = Boolean(fallo &&
           fallo.codigo !== "UBICACION_NO_DISPONIBLE" && fallo.codigo !== "MOTIVO_INVALIDO" &&
           (fallo.incierto || fallo.status === 412 || fallo.status === 409 ||
             fallo.codigo === "IDEMPOTENCY_KEY_REUSED")
-        ));
+        );
+        // Solo se descarta la clave cuando el resultado es definitivo.
+        if (!incierto) limpiarClave(tipo);
+        setRequiereConsulta(incierto);
         return;
       }
+      limpiarClave(tipo);
       setEstadoRecuperado(undefined);
       setConfirmacion(resultado);
       if (resultado.estado === "DRIVER_ARRIVED") router.refresh();
     } catch {
+      // Resultado incierto: se conserva la clave para el reintento.
       setRequiereConsulta(true);
       setErrorFinalizar("No se pudo confirmar la acción. Actualizá la página y verificá el estado del viaje.");
     } finally {
       accionEnCurso.current = false;
       setFinalizando(false);
+    }
+  }
+
+  async function handleLiberarConductor() {
+    if (!cierreM6 || !liberarConductorReal || liberado || liberacionEnCurso.current ||
+      bloqueoLiberacionHasta !== null) return;
+
+    liberacionEnCurso.current = true;
+    setLiberando(true);
+    setErrorLiberacion(null);
+    try {
+      const resultado = await liberarConductorReal();
+      if (resultado.ok) {
+        setLiberado(true);
+      } else {
+        const vence = calcularVencimientoReintento(resultado.error.reintentarEnSegundos);
+        setErrorLiberacion(mensajeErrorIntegracion(resultado.error, vence));
+        setBloqueoLiberacionHasta(vence);
+      }
+    } catch {
+      setErrorLiberacion("No se pudo confirmar la disponibilidad. Podés volver a intentar.");
+    } finally {
+      liberacionEnCurso.current = false;
+      setLiberando(false);
     }
   }
 
@@ -267,53 +330,16 @@ export function ViajeEnCurso({
         (estadoM6 === "PENDING_ARRIVAL" || estadoM6 === "DRIVER_ARRIVED"));
     if (!puedeFinalizar || !completarViajeReal) return;
 
-    void enviarAccionReal(async () => {
-      const coordenadas = await new Promise<UbicacionConductorRequest | null>((resolve) => {
-        if (!navigator.geolocation) {
-          resolve(null);
-          return;
-        }
-        navigator.geolocation.getCurrentPosition(
-          ({ coords }) => resolve({ latitud: coords.latitude, longitud: coords.longitude }),
-          () => resolve(null),
-          { maximumAge: 0, timeout: 10_000 },
-        );
-      });
-      if (!coordenadas) {
-        return { ok: false, mensaje: "No se pudo obtener la ubicación del dispositivo. Revisá los permisos de ubicación e intentá de nuevo." };
-      }
-      return completarViajeReal(coordenadas);
-    });
-  }
-
-  async function handleQuedarDisponible() {
-    if (!quedarDisponibleReal || finalizando) return;
-    setFinalizando(true);
-    setErrorFinalizar(null);
-    try {
-      const resultado = await quedarDisponibleReal();
-      setDisponibilidadManual(resultado);
-      if (resultado.liberado) {
-        router.refresh();
-      } else {
-        setErrorFinalizar(
-          `No se pudo liberar la disponibilidad: ${
-            resultado.motivo ?? "no se pudo confirmar el cambio"
-          }`,
-        );
-      }
-    } catch {
-      setErrorFinalizar("No pudimos actualizar tu disponibilidad.");
-    } finally {
-      setFinalizando(false);
-    }
+    // #163.5: el servidor toma la última ubicación de M3; el navegador ya no
+    // envía coordenadas.
+    void enviarAccionReal("finalizar", (clave) => completarViajeReal(clave));
   }
 
   function handleRegistrarLlegada() {
     if (modoSimulado && etapaDemo === "aceptado" && !finalizando) {
       setEtapaDemo("llegada");
     } else if (estadoM6 === "PENDING_ARRIVAL" && registrarLlegada) {
-      void enviarAccionReal(registrarLlegada);
+      void enviarAccionReal("llegada", (clave) => registrarLlegada(clave));
     }
   }
 
@@ -322,18 +348,6 @@ export function ViajeEnCurso({
       setEtapaDemo("en_curso");
       setPasajeroSubio(false);
     }
-  }
-
-  function handleIniciarViajeReal(evento: FormEvent<HTMLFormElement>) {
-    evento.preventDefault();
-    if (
-      estadoM6 !== "DRIVER_ARRIVED" ||
-      !iniciarViajeReal ||
-      !codigoQr.trim()
-    ) {
-      return;
-    }
-    void enviarAccionReal(() => iniciarViajeReal(codigoQr.trim()));
   }
 
   function handlePasajeroSubio() {
@@ -358,8 +372,9 @@ export function ViajeEnCurso({
       setEtapaDemo("completado");
       onFinalizado?.();
     } catch (err: unknown) {
+      // #163.10: en el flujo real integrado no se muestra el mensaje interno.
       const msg =
-        err instanceof Error
+        !esViajeReal && err instanceof Error
           ? err.message
           : "Error al finalizar el viaje. Intente nuevamente.";
       setErrorFinalizar(msg);
@@ -385,8 +400,9 @@ export function ViajeEnCurso({
       setEtapaDemo("cancelado");
       onFinalizado?.();
     } catch (err: unknown) {
+      // #163.10: en el flujo real integrado no se muestra el mensaje interno.
       const msg =
-        err instanceof Error
+        !esViajeReal && err instanceof Error
           ? err.message
           : "Error al cancelar el viaje. Intente nuevamente.";
       setErrorFinalizar(msg);
@@ -529,11 +545,7 @@ export function ViajeEnCurso({
       )}
 
       {esViajeReal && !estadoM6 && (
-        <p role="alert">
-          {mensajeSinModulos(
-            avisoM6 ?? "No pudimos actualizar el estado del viaje.",
-          )}
-        </p>
+        <p role="alert">No pudimos actualizar el estado del viaje.</p>
       )}
 
       {esViajeReal && !cierreM6 && (errorFinalizar || !estadoM6) && (
@@ -576,7 +588,7 @@ export function ViajeEnCurso({
           {puedeCancelarViajeM6(estadoM6) && cancelarViajeReal && (
             <form onSubmit={(evento) => {
               evento.preventDefault();
-              if (motivo) void enviarAccionReal(() => cancelarViajeReal(motivo));
+              if (motivo) void enviarAccionReal("cancelar", (clave) => cancelarViajeReal(motivo, clave));
             }}>
               <label>
                 Motivo de cancelación
@@ -605,32 +617,11 @@ export function ViajeEnCurso({
                   {finalizando ? "Finalizando viaje..." : "Finalizar viaje"}
                 </button>
               ) : (
-                <form onSubmit={handleIniciarViajeReal}>
-                  <label>
-                    Código QR del pasajero
-                    <input
-                      value={codigoQr}
-                      onChange={(evento) => setCodigoQr(evento.target.value)}
-                      disabled={finalizando}
-                      autoComplete="off"
-                      required
-                    />
-                  </label>
-                  <button
-                    type="submit"
-                    className={styles.btnDemo}
-                    disabled={bloqueadaAccionReal || !iniciarViajeReal || !codigoQr.trim()}
-                    aria-busy={finalizando}
-                  >
-                    {finalizando ? "Iniciando viaje..." : "Iniciar viaje"}
-                  </button>
-                </form>
+                <p className={styles.notaInfo}>
+                  El inicio del viaje todavía no está disponible en la app.
+                  Si el pasajero no se presenta, podés cancelar el viaje.
+                </p>
               )}
-              <p className={styles.notaInfo}>
-                {inicioSinQr
-                  ? "Podés cerrar el viaje directamente cuando termine el recorrido."
-                  : "El pasajero muestra el código QR y se valida antes de iniciar el viaje. Si el pasajero no se presenta, podés cancelar el viaje."}
-              </p>
               <button type="button" className={styles.btnDemo} disabled={!consultarEstadoReal || finalizando || consultando || bloqueoAccionHasta !== null} onClick={consultarEstado}>
                 Actualizar estado
               </button>
@@ -647,31 +638,32 @@ export function ViajeEnCurso({
             </button>
           )}
           {finalizando && <p role="status">Procesando acción del viaje…</p>}
-          {cierreM6 && (
-            <p role="alert">
-              {disponibilidadCierre && !disponibilidadCierre.liberado
-                ? "Viaje finalizado. No pudimos actualizar tu disponibilidad automáticamente."
-                : "Viaje finalizado."}
-            </p>
-          )}
-          {cierreM6 && estadoM3 === "OCUPADO" && !disponibilidadCierre?.liberado && quedarDisponibleReal && (
-            <button
-              type="button"
-              className={styles.btnDemo}
-              disabled={finalizando}
-              onClick={() => void handleQuedarDisponible()}
-            >
-              {finalizando ? "Actualizando disponibilidad..." : "Quedar disponible"}
-            </button>
-          )}
-          {cierreM6 && (
-            <button
-              type="button"
-              className={styles.btnCancelar}
-              onClick={() => router.push("/solicitudes")}
-            >
-              Volver a solicitudes
-            </button>
+          {cierreM6 && liberarConductorReal && (
+            liberado ? (
+              <>
+                <p role="status">Tu disponibilidad está confirmada.</p>
+                <Link className={styles.btnCancelar} href="/solicitudes">
+                  Volver a solicitudes
+                </Link>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  className={styles.btnFinalizar}
+                  disabled={liberando || bloqueoLiberacionHasta !== null}
+                  aria-busy={liberando}
+                  onClick={handleLiberarConductor}
+                >
+                  {liberando ? "Consultando disponibilidad…" : "Consultar disponibilidad"}
+                </button>
+                {errorLiberacion && (
+                  <p className={styles.errorAlert} role="alert">
+                    {mensajeSinModulos(errorLiberacion)}
+                  </p>
+                )}
+              </>
+            )
           )}
         </div>
       )}

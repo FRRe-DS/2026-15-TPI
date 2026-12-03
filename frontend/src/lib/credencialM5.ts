@@ -5,8 +5,8 @@ import { audienciasDelToken, leerRolesRealm } from "./jwt";
 import { leerDetalleErrorKeycloak, pedirTokenKeycloak } from "./keycloak";
 import type { OpcionesM5 } from "./api.m5";
 
-/** Cliente de servicio confirmado por M5 para M3. */
-const CLIENTE_POR_DEFECTO = "grupo-02";
+/** Cliente de servicio confirmado por M5 para M3 (repositorio Grupo 15). */
+const CLIENTE_POR_DEFECTO = "grupo-15";
 /** Audiencia que exige M5 en el token de servicio. */
 const AUDIENCIA_POR_DEFECTO = "grupo-13";
 /** Realm compartido publicado por M1. */
@@ -42,15 +42,17 @@ function errorConfiguracion(mensaje: string): ErrorApi {
 }
 
 function resolverConfiguracion(config: ConfigCredencialM5) {
+  // #163.7: sin fallback a KEYCLOAK_URL. Ese valor apunta al Keycloak local de
+  // M3, y mandarle el secreto de servicio de `grupo-15` (realm compartido) a
+  // otro emisor filtra la credencial al servidor y a los logs equivocados.
   const keycloakUrl = (
     config.keycloakUrl?.trim() ||
     process.env.M5_KEYCLOAK_URL?.trim() ||
-    process.env.KEYCLOAK_URL?.trim() ||
     ""
   ).replace(/\/+$/, "");
   if (!keycloakUrl) {
     throw errorConfiguracion(
-      "Falta configurar M5_KEYCLOAK_URL (o KEYCLOAK_URL) para obtener la credencial de M5."
+      "Falta configurar M5_KEYCLOAK_URL (explícito) para obtener la credencial de M5."
     );
   }
 
@@ -78,7 +80,7 @@ function resolverConfiguracion(config: ConfigCredencialM5) {
   }
   if (!clientSecret.trim()) {
     throw errorConfiguracion(
-      "Falta configurar M5_CLIENT_SECRET con la credencial de servicio de grupo-02."
+      "Falta configurar M5_CLIENT_SECRET con la credencial de servicio de grupo-15."
     );
   }
 
@@ -186,7 +188,7 @@ async function pedirToken(
  * Punto único de resolución de la credencial server-side de M5.
  *
  * Obtiene un token con `client_credentials` usando el cliente de servicio
- * confirmado (`grupo-02`), valida la audiencia `grupo-13` y el rol `SERVICIO`,
+ * confirmado (`grupo-15`), valida la audiencia `grupo-13` y el rol `SERVICIO`,
  * y lo devuelve al BFF. Las credenciales se leen solo de variables server-only.
  */
 export async function obtenerCredencialM5(

@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SOLO DEMO LOCAL: crea ofertas en las bases de M5/M6 y actualiza M3 por SQL.
+# No usar contra entornos compartidos.
+#
 # Ofertas de demostración para conductor.m3.
 #
 # Uso:

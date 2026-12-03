@@ -1,6 +1,7 @@
 from datetime import UTC, datetime
 from uuid import uuid4
 
+import pytest
 from app.aplicacion.casos_de_uso.procesar_evento_viaje_m6 import ProcesarEventoViajeM6
 from app.dominio.aviso_m4 import TipoAviso
 from app.dominio.conductor import Conductor, EstadoConductor
@@ -155,3 +156,60 @@ def test_trip_cancelled_del_viaje_activo_vuelve_a_disponible_y_limpia_destino():
     assert guardado.id_viaje_activo is None
     assert guardado.tiene_destino is False
     assert [a.tipo for a in avisos] == [TipoAviso.ESTADO_OPERATIVO]
+
+
+def _cerrar_viaje(uow, conductor, tipo=TipoEventoViajeM6.TRIP_CANCELLED):
+    caso = ProcesarEventoViajeM6(uow, RelojFijo(AHORA), avisar_a_m4=True)
+    return caso.ejecutar(_evento(tipo, trip_id=conductor.id_viaje_activo, driver_id=conductor.id))
+
+
+@pytest.mark.parametrize("sin", ["habilitacion_conductor", "habilitacion_vehiculo", "vehiculo"])
+def test_cierre_de_un_ocupado_que_no_puede_estar_disponible_lo_deja_conectado(sin):
+    uow = UnidadDeTrabajoEnMemoria()
+    conductor = uow.conductores.guardar(
+        _conductor(estado=EstadoConductor.OCUPADO, id_viaje_activo=uuid4())
+    )
+    uow.commit()
+    if sin != "vehiculo":
+        vehiculo = _vehiculo_activo(uow, conductor)
+        if sin == "habilitacion_vehiculo":
+            vehiculo.habilitacion = EstadoHabilitacion.SUSPENDIDA
+            uow.vehiculos.guardar(vehiculo)
+    if sin == "habilitacion_conductor":
+        conductor.habilitacion = EstadoHabilitacion.SUSPENDIDA
+        uow.conductores.guardar(conductor)
+    uow.commit()
+
+    resultado = _cerrar_viaje(uow, conductor)
+
+    guardado = uow.conductores.obtener(conductor.id)
+    avisos = uow.avisos_m4.listar_por_conductor(conductor.id)
+    assert resultado.aplicado is True
+    assert guardado.estado is EstadoConductor.CONECTADO
+    assert guardado.fecha_ultimo_cambio_estado == AHORA
+    assert guardado.id_viaje_activo is None
+    assert [a.tipo for a in avisos] == [TipoAviso.ESTADO_OPERATIVO]
+
+
+@pytest.mark.parametrize(
+    "estado",
+    [EstadoConductor.DESCONECTADO, EstadoConductor.CONECTADO, EstadoConductor.DISPONIBLE],
+)
+@pytest.mark.parametrize(
+    "tipo", [TipoEventoViajeM6.TRIP_COMPLETED, TipoEventoViajeM6.TRIP_CANCELLED]
+)
+def test_cierre_de_un_conductor_que_no_esta_ocupado_no_cambia_su_estado(estado, tipo):
+    uow = UnidadDeTrabajoEnMemoria()
+    conductor = uow.conductores.guardar(_conductor(estado=estado, id_viaje_activo=uuid4()))
+    conductor.fijar_destino(-27.45, -58.98)
+    uow.conductores.guardar(conductor)
+    uow.commit()
+    _vehiculo_activo(uow, conductor)
+
+    _cerrar_viaje(uow, conductor, tipo)
+
+    guardado = uow.conductores.obtener(conductor.id)
+    assert guardado.estado is estado
+    assert guardado.id_viaje_activo is None
+    assert guardado.tiene_destino is False
+    assert uow.avisos_m4.listar_por_conductor(conductor.id) == []

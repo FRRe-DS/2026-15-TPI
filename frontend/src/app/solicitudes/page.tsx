@@ -13,7 +13,8 @@ import {
 import { obtenerCredencialM5 } from "../../lib/credencialM5";
 import { verificarOfertaAceptadaM5 } from "../../lib/aceptacionM5";
 import { mismoUuid } from "../../lib/ids";
-import { NOMBRE_COOKIE_SESION, leerSesion } from "../../lib/sesion";
+import { NOMBRE_COOKIE_SESION } from "../../lib/sesion";
+import { verificarSesion } from "../../lib/sesion-verificada";
 import { MOCK_OFERTA_FALLO_M3, MOCK_SOLICITUDES } from "../../mocks/conductor.mock";
 import { ListadoSolicitudes } from "../../components/ListadoSolicitudes";
 import type {
@@ -42,6 +43,15 @@ function aCuerpoM5(
 
 function usaMocks(): boolean {
   return process.env.USE_MOCK === "true";
+}
+
+/**
+ * Gate explícito de #163.11: la escritura real en M5 queda apagada hasta que
+ * T002 cierre la verificación autorizada de la asignación. Se habilita solo con
+ * `M5_RESPUESTA_HABILITADA=true`.
+ */
+function respuestaM5Habilitada(): boolean {
+  return (process.env.M5_RESPUESTA_HABILITADA ?? "").trim().toLowerCase() === "true";
 }
 
 /**
@@ -143,9 +153,56 @@ async function responder(
   }
 
   const token = (await cookies()).get(NOMBRE_COOKIE_SESION)?.value;
-  const sesion = leerSesion(token);
+  const sesion = await verificarSesion(token);
   if (!token || !sesion) {
     redirect("/login");
+  }
+
+  // #163.11: sin el flag explícito no se escribe en M5 real, aunque exista
+  // credencial de servicio configurada.
+  if (!respuestaM5Habilitada()) {
+    return {
+      fallo: normalizarError(
+        new ErrorApi(
+          503,
+          "La respuesta real a M5 está deshabilitada hasta cerrar T002.",
+          "M5_NO_CONECTADO",
+        ),
+        "M5",
+      ),
+      decisionIncierta: null,
+    };
+  }
+
+  // #163.2: antes de pedir la credencial de servicio, la oferta tiene que
+  // estar pendiente para el conductor autenticado. M3 valida la firma del token.
+  let pendientes: Solicitud[];
+  try {
+    pendientes = await listarSolicitudes(sesion.idConductor, {
+      token,
+      estado: "PENDIENTE",
+    });
+  } catch (error) {
+    return { fallo: normalizarError(error, "M3"), decisionIncierta: null };
+  }
+
+  const esPropia = pendientes.some(
+    (oferta) =>
+      mismoUuid(oferta.oferta_id, oferta_id) &&
+      mismoUuid(oferta.solicitud_id, cuerpo.solicitud_id),
+  );
+  if (!esPropia) {
+    return {
+      fallo: normalizarError(
+        new ErrorApi(
+          403,
+          "La oferta no está pendiente para este conductor.",
+          "OFERTA_NO_PERTENECE",
+        ),
+        "frontend",
+      ),
+      decisionIncierta: null,
+    };
   }
 
   let enviada = false;
@@ -187,7 +244,7 @@ async function consultarRespuesta(
   "use server";
 
   const token = (await cookies()).get(NOMBRE_COOKIE_SESION)?.value;
-  const sesion = leerSesion(token);
+  const sesion = await verificarSesion(token);
   if (!sesion) {
     return { fallo: normalizarError(new ErrorApi(401, "Sesión vencida.", "SESION_REQUERIDA"), "frontend") };
   }
@@ -199,8 +256,9 @@ async function consultarRespuesta(
     const credencial = await obtenerCredencialM5();
     const estadoBuscado = decision === "aceptado" ? "aceptada" : "rechazada";
     const oferta = await consultarRespuestaOfertaM5(ofertaId, sesion.idConductor, credencial, estadoBuscado);
-    if (!oferta || oferta.oferta_id !== ofertaId || oferta.conductor_id !== sesion.idConductor ||
-      oferta.solicitud_id !== solicitudId || oferta.estado !== estadoBuscado) {
+    if (!oferta || !mismoUuid(oferta.oferta_id, ofertaId) ||
+      !mismoUuid(oferta.conductor_id, sesion.idConductor) ||
+      !mismoUuid(oferta.solicitud_id, solicitudId) || oferta.estado !== estadoBuscado) {
       return { fallo: {
         modulo: "M5", status: null, codigo: null, reintentarEnSegundos: null, incierto: true,
         mensaje: "La oferta todavía no está confirmada. No se puede reenviar ni cambiar la decisión con seguridad.",
@@ -228,7 +286,7 @@ async function reintentarActualizacion(
   }
 
   const token = (await cookies()).get(NOMBRE_COOKIE_SESION)?.value;
-  const sesion = leerSesion(token);
+  const sesion = await verificarSesion(token);
   if (!token || !sesion) {
     redirect("/login");
   }
@@ -267,7 +325,7 @@ export default async function Page() {
     );
   } else {
     const token = (await cookies()).get(NOMBRE_COOKIE_SESION)?.value;
-    const sesion = leerSesion(token);
+    const sesion = await verificarSesion(token);
 
     if (!token || !sesion) {
       redirect("/login");

@@ -139,7 +139,7 @@ describe("iniciarSesion", () => {
     expect(cuerpo.get("password")).toBe("clave-del-formulario");
   });
 
-  it("omite client_secret cuando el cliente es público", async () => {
+  it("omite client_secret cuando está vacío", async () => {
     const fetchSimulado = simularKeycloak(200, {
       access_token: tokenValido(),
       expires_in: 300,
@@ -147,13 +147,13 @@ describe("iniciarSesion", () => {
 
     await iniciarSesion("conductor.m3", "clave", {
       ...CONFIG,
-      clientId: "m3-desarrollo",
+      clientId: "m3-bff",
       clientSecret: "",
     });
 
     const [, init] = fetchSimulado.mock.calls[0];
     const cuerpo = new URLSearchParams((init as RequestInit).body as string);
-    expect(cuerpo.get("client_id")).toBe("m3-desarrollo");
+    expect(cuerpo.get("client_id")).toBe("m3-bff");
     expect(cuerpo.has("client_secret")).toBe(false);
   });
 

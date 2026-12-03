@@ -133,7 +133,7 @@ Si M5 o M2 devuelven `404`/`422`, el smoke falla y muestra el código: hay que r
 
 ## App del conductor
 
-El realm de M1 ya incluye (PR #5 del repo M1) el scope `m3-token`, los clientes `m3-desarrollo` y `m3-front`, y los usuarios de prueba `conductor.m3` (rol `CONDUCTOR`, `id_conductor`) y `operador.m3` (rol `OPERADOR`, `id_operador`).
+El realm de M1 incluye el scope `m3-token`, los clientes `m3-bff` (confidencial, password grant), `m3-desarrollo` (público histórico) y `m3-front` (PKCE), y los usuarios de prueba `conductor.m3` (rol `CONDUCTOR`, `id_conductor`) y `operador.m3` (rol `OPERADOR`, `id_operador`). El PR #9 del repo M1 alineó `sub` con `id_conductor` para `conductor.m3` y agregó `m3-bff`.
 
 Formatos de token que M3 acepta:
 
@@ -141,7 +141,7 @@ Formatos de token que M3 acepta:
 - **Usuarios** (scope `m3-token`): roles en `realm_access.roles`, más `id_conductor` o `id_operador`.
 - Los roles `CONDUCTOR` y `OPERADOR` del realm se leen como `conductor` y `operador`. `SERVICIO` no se mapea: M2 y M5 lo traen junto a su rol `*-be` y no equivale al `servicio` local. M3 no valida `aud`, porque el realm lo agrega según los scopes de cada grupo.
 
-Pendiente: cambiar el frontend para que inicie sesión contra M1 (`m3-front`); por ahora sigue en el realm local `m3`.
+El BFF ya puede iniciar sesión contra M1 con el cliente confidencial `m3-bff` y su secreto; para M6 debe configurarse `M6_AUDIENCE=m3-bff`. El stack local sigue usando el realm `m3` y el cliente `m3-api`.
 
 ## Contrato
 

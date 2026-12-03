@@ -5,6 +5,7 @@ import * as apiModule from "../../lib/api";
 import { NOMBRE_COOKIE_SESION } from "../../lib/sesion";
 import { MOCK_UBICACION } from "../../mocks/conductor.mock";
 import { uid } from "../../mocks/ids.mock";
+import { verificarSesionDePrueba } from "../../mocks/sesionVerificada.mock";
 
 const { cookiesMock, getCookieMock, redirectMock } = vi.hoisted(() => ({
   cookiesMock: vi.fn(),
@@ -18,6 +19,14 @@ vi.mock("next/headers", () => ({
 
 vi.mock("next/navigation", () => ({
   redirect: redirectMock,
+}));
+
+const { verificarSesionMock } = vi.hoisted(() => ({
+  verificarSesionMock: vi.fn(),
+}));
+
+vi.mock("../../lib/sesion-verificada", () => ({
+  verificarSesion: verificarSesionMock,
 }));
 
 function crearToken(payload: Record<string, unknown>): string {
@@ -36,6 +45,7 @@ function simularCookie(token: string | null) {
       : undefined,
   );
   cookiesMock.mockResolvedValue({ get: getCookieMock });
+  verificarSesionMock.mockImplementation(verificarSesionDePrueba);
 }
 
 describe("Página de Ubicación (Server Component)", () => {
@@ -102,8 +112,9 @@ describe("Página de Ubicación (Server Component)", () => {
     const pagina = await Page();
     render(pagina);
 
+    // #163.10: no se muestra el mensaje crudo de M3.
     expect(screen.getByRole("alert")).toHaveTextContent(
-      "M3 no disponible",
+      /M3 no disponible/i,
     );
     expect(screen.queryByText(/error de prueba al obtener la ubicación/i)).not.toBeInTheDocument();
     expect(screen.queryByText("Ubicación desconocida")).not.toBeInTheDocument();
