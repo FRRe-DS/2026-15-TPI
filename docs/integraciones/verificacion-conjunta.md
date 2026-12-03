@@ -155,3 +155,215 @@ Invoke-RestMethod -Method Get `
 | URL real del entorno conjunto | confirmada | Pendiente | Pendiente |
 
 **Conclusión T930**: Pendiente de la corrida.
+
+## PR 6 — M6: viajes, idempotencia y tarifa
+
+### T931 — `requestId` del viaje igual al `solicitud_id` de M3
+
+**Supuesto a confirmar**: `Trip.requestId` es el mismo `solicitud_id` que M3
+entrega en la oferta; es la base de la correlación oferta → viaje.
+
+**Verificado de forma estática y con tests**:
+
+- `frontend/src/lib/api.m6.ts` correlaciona solo por coincidencia exacta entre
+  `requestId` y `solicitud_id`, sin usar el `tripId` de la oferta.
+- `frontend/src/lib/api.m6.test.ts` cubre la coincidencia exacta, el recorrido de
+  páginas, las mayúsculas y el fallo cerrado ante ambigüedad.
+- `frontend/src/app/viaje/page.tsx` exige además que `driverId` sea el conductor
+  autenticado antes de mostrar el viaje.
+
+**Preparación**:
+
+```powershell
+$m6 = "http://<host-m6>:<puerto>/api/v1"
+$h6 = @{ Authorization = "Bearer $env:M6_DRIVER_TOKEN"; Accept = "application/json" }
+$tripId = "<tripId>"
+$solicitudM3 = "<solicitud_id de la oferta aceptada>"
+```
+
+**Corrida pendiente**:
+
+```powershell
+$viaje = Invoke-RestMethod -Method Get -Uri "$m6/trips/$tripId" -Headers $h6
+$viaje.requestId   # comparar con $solicitudM3
+$viaje.driverId    # comparar con el id_conductor de la sesión
+```
+
+| Caso | Respuesta esperada | Observada | Conclusión |
+|---|---|---|---|
+| `Trip.requestId` contra el `solicitud_id` de M3 | iguales | Pendiente | Pendiente |
+| `Trip.driverId` contra el `id_conductor` de la sesión | iguales | Pendiente | Pendiente |
+| detalle contra el resumen de `GET /trips` | mismo `tripId` | Pendiente | Pendiente |
+
+**Conclusión T931**: Pendiente de la corrida.
+
+### T932 — `GET /trips` con token de conductor
+
+**Supuesto**: la ruta lista solo los viajes del conductor autenticado, respeta el
+filtro `state`, la paginación `page`/`pageSize` y el límite de 120 pedidos por
+minuto.
+
+**Verificado de forma estática y con tests**:
+
+- `frontend/src/lib/api.m6.ts` envía `state`, `page` y `pageSize` como query, el
+  token explícito y `cache: no-store`; no agrega un `driverId` a la consulta.
+- `frontend/src/lib/api.m6.test.ts` cubre los filtros, la paginación y el
+  `Retry-After` de un `429`.
+
+**Corrida pendiente**:
+
+```powershell
+Invoke-RestMethod -Method Get -Headers $h6 -Uri `
+  "$m6/trips?state=PENDING_ARRIVAL,DRIVER_ARRIVED,IN_PROGRESS&page=1&pageSize=50"
+# Esperado: { items, page, pageSize, total } solo con viajes del conductor.
+```
+
+```powershell
+# Límite de 120 pedidos por minuto
+1..121 | ForEach-Object {
+  try {
+    Invoke-WebRequest -Method Get -Headers $h6 -Uri "$m6/trips?page=1&pageSize=1" | Out-Null
+  } catch {
+    $_.Exception.Response.StatusCode.value__
+    $_.Exception.Response.Headers["Retry-After"]
+  }
+}
+```
+
+| Caso | Respuesta esperada | Observada | Conclusión |
+|---|---|---|---|
+| viajes de otro conductor | no aparecen | Pendiente | Pendiente |
+| `state=...` | solo esos estados | Pendiente | Pendiente |
+| `page`/`pageSize` | página y total coherentes | Pendiente | Pendiente |
+| pedido 121 en un minuto | `429` con `Retry-After` | Pendiente | Pendiente |
+
+**Conclusión T932**: Pendiente de la corrida.
+
+### T933 — `arrived`, `cancel` y `complete` con `Idempotency-Key` e `If-Match`
+
+**Supuesto**: los reintentos con la misma clave no duplican efectos; una clave
+reutilizada con otro cuerpo responde `IDEMPOTENCY_KEY_REUSED`; dos pedidos
+concurrentes con la misma clave responden `REQUEST_IN_PROGRESS`; `If-Match`
+protege contra una versión vieja.
+
+**Verificado de forma estática y con tests**:
+
+- `frontend/src/lib/api.m6.ts` genera una clave estable por viaje, acción y
+  cuerpo, respeta una clave explícita y envía `If-Match` cuando hay ETag.
+- `frontend/src/lib/api.m6.test.ts` cubre la clave estable, el cambio de clave
+  con otro cuerpo, la clave explícita y el `If-Match`.
+- `frontend/src/lib/errorIntegracion.test.ts` clasifica `REQUEST_IN_PROGRESS`
+  como incierto y conserva `IDEMPOTENCY_KEY_REUSED`.
+
+**Corrida pendiente**:
+
+```powershell
+$clave = [guid]::NewGuid().ToString()
+$etag = (Invoke-WebRequest -Method Get -Uri "$m6/trips/$tripId" -Headers $h6).Headers.ETag
+$hAccion = $h6 + @{ "Idempotency-Key" = $clave; "If-Match" = $etag }
+
+# Primera llegada y reintento con la misma clave y el mismo cuerpo
+Invoke-WebRequest -Method Post -Uri "$m6/trips/$tripId/arrived" -Headers $hAccion
+Invoke-WebRequest -Method Post -Uri "$m6/trips/$tripId/arrived" -Headers $hAccion
+
+# Misma clave con otro cuerpo
+Invoke-WebRequest -Method Post -Uri "$m6/trips/$tripId/cancel" `
+  -Headers $hAccion -ContentType "application/json" `
+  -Body (@{ reason = "CLIENT_NO_SHOW" } | ConvertTo-Json)
+```
+
+```powershell
+# Dos pedidos concurrentes con la misma clave
+$jobs = 1..2 | ForEach-Object {
+  Start-Job -ScriptBlock {
+    param($uri, $headers)
+    try { Invoke-WebRequest -Method Post -Uri $uri -Headers $headers }
+    catch { $_.Exception.Response.StatusCode.value__ }
+  } -ArgumentList "$m6/trips/$tripId/arrived", $hAccion
+}
+$jobs | Wait-Job | Receive-Job
+$jobs | Remove-Job
+```
+
+| Caso | Respuesta esperada | Observada | Conclusión |
+|---|---|---|---|
+| reintento con la misma clave y cuerpo | mismo resultado, sin duplicar | Pendiente | Pendiente |
+| misma clave con otro cuerpo | `422 IDEMPOTENCY_KEY_REUSED` | Pendiente | Pendiente |
+| dos pedidos concurrentes con la misma clave | `409 REQUEST_IN_PROGRESS` en uno | Pendiente | Pendiente |
+| `If-Match` con una versión vieja | `412` sin aplicar el cambio | Pendiente | Pendiente |
+| acción sin `Idempotency-Key` | M6 la exige o la genera | Pendiente | Pendiente |
+
+**Conclusión T933**: Pendiente de la corrida.
+
+### T934 — `complete` con `finalLatitude` y `finalLongitude` (4.1.0)
+
+**Supuesto**: M6 calcula la distancia con las coordenadas finales y aplica la
+tarifa; hay que confirmar el cálculo, qué pasa con coordenadas lejanas del
+destino y si existe un tope (#163, punto 5).
+
+**Verificado de forma estática y con tests**:
+
+- `frontend/src/lib/api.m6.ts` acepta la forma 4.1.0
+  `{ finalLatitude, finalLongitude }`, rechaza coordenadas inválidas y no mezcla
+  `distanceKm` con coordenadas.
+- `frontend/src/lib/api.m6.test.ts` cubre la forma 4.1.0, el rechazo de
+  coordenadas inválidas y el cuerpo ambiguo.
+
+**Corrida pendiente**:
+
+```powershell
+$cuerpo = @{
+  finalLatitude  = -34.6037
+  finalLongitude = -58.3816
+} | ConvertTo-Json
+
+Invoke-WebRequest -Method Post -Uri "$m6/trips/$tripId/complete" `
+  -Headers $hAccion -ContentType "application/json" -Body $cuerpo
+# Revisar en la respuesta o en la base de M6: distancia y tarifa calculadas.
+```
+
+| Caso | Respuesta esperada | Observada | Conclusión |
+|---|---|---|---|
+| coordenadas finales reales | distancia y tarifa coherentes | Pendiente | Pendiente |
+| coordenadas lejanas del destino | se registra o se rechaza según contrato | Pendiente | Pendiente |
+| coordenada fuera de rango | `400`/`422` sin completar | Pendiente | Pendiente |
+| tope de distancia o tarifa | confirmado o reportado como ausente | Pendiente | Pendiente |
+
+**Conclusión T934**: Pendiente de la corrida.
+
+### T935 — Inicio con QR y eventos de viaje
+
+**Supuestos a confirmar**: `start` exige un `verificationToken` con entropía
+suficiente y de un solo uso; la app todavía no tiene el flujo para obtenerlo
+(T005). M6 publica `trip.created`, `trip.completed` y `trip.cancelled` en
+`m6.events` (#166).
+
+**Verificado de forma estática y con tests**:
+
+- `frontend/src/lib/api.m6.ts` envía `{ verificationToken }` en `POST /start` con
+  su propia clave de idempotencia.
+- `frontend/src/lib/api.m6.test.ts` cubre el cuerpo, la clave distinta por acción
+  y el `If-Match`.
+- El flujo de la app para obtener el token QR sigue diferido (T005); no se
+  inventa un valor en el frontend.
+
+**Corrida pendiente**:
+
+```powershell
+$inicio = @{ verificationToken = "<token-qr>" } | ConvertTo-Json
+Invoke-WebRequest -Method Post -Uri "$m6/trips/$tripId/start" `
+  -Headers $hAccion -ContentType "application/json" -Body $inicio
+```
+
+| Caso | Respuesta esperada | Observada | Conclusión |
+|---|---|---|---|
+| `start` con token válido | `200` y estado `IN_PROGRESS` | Pendiente | Pendiente |
+| reutilizar el mismo token | rechazo, sin segundo inicio | Pendiente | Pendiente |
+| token vencido o inválido | `400`/`409` | Pendiente | Pendiente |
+| entropía y formato del token | suficiente y de un solo uso | Pendiente | Pendiente |
+| obtención del token por la app | flujo definido con M6 | Pendiente | Pendiente |
+| `trip.created` en `m6.events` | publicado con el `tripId` | Pendiente | Pendiente |
+| `trip.completed` en `m6.events` | publicado con el `tripId` | Pendiente | Pendiente |
+| `trip.cancelled` en `m6.events` | publicado con el `tripId` | Pendiente | Pendiente |
+
+**Conclusión T935**: Pendiente de la corrida.
