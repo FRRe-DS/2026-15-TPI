@@ -292,6 +292,7 @@ solicitud con `422 Cliente inexistente`.
 
 | Síntoma | Causa | Solución |
 |---|---|---|
+| La UI vuelve a `/login` después de poner las credenciales | `KEYCLOAK_PUBLIC_URL` quedó en `8081` y la cookie se verifica contra el emisor equivocado | Recrear `frontend` con el override; debe quedar `KEYCLOAK_PUBLIC_URL=http://localhost:8082` |
 | M5 responde `401 Token inválido` con token de `cliente1` | El token no lleva `aud: grupo-13` | `.\demo.ps1 preparar-keycloak` y volver a pedir el token |
 | M3 responde `403 SIN_PERMISOS` a M5 en `/estado` | Falta `ubicacion-be` en `grupo-13` | `.\demo.ps1 preparar-keycloak` (recrea M5) |
 | M4 responde `422` al reservar | M5 está apuntando a M4 directo y manda `Idempotency-Key` | Verificá `m4-proxy` y `M4_URL=http://m4-proxy:8080`; recreá `m5-api` |

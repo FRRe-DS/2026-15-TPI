@@ -41,6 +41,11 @@ services:
       KEYCLOAK_REALM: ds-2026-realm
       KEYCLOAK_CLIENT_ID: m3-desarrollo
       KEYCLOAK_CLIENT_SECRET: ""
+      # La cookie se verifica contra el emisor público de M1. Sin esto toma
+      # KEYCLOAK_PUBLIC_URL del compose base (8081) y el login vuelve a /login.
+      KEYCLOAK_PUBLIC_URL: http://localhost:8082
+      KEYCLOAK_ISSUER: http://localhost:8082/realms/ds-2026-realm
+      KEYCLOAK_JWKS_URL: http://m1-keycloak:8080/realms/ds-2026-realm/protocol/openid-connect/certs
       # BFF de la UI hacia M5/M6 dentro de la red compartida.
       M5_KEYCLOAK_URL: http://m1-keycloak:8080
       M5_KEYCLOAK_REALM: ds-2026-realm
