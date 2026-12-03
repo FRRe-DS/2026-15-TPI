@@ -2,6 +2,17 @@
 
 > **Módulo M3 — Conductores y Vehículos | Grupo 15**
 >
+>## Integrantes 
+- Araujo Sabrina
+- Balbuena Mario
+- Barbagallo Lucas
+- Dellamea Santiago
+- Escobar Gonzalo
+- Fernandez Oriana
+- Fuentes Juan Pablo
+- Sanchez Brisa
+- Saravia Agustina
+> 
 > **Versión del Contrato OpenAPI:** `v3.0.1`
 >
 > **Fecha de actualización:** Diciembre 2026
