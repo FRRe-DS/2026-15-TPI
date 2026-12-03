@@ -193,6 +193,19 @@ docker compose `
 docker compose up -d --force-recreate m5-api m6-api
 ```
 
+### 4.6. Ajustes de Keycloak para la demo
+
+Se hacen una vez sobre el realm `ds-2026-realm`. Si se borra el volumen de
+Keycloak, hay que repetirlos.
+
+| Ajuste | Por qué |
+|---|---|
+| Agregar el rol `ubicacion-be` al service account de `grupo-13` | M5 lo necesita, además de `solicitud-be`, para `GET /conductores/{id}/estado` en M3 y poder crear el viaje en M6. |
+| Agregar el client scope `m5-token` a los *default client scopes* de `m3-desarrollo` | El token de `cliente1` y de la UI debe llevar `aud: grupo-13`; si no, M5 responde `401 Token inválido`. |
+
+El resto de los roles ya viene en el realm de M1: `grupo-03` tiene
+`ubicacion-be` para M4 → M3 y `grupo-15` tiene `conductores-be` para M3 → M4.
+
 ---
 
 ## 5. Verificación
@@ -202,6 +215,7 @@ docker compose up -d --force-recreate m5-api m6-api
 | M1 Keycloak | `http://localhost:8082/realms/ds-2026-realm/.well-known/openid-configuration` |
 | M3 API | `http://localhost:8080/salud` |
 | M4 API | `http://localhost:8004/health/ready` |
+| M4 proxy (M5 → M4) | `http://localhost:8006/health/ready` |
 | M4 front | `http://localhost:3002` |
 | M5 API | `http://localhost:8005/health/ready` |
 | M6 API | `http://localhost:3006/health` |
@@ -354,6 +368,11 @@ Invoke-RestMethod `
    en un hilo del proceso y M6 publica desde su outbox en el mismo proceso. Para
    la demo hace falta un broker externo (`M5_RABBITMQ_URL` y `M6_RABBITMQ_URL`)
    o levantar el perfil `eventos` de este compose.
+8. **Adaptador M4/M5.** La imagen actual de M5 envía `Idempotency-Key`, pero la
+   imagen actual de M4 exige `idempotencyKey`; sin traducción, M4 responde `422`
+   al reservar y M5 no despacha. `m4-proxy` (Nginx) traduce ese header y M5
+   apunta a `http://m4-proxy:8080`. Se puede eliminar cuando M5 o M4 corrijan
+   el nombre del header.
 
 ---
 
@@ -394,6 +413,7 @@ docker network rm tpi-integracion
 | `compose.yml` | M1, M2, M4, M5 y M6 con sus bases y puertos. |
 | `compose.m3-m1.yml` | Override de M3 para usar M1 y unirse a la red compartida. |
 | `compose.m3-image.yml` | Usa la imagen publicada del backend de M3 en GHCR. |
+| `m4-proxy.conf` | Traduce `Idempotency-Key` (M5) a `idempotencyKey` (M4). |
 | `start.ps1` | Crea la red y levanta todo en orden. `-BuildM3` construye el backend. |
 | `stop.ps1` | Detiene los módulos y M3. |
 | `.env.example` | Variables, imágenes y puertos. |
