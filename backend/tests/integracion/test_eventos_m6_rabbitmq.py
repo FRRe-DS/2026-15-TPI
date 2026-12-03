@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import time
 from datetime import UTC, datetime
+from urllib.parse import quote
 from uuid import uuid4
 
 import pika
@@ -13,9 +14,17 @@ from app.dominio.conductor import Conductor, EstadoConductor
 from app.dominio.habilitacion import EstadoHabilitacion
 from app.infraestructura.m6.consumidor import ConsumidorEventosM6
 from app.infraestructura.repositorios.sql_unidad_de_trabajo import SqlUnidadDeTrabajo
-from testcontainers.rabbitmq import RabbitMqContainer
+from testcontainers.community.rabbitmq import RabbitMqContainer
 
 pytestmark = pytest.mark.integration
+
+
+def _url_amqp(rabbit: RabbitMqContainer) -> str:
+    parametros = rabbit.get_connection_params()
+    usuario = quote(parametros.credentials.username, safe="")
+    clave = quote(parametros.credentials.password, safe="")
+    vhost = quote(parametros.virtual_host, safe="")
+    return f"amqp://{usuario}:{clave}@{parametros.host}:{parametros.port}/{vhost}"
 
 
 def _esperar(condicion, timeout=10.0):
@@ -80,7 +89,7 @@ def test_consumidor_m6_con_rabbitmq_real_deduplica_y_aplica(fabrica_sesiones, se
     event_completed = str(uuid4())
 
     with RabbitMqContainer("rabbitmq:3.13-management-alpine") as rabbit:
-        url = rabbit.get_connection_url()
+        url = _url_amqp(rabbit)
         id_conductor = _sembrar_conductor_ocupado(fabrica_sesiones)
 
         def crear_caso():
