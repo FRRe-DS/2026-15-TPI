@@ -15,4 +15,8 @@ Set-Location $PSScriptRoot
 docker compose down @extra
 
 Set-Location $root
-docker compose -f docker-compose.yml -f integracion-ghcr/compose.m3-m1.yml down @extra
+docker compose `
+    -f docker-compose.yml `
+    -f integracion-ghcr/compose.m3-m1.yml `
+    -f integracion-ghcr/compose.m3-image.yml `
+    down @extra

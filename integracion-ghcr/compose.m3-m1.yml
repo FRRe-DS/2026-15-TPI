@@ -16,10 +16,19 @@ services:
       # El issuer público debe coincidir con el iss del token.
       KEYCLOAK_PUBLIC_URL: http://localhost:8082
       KEYCLOAK_REALM: ds-2026-realm
-      # El flujo confirmado es M4 -> M3 (lectura). Si querés habilitar el
-      # empuje M3 -> M4, cambiá esto por http://m4-api:8000 y configurá
-      # M1_TOKEN_URL, M1_CLIENT_ID y M1_CLIENT_SECRET en el .env de la raíz.
-      M4_BASE_URL: ""
+      # Avisos M3 -> M4. Apagados por defecto. Para prenderlos en la demo,
+      # definí en el .env de la RAÍZ (no en integracion-ghcr/.env):
+      #   M4_BASE_URL=http://m4-api:8000
+      #   M1_TOKEN_URL=http://m1-keycloak:8080/realms/ds-2026-realm/protocol/openid-connect/token
+      #   M1_CLIENT_ID=grupo-15
+      #   M1_CLIENT_SECRET=<secreto de grupo-15>
+      # El movimiento simulado se controla con SIMULACION_MOVIMIENTO_ACTIVA.
+      M4_BASE_URL: ${M4_BASE_URL:-}
+      # Defaults del entorno compartido: M3 pide el token a M1 por la red interna.
+      # M1_CLIENT_SECRET no tiene default: completalo en el .env de la raíz.
+      M1_TOKEN_URL: ${M1_TOKEN_URL:-http://m1-keycloak:8080/realms/ds-2026-realm/protocol/openid-connect/token}
+      M1_CLIENT_ID: ${M1_CLIENT_ID:-grupo-15}
+      M1_CLIENT_SECRET: ${M1_CLIENT_SECRET:-}
     networks:
       - m3
       - tpi

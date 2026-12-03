@@ -1,8 +1,8 @@
-# Integración GHCR — M1, M2, M4, M5 y M6 contra M3
+# Integración GHCR — M1, M2, M3, M4, M5 y M6
 
-Este directorio levanta **solo los módulos que no son M3**, usando las imágenes
-publicadas en GHCR. M3 se sigue levantando desde el `docker-compose.yml` de la
-raíz del repositorio.
+Este directorio levanta los módulos externos con las imágenes publicadas en
+GHCR y el **backend de M3** con su imagen publicada. El frontend de M3 se sigue
+construyendo localmente porque no está publicado en GHCR.
 
 La idea es conectar todo a una red externa común, `tpi-integracion`, para que:
 
@@ -32,8 +32,8 @@ M3 api (8080) ◄──── M4 api (8004) ◄──── M4 front (3002)
   `docker compose up`).
 - Las imágenes son públicas: no hace falta `docker login`.
 
-> La primera vez, M3 puede tardar porque construye su backend y su frontend
-> localmente. Los módulos de este compose solo se descargan de GHCR.
+> Por defecto, el backend de M3 se descarga de GHCR y solo el frontend se
+> construye localmente. Con `-BuildM3` también se construye el backend.
 
 ---
 
@@ -98,8 +98,16 @@ El `issuer` debe ser `http://localhost:8082/realms/ds-2026-realm`.
 Desde la **raíz del repo**:
 
 ```powershell
-docker compose -f docker-compose.yml -f integracion-ghcr/compose.m3-m1.yml up -d
+docker compose `
+  -f docker-compose.yml `
+  -f integracion-ghcr/compose.m3-m1.yml `
+  -f integracion-ghcr/compose.m3-image.yml `
+  up -d
 ```
+
+`compose.m3-image.yml` reemplaza el build del backend por la imagen publicada
+`ghcr.io/frre-ds/conductores-grupo15:sha-c8c3169`. Si querés construir el
+backend localmente, omití ese archivo (o usá `.\start.ps1 -BuildM3`).
 
 Esto levanta el stack normal de M3, pero la API usa `m1-keycloak` y se suma a la
 red `tpi-integracion`. El Keycloak local de M3 (`8081`) sigue arrancando porque
@@ -115,13 +123,29 @@ cd integracion-ghcr
 docker compose up -d
 ```
 
-Servicios opcionales de eventos (RabbitMQ y publicador de M2):
+Los eventos quedan **apagados por defecto**: `M5_RABBITMQ_URL` y
+`M6_RABBITMQ_URL` están vacíos. No hay Celery ni worker aparte: M5 consume en un
+hilo del propio proceso y M6 publica desde su outbox en el mismo proceso.
+
+Para la demo hay dos caminos.
+
+**Broker externo (recomendado).** Poné la misma URL en el `.env` de esta
+carpeta y no levantes el perfil `eventos`:
+
+```env
+M5_RABBITMQ_URL=amqp://usuario:clave@host-broker:5672/
+M6_RABBITMQ_URL=amqp://usuario:clave@host-broker:5672
+```
+
+M5 declara el exchange `m6.events`, la cola `m5.g13.trip.cancelled` y su
+binding; no hace falta crearlos a mano.
+
+**Broker local incluido (solo para pruebas).** Levantá el perfil `eventos` y
+apuntá las dos URLs a los servicios locales:
 
 ```powershell
 docker compose --profile eventos up -d
 ```
-
-En ese caso, definí también:
 
 ```env
 M5_RABBITMQ_URL=amqp://m5:m5@m5-rabbitmq:5672/
@@ -139,6 +163,34 @@ el volumen de MySQL (`docker compose down -v`), volvé a ejecutar el init:
 
 ```powershell
 docker compose up -d --force-recreate m5-init
+```
+
+### 4.5. Interruptores para la demo
+
+| Función | Variables | Dónde | Por defecto |
+|---|---|---|---|
+| Avisos M3 → M4 (outbox) | `M4_BASE_URL=http://m4-api:8000`, `M1_TOKEN_URL=http://m1-keycloak:8080/realms/ds-2026-realm/protocol/openid-connect/token`, `M1_CLIENT_ID=grupo-15`, `M1_CLIENT_SECRET=<secreto>` | `.env` de la raíz | apagado (`M4_BASE_URL` vacío) |
+| Movimiento simulado de ubicación | `SIMULACION_MOVIMIENTO_ACTIVA=true`, `SIMULACION_INTERVALO_SEGUNDOS=5` | `.env` de la raíz | apagado (`false`) |
+| Eventos de M6 (`m6.events`) | `M6_RABBITMQ_URL=amqp://...` | `.env` de `integracion-ghcr` | apagado (vacío) |
+| Consumo de cancelaciones en M5 | `M5_RABBITMQ_URL=amqp://...` | `.env` de `integracion-ghcr` | apagado (vacío) |
+| BFF de la UI de M3 → M5 | `M5_CLIENT_SECRET=<secreto de grupo-02>` | `.env` de la raíz | apagado (vacío) |
+
+> Los avisos y la simulación se leen del `.env` de la **raíz** porque M3 se
+> levanta desde `docker-compose.yml`. Los eventos de M5/M6 se leen del `.env`
+> de esta carpeta.
+
+Después de cambiar estas variables, recreá los contenedores afectados:
+
+```powershell
+# M3, desde la raíz
+docker compose `
+  -f docker-compose.yml `
+  -f integracion-ghcr/compose.m3-m1.yml `
+  -f integracion-ghcr/compose.m3-image.yml `
+  up -d --force-recreate api
+
+# M5/M6, desde integracion-ghcr
+docker compose up -d --force-recreate m5-api m6-api
 ```
 
 ---
@@ -298,6 +350,10 @@ Invoke-RestMethod `
    ofertas, pero `GET /conductores/{id}/estado` exige `ubicacion-be` (o
    `servicio`). Si M5 va a consultar el vehículo activo, agregá `ubicacion-be`
    al service account de `grupo-13` en Keycloak.
+7. **Eventos apagados por defecto.** No hay Celery ni worker aparte: M5 consume
+   en un hilo del proceso y M6 publica desde su outbox en el mismo proceso. Para
+   la demo hace falta un broker externo (`M5_RABBITMQ_URL` y `M6_RABBITMQ_URL`)
+   o levantar el perfil `eventos` de este compose.
 
 ---
 
@@ -310,7 +366,11 @@ docker compose down
 
 # M3
 cd ..
-docker compose -f docker-compose.yml -f integracion-ghcr/compose.m3-m1.yml down
+docker compose `
+  -f docker-compose.yml `
+  -f integracion-ghcr/compose.m3-m1.yml `
+  -f integracion-ghcr/compose.m3-image.yml `
+  down
 ```
 
 `down` conserva los volúmenes. Para borrar también los datos:
@@ -333,6 +393,7 @@ docker network rm tpi-integracion
 |---|---|
 | `compose.yml` | M1, M2, M4, M5 y M6 con sus bases y puertos. |
 | `compose.m3-m1.yml` | Override de M3 para usar M1 y unirse a la red compartida. |
-| `start.ps1` | Crea la red y levanta todo en orden. |
+| `compose.m3-image.yml` | Usa la imagen publicada del backend de M3 en GHCR. |
+| `start.ps1` | Crea la red y levanta todo en orden. `-BuildM3` construye el backend. |
 | `stop.ps1` | Detiene los módulos y M3. |
 | `.env.example` | Variables, imágenes y puertos. |

@@ -1,0 +1,29 @@
+# Usa la imagen publicada del backend de M3 en GHCR en lugar de construirla.
+#
+# Se combina con el compose de la raíz y con compose.m3-m1.yml:
+#
+#   docker compose \
+#     -f docker-compose.yml \
+#     -f integracion-ghcr/compose.m3-m1.yml \
+#     -f integracion-ghcr/compose.m3-image.yml \
+#     up -d
+#
+# El frontend de M3 no está publicado en GHCR: sigue construyéndose desde
+# ./frontend. Esta imagen cubre la API, las migraciones y el seed.
+#
+# El tag por defecto es inmutable (`sha-<commit>`). Para usar otra versión,
+# definí M3_GHCR_IMAGE en el .env de la RAÍZ, por ejemplo:
+#   M3_GHCR_IMAGE=ghcr.io/frre-ds/conductores-grupo15:sha-c8c3169
+
+services:
+  api:
+    image: ${M3_GHCR_IMAGE:-ghcr.io/frre-ds/conductores-grupo15:sha-c8c3169}
+    build: !reset null
+
+  migraciones:
+    image: ${M3_GHCR_IMAGE:-ghcr.io/frre-ds/conductores-grupo15:sha-c8c3169}
+    build: !reset null
+
+  seed:
+    image: ${M3_GHCR_IMAGE:-ghcr.io/frre-ds/conductores-grupo15:sha-c8c3169}
+    build: !reset null

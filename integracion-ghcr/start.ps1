@@ -1,10 +1,14 @@
 # Levanta M1, M3 (apuntando a M1) y los demás módulos, en orden.
+# Por defecto M3 usa la imagen publicada en GHCR para API/migraciones/seed;
+# el frontend se sigue construyendo localmente.
 # Uso:
 #   .\start.ps1
+#   .\start.ps1 -BuildM3   # construye el backend de M3 en lugar de usar GHCR
 #   .\start.ps1 -Eventos   # además levanta RabbitMQ y el publicador de M2
 
 param(
-    [switch]$Eventos
+    [switch]$Eventos,
+    [switch]$BuildM3
 )
 
 $ErrorActionPreference = "Continue"
@@ -48,9 +52,15 @@ if (-not $listo) {
     throw "M1 no respondió. Revisá 'docker compose logs m1-keycloak'."
 }
 
-# 3. M3 con el override de M1
+# 3. M3 con el override de M1 y, salvo -BuildM3, con la imagen de GHCR
 Set-Location $root
-docker compose -f docker-compose.yml -f integracion-ghcr/compose.m3-m1.yml up -d
+$m3Files = @("-f", "docker-compose.yml", "-f", "integracion-ghcr/compose.m3-m1.yml")
+if ($BuildM3) {
+    & docker compose @m3Files up -d --build
+} else {
+    $m3Files += @("-f", "integracion-ghcr/compose.m3-image.yml")
+    & docker compose @m3Files up -d
+}
 
 # 4. Resto de los módulos
 Set-Location $PSScriptRoot
