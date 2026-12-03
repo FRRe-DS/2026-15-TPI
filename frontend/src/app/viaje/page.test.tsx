@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import Page from "./page";
 import * as apiM3 from "../../lib/api";
 import * as apiM6Module from "../../lib/api.m6";
@@ -7,7 +7,6 @@ import * as aceptacionM5Module from "../../lib/aceptacionM5";
 import * as credencialM6Module from "../../lib/credencialM6";
 import { NOMBRE_COOKIE_SESION } from "../../lib/sesion";
 import type { ResultadoAccionViaje } from "../../lib/accionesViaje";
-import type { UbicacionConductorRequest } from "../../lib/tipos";
 import { MOCK_UBICACION } from "../../mocks/conductor.mock";
 import { uid } from "../../mocks/ids.mock";
 
@@ -487,7 +486,6 @@ describe("Acciones del viaje real", () => {
   afterEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllEnvs();
-    vi.unstubAllGlobals();
     refreshMock.mockClear();
   });
 
@@ -512,7 +510,7 @@ describe("Acciones del viaje real", () => {
   type AccionesViajeReales = {
     registrarLlegada: () => Promise<ResultadoAccionViaje>;
     cancelarViajeReal: (motivo: string) => Promise<ResultadoAccionViaje>;
-    completarViajeReal: (coordenadas: UbicacionConductorRequest) => Promise<ResultadoAccionViaje>;
+    completarViajeReal: () => Promise<ResultadoAccionViaje>;
   };
 
   /** Las acciones server-side se ejercitan por las props que recibe ViajeEnCurso. */
@@ -521,7 +519,7 @@ describe("Acciones del viaje real", () => {
   }
 
   it.each(["COMPLETED", "CANCELLED"] as const)(
-    "recupera un viaje %s al cargar y muestra el aviso de M3", async (estado) => {
+    "recupera un viaje %s y ofrece consultar disponibilidad", async (estado) => {
       const { buscarViaje, cargarPagina, vista, actualizar } = await abrir("IN_PROGRESS");
       vista.unmount();
       buscarViaje.mockClear()
@@ -531,8 +529,7 @@ describe("Acciones del viaje real", () => {
 
       expect(buscarViaje).toHaveBeenNthCalledWith(2, uid(201), credencial, ["COMPLETED", "CANCELLED"]);
       expect(screen.getByRole("status")).toHaveTextContent(estado === "COMPLETED" ? "Completado" : "Cancelado");
-      expect(screen.getByRole("alert")).toHaveTextContent(/disponibilidad en M3 quedó pendiente/i);
-      const volver = screen.getByRole("button", { name: /volver a solicitudes/i });
+      const volver = screen.getByRole("button", { name: /consultar disponibilidad/i });
       expect(volver).toBeEnabled();
       expect(actualizar).not.toHaveBeenCalled();
       if (estado === "COMPLETED") {
@@ -753,7 +750,7 @@ describe("Acciones del viaje real", () => {
     expect(actualizar).not.toHaveBeenCalled();
   });
 
-  it("cancela con un motivo del conductor e informa la disponibilidad pendiente", async () => {
+  it("cancela con un motivo del conductor y ofrece consultar disponibilidad", async () => {
     const { actualizar } = await abrir("DRIVER_ARRIVED");
     const cancelar = vi.spyOn(apiM6Module, "cancelarViaje").mockResolvedValue({
       datos: viajeM6({ state: "CANCELLED" }),
@@ -762,10 +759,234 @@ describe("Acciones del viaje real", () => {
     expect(boton).toBeDisabled();
     fireEvent.change(screen.getByLabelText(/motivo de cancelación/i), { target: { value: "VEHICLE_PROBLEM" } });
     fireEvent.click(boton);
-    expect(await screen.findByRole("button", { name: /volver a solicitudes/i })).toBeEnabled();
-    expect(await screen.findByRole("alert")).toHaveTextContent(/disponibilidad en M3 quedó pendiente/i);
+    expect(await screen.findByRole("button", { name: /consultar disponibilidad/i })).toBeEnabled();
     expect(cancelar).toHaveBeenCalledExactlyOnceWith(tripId, { reason: "VEHICLE_PROBLEM" }, version);
     expect(actualizar).not.toHaveBeenCalled();
+  });
+
+  const estadoM3 = {
+    id_conductor: uid(1),
+    estado: "OCUPADO" as const,
+    actualizado: "2026-12-02T12:00:00Z",
+  };
+
+  async function accionLiberar(cargarPagina: () => ReturnType<typeof Page>) {
+    const pagina = await cargarPagina();
+    const accion = pagina.props.children[1].props.liberarConductorReal;
+    expect(accion).toBeTypeOf("function");
+    return accion;
+  }
+
+  it.each(["COMPLETED", "CANCELLED"] as const)(
+    "protege otro viaje activo si M3 sigue en OCUPADO después del cierre %s", async (estado) => {
+      const { actualizar, obtener } = await abrir(estado);
+      const token = tokenVigente();
+      simularCookie(token);
+      const consultar = vi.spyOn(apiM3, "obtenerEstado").mockResolvedValue(estadoM3);
+
+      fireEvent.click(screen.getByRole("button", { name: /consultar disponibilidad/i }));
+      expect(await screen.findByRole("alert")).toHaveTextContent(/M3 todavía informa OCUPADO.*otro viaje activo/i);
+      expect(obtener).toHaveBeenCalledExactlyOnceWith(tripId, credencial);
+      expect(consultar).toHaveBeenCalledExactlyOnceWith(uid(1), { token });
+      expect(actualizar).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["DISPONIBLE", "CONECTADO", "DESCONECTADO"] as const)(
+    "no envía PATCH si M3 tiene estado %s", async (estado) => {
+      const { cargarPagina, actualizar } = await abrir("COMPLETED");
+      const accion = await accionLiberar(cargarPagina);
+      vi.spyOn(apiM3, "obtenerEstado").mockResolvedValue({ ...estadoM3, estado });
+
+      if (estado === "DISPONIBLE") await expect(accion()).resolves.toEqual({ ok: true });
+      else await expect(accion()).resolves.toMatchObject({ ok: false, error: { modulo: "M3", status: 409, mensaje: "M3 informa que el conductor todavía no está DISPONIBLE." } });
+      expect(actualizar).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["abierto", "otro conductor", "otra solicitud"] as const)(
+    "bloquea la liberación si el detalle de M6 indica %s", async (caso) => {
+      const { cargarPagina, obtener, actualizar } = await abrir("COMPLETED");
+      const accion = await accionLiberar(cargarPagina);
+      const consultar = vi.spyOn(apiM3, "obtenerEstado");
+      obtener.mockResolvedValue({ datos: viajeM6({
+        state: caso === "abierto" ? "IN_PROGRESS" : "COMPLETED",
+        driverId: caso === "otro conductor" ? uid(99) : uid(1),
+        requestId: caso === "otra solicitud" ? uid(99) : uid(201),
+      }) });
+      await expect(accion()).resolves.toMatchObject({
+        ok: false, error: { modulo: "M6", status: caso === "abierto" ? 409 : 403 },
+      });
+      expect(consultar).not.toHaveBeenCalled();
+      expect(actualizar).not.toHaveBeenCalled();
+    },
+  );
+
+  it("oculta el botón de disponibilidad mientras el viaje está activo", async () => {
+    await abrir("IN_PROGRESS");
+    expect(screen.queryByRole("button", { name: /consultar disponibilidad/i })).not.toBeInTheDocument();
+  });
+
+  it("evita envíos simultáneos y vuelve a autorizar cada reintento tras un fallo de M3", async () => {
+    const { obtener, actualizar } = await abrir("CANCELLED");
+    const consultar = vi.spyOn(apiM3, "obtenerEstado").mockResolvedValue(estadoM3);
+    let fallar!: (error: Error) => void;
+    consultar.mockImplementationOnce(() => new Promise((_resolver, rechazar) => { fallar = rechazar; }))
+      .mockResolvedValueOnce({ ...estadoM3, estado: "DISPONIBLE" });
+    const boton = screen.getByRole("button", { name: /consultar disponibilidad/i });
+    fireEvent.click(boton);
+    fireEvent.click(boton);
+    expect(boton).toBeDisabled();
+    expect(boton).toHaveAccessibleName("Consultando disponibilidad…");
+    await waitFor(() => expect(consultar).toHaveBeenCalledTimes(1));
+    fallar(new apiM3.ErrorApi(503, "Detalle privado", "SERVICE_UNAVAILABLE"));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/M3 no disponible/i);
+    expect(boton).toBeEnabled();
+
+    fireEvent.click(boton);
+    expect(await screen.findByRole("link", { name: /volver a solicitudes/i })).toBeInTheDocument();
+    expect(obtener).toHaveBeenCalledTimes(2);
+    expect(consultar).toHaveBeenCalledTimes(2);
+    expect(actualizar).not.toHaveBeenCalled();
+  });
+
+  it("respeta Retry-After al fallar la liberación", async () => {
+    const { actualizar } = await abrir("CANCELLED");
+    vi.spyOn(apiM3, "obtenerEstado").mockRejectedValue(new apiM3.ErrorApi(
+      429, "Detalle privado", "TOO_MANY_REQUESTS", 60,
+    ));
+    const boton = screen.getByRole("button", { name: /consultar disponibilidad/i });
+    fireEvent.click(boton);
+    const alerta = await screen.findByRole("alert");
+    expect(alerta).toHaveTextContent(/volver a intentar a partir de/i);
+    expect(alerta).not.toHaveTextContent(/detalle privado/i);
+    expect(boton).toBeDisabled();
+    expect(actualizar).not.toHaveBeenCalled();
+  });
+
+  const ubicacionM3 = {
+    id_conductor: uid(1),
+    latitud: -27.45,
+    longitud: -58.98,
+    fecha_act_ubic: "2026-12-02T12:00:00Z",
+  };
+
+  it("finaliza con las coordenadas consultadas en M3 y el token de sesión", async () => {
+    const { cargarPagina } = await abrir("IN_PROGRESS");
+    const pagina = await cargarPagina();
+    const token = tokenVigente();
+    simularCookie(token);
+    const consultar = vi.spyOn(apiM3, "obtenerUbicacion").mockResolvedValue(ubicacionM3);
+    const completar = vi.spyOn(apiM6Module, "completarViaje").mockResolvedValue({
+      datos: viajeM6({ state: "COMPLETED" }),
+    });
+
+    await expect(pagina.props.children[1].props.completarViajeReal())
+      .resolves.toMatchObject({ ok: true, estado: "COMPLETED" });
+    expect(consultar).toHaveBeenCalledExactlyOnceWith(uid(1), { token });
+    expect(completar).toHaveBeenCalledExactlyOnceWith(tripId, {
+      finalLatitude: ubicacionM3.latitud, finalLongitude: ubicacionM3.longitud,
+    }, version);
+  });
+
+  it.each(["latitud nula", "longitud nula", "fallo de M3", "otro conductor"] as const)(
+    "bloquea la finalización con %s", async (caso) => {
+      const { cargarPagina } = await abrir("IN_PROGRESS");
+      const pagina = await cargarPagina();
+      const consultar = vi.spyOn(apiM3, "obtenerUbicacion");
+      if (caso === "fallo de M3") consultar.mockRejectedValue(new apiM3.ErrorApi(503, "Detalle interno"));
+      else consultar.mockResolvedValue({
+        ...ubicacionM3,
+        latitud: caso === "latitud nula" ? null : ubicacionM3.latitud,
+        longitud: caso === "longitud nula" ? null : ubicacionM3.longitud,
+        id_conductor: caso === "otro conductor" ? uid(99) : uid(1),
+      });
+      const completar = vi.spyOn(apiM6Module, "completarViaje");
+
+      await expect(pagina.props.children[1].props.completarViajeReal()).resolves.toMatchObject({
+        ok: false, error: { modulo: "M3", codigo: "UBICACION_NO_DISPONIBLE" },
+      });
+      expect(consultar).toHaveBeenCalledOnce();
+      expect(completar).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["conductor", "solicitud"] as const)(
+    "verifica el %s del viaje antes de consultar ubicación", async (campo) => {
+      const { cargarPagina, obtener } = await abrir("IN_PROGRESS");
+      const pagina = await cargarPagina();
+      obtener.mockResolvedValue({
+        datos: viajeM6({
+          state: "IN_PROGRESS", [campo === "conductor" ? "driverId" : "requestId"]: uid(99),
+        }),
+      });
+      const consultar = vi.spyOn(apiM3, "obtenerUbicacion");
+      const completar = vi.spyOn(apiM6Module, "completarViaje");
+
+      await expect(pagina.props.children[1].props.completarViajeReal()).resolves.toMatchObject({
+        ok: false, error: { codigo: "VIAJE_NO_AUTORIZADO" },
+      });
+      expect(consultar).not.toHaveBeenCalled();
+      expect(completar).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["sin ubicación", "M3 503", "M3 sin conexión"] as const)(
+    "permite reintentar el cierre sin reconciliación de M6 cuando hay %s", async (caso) => {
+      const { obtener, actualizar } = await abrir("IN_PROGRESS");
+      const consultar = vi.spyOn(apiM3, "obtenerUbicacion").mockResolvedValue(ubicacionM3);
+      if (caso === "sin ubicación") {
+        consultar.mockResolvedValueOnce({ ...ubicacionM3, latitud: null });
+      } else {
+        consultar.mockRejectedValueOnce(new apiM3.ErrorApi(
+          caso === "M3 503" ? 503 : 0,
+          "No se pudo leer la ubicación.",
+        ));
+      }
+      const completar = vi.spyOn(apiM6Module, "completarViaje").mockResolvedValue({
+        datos: viajeM6({ state: "COMPLETED" }),
+      });
+
+      const boton = screen.getByRole("button", { name: /finalizar viaje/i });
+      fireEvent.click(boton);
+      expect(await screen.findByRole("alert")).toHaveTextContent(/ubicación válida en M3/i);
+      expect(completar).not.toHaveBeenCalled();
+      expect(boton).toBeEnabled();
+
+      fireEvent.click(boton);
+      expect(await screen.findByRole("button", { name: /consultar disponibilidad/i })).toBeEnabled();
+      expect(consultar).toHaveBeenCalledTimes(2);
+      expect(obtener).toHaveBeenCalledTimes(2);
+      expect(completar).toHaveBeenCalledOnce();
+      expect(actualizar).not.toHaveBeenCalled();
+    },
+  );
+
+  it("respeta Retry-After de M3 y permite finalizar directamente cuando vence", async () => {
+    const { obtener } = await abrir("IN_PROGRESS");
+    vi.useFakeTimers();
+    try {
+      vi.spyOn(apiM3, "obtenerUbicacion")
+        .mockRejectedValueOnce(new apiM3.ErrorApi(503, "Detalle interno", "SERVICE_UNAVAILABLE", 60))
+        .mockResolvedValueOnce(ubicacionM3);
+      const completar = vi.spyOn(apiM6Module, "completarViaje").mockResolvedValue({
+        datos: viajeM6({ state: "COMPLETED" }),
+      });
+
+      const boton = screen.getByRole("button", { name: /finalizar viaje/i });
+      await act(async () => { fireEvent.click(boton); });
+      expect(screen.getByRole("alert")).toHaveTextContent(/volver a intentar a partir de/i);
+      expect(boton).toBeDisabled();
+      expect(completar).not.toHaveBeenCalled();
+
+      await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+      expect(boton).toBeEnabled();
+      await act(async () => { fireEvent.click(boton); });
+      expect(completar).toHaveBeenCalledOnce();
+      expect(obtener).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it.each(["MOTIVO_FUERA_DE_LISTA", "CLIENT_NO_SHOW"])(
@@ -795,13 +1016,14 @@ describe("Acciones del viaje real", () => {
     const { pagina } = await abrir("IN_PROGRESS");
     const completar = vi.spyOn(apiM6Module, "completarViaje");
 
-    const resultado = await accionesDelViaje(pagina).completarViajeReal(
-      coordenadas as UbicacionConductorRequest,
-    );
+    vi.spyOn(apiM3, "obtenerUbicacion").mockResolvedValue({
+      ...ubicacionM3, ...(coordenadas as Partial<typeof ubicacionM3>),
+    });
+    const resultado = await accionesDelViaje(pagina).completarViajeReal();
 
     expect(resultado).toMatchObject({
       ok: false,
-      mensaje: expect.stringMatching(/ubicación válida del dispositivo/i),
+      mensaje: expect.stringMatching(/ubicación válida en M3/i),
       error: { codigo: "UBICACION_NO_DISPONIBLE" },
     });
     expect(completar).not.toHaveBeenCalled();
@@ -850,20 +1072,10 @@ describe("Acciones del viaje real", () => {
   it.each(["confirmado", "inconsistente", "error", "sin ubicación", "ubicación inválida"])(
     "procesa la finalización con resultado %s", async (caso) => {
       const { actualizar, obtener } = await abrir("IN_PROGRESS");
-      vi.stubGlobal("navigator", Object.create(navigator, {
-        geolocation: {
-          value: {
-            getCurrentPosition: (ok: PositionCallback, error: PositionErrorCallback) => {
-              if (caso === "sin ubicación") {
-                error({ code: 1, message: "Permiso denegado" } as GeolocationPositionError);
-                return;
-              }
-              const latitude = caso === "ubicación inválida" ? 91 : -27.45;
-              ok({ coords: { latitude, longitude: -58.98 } } as GeolocationPosition);
-            },
-          },
-        },
-      }));
+      vi.spyOn(apiM3, "obtenerUbicacion").mockResolvedValue({
+        ...ubicacionM3,
+        latitud: caso === "sin ubicación" ? null : caso === "ubicación inválida" ? 91 : ubicacionM3.latitud,
+      });
       const completar = vi.spyOn(apiM6Module, "completarViaje");
       if (caso === "error") completar.mockRejectedValue(new Error("M6 no disponible"));
       else completar.mockResolvedValue({ datos: viajeM6({
@@ -872,24 +1084,25 @@ describe("Acciones del viaje real", () => {
 
       expect(screen.queryByRole("button", { name: /cancelar viaje/i })).not.toBeInTheDocument();
       fireEvent.click(screen.getByRole("button", { name: /finalizar viaje/i }));
-      const alerta = await screen.findByRole("alert");
-      if (caso === "sin ubicación") {
-        expect(alerta).toHaveTextContent(/no se pudo obtener la ubicación/i);
-        expect(completar).not.toHaveBeenCalled();
-      } else if (caso === "ubicación inválida") {
-        expect(alerta).toHaveTextContent(/se necesita una ubicación válida del dispositivo/i);
+      if (caso === "sin ubicación" || caso === "ubicación inválida") {
+        const alerta = await screen.findByRole("alert");
+        expect(alerta).toHaveTextContent(/ubicación válida en M3/i);
         expect(completar).not.toHaveBeenCalled();
         expect(screen.getByRole("button", { name: /finalizar viaje/i })).toBeEnabled();
       } else {
+        if (caso === "confirmado") {
+          await screen.findByRole("button", { name: /consultar disponibilidad/i });
+        } else {
+          await screen.findByRole("alert");
+        }
         expect(completar).toHaveBeenCalledExactlyOnceWith(tripId, {
           finalLatitude: -27.45, finalLongitude: -58.98,
         }, version);
         if (caso === "confirmado") {
           expect(screen.getByRole("heading", { name: /calificá al cliente/i })).toBeInTheDocument();
-          expect(alerta).toHaveTextContent(/M6 confirmó el cierre/i);
         } else {
           expect(screen.getByRole("button", { name: /finalizar viaje/i })).toBeDisabled();
-          expect(alerta).toHaveTextContent(caso === "error" ? /M6 no disponible/i : /inconsistente/i);
+          expect(screen.getByRole("alert")).toHaveTextContent(caso === "error" ? /M6 no disponible/i : /inconsistente/i);
           obtener.mockRejectedValueOnce(new apiM6Module.ErrorM6(403, "Detalle interno", {
             codigo: "FORBIDDEN",
           }));
@@ -900,7 +1113,7 @@ describe("Acciones del viaje real", () => {
           obtener.mockResolvedValueOnce({ datos: viajeM6({ state: "COMPLETED" }) });
           fireEvent.click(screen.getByRole("button", { name: /consultar estado en M6/i }));
           await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Completado"));
-          expect(screen.getByRole("alert")).toHaveTextContent(/disponibilidad en M3 quedó pendiente/i);
+          expect(screen.getByRole("button", { name: /consultar disponibilidad/i })).toBeEnabled();
           expect(refreshMock).not.toHaveBeenCalled();
           expect(completar).toHaveBeenCalledTimes(1);
         }

@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { calcularVencimientoReintento, mensajeErrorIntegracion } from "../lib/errorIntegracion";
+import { calcularVencimientoReintento, mensajeErrorIntegracion, type ErrorIntegracion } from "../lib/errorIntegracion";
 import type {
   EstadoConductorRequest,
   EstadoOperativo,
@@ -18,7 +19,7 @@ import { idCorto } from "../lib/ids";
 import { esEstadoViajeM6, etiquetasEstadoViajeM6, motivosCancelacionConductor, puedeCancelarViajeM6, type ResultadoAccionViaje } from "../lib/accionesViaje";
 import type { EstadoViajeM6 } from "../lib/api.m6";
 import { UbicacionActual } from "./UbicacionActual";
-import type { UbicacionConductor, UbicacionConductorRequest } from "../lib/tipos";
+import type { UbicacionConductor } from "../lib/tipos";
 
 export interface ViajeInfo {
   estado_m6?: EstadoViajeM6;
@@ -51,6 +52,10 @@ export type CalificarClienteFn = (
   calificacion: CalificacionClienteRequest,
 ) => Promise<unknown> | unknown;
 
+export type ResultadoLiberacionConductor =
+  | { ok: true }
+  | { ok: false; error: ErrorIntegracion };
+
 export interface ViajeEnCursoProps {
   viaje?: ViajeDetalle | null;
   cargando?: boolean;
@@ -60,7 +65,8 @@ export interface ViajeEnCursoProps {
   consultarEstadoReal?: () => Promise<ResultadoAccionViaje>;
   registrarLlegada?: () => Promise<ResultadoAccionViaje>;
   cancelarViajeReal?: (motivo: string) => Promise<ResultadoAccionViaje>;
-  completarViajeReal?: (coordenadas: UbicacionConductorRequest) => Promise<ResultadoAccionViaje>;
+  liberarConductorReal?: () => Promise<ResultadoLiberacionConductor>;
+  completarViajeReal?: () => Promise<ResultadoAccionViaje>;
   calificarCliente?: CalificarClienteFn;
   calificarClienteReal?: (datos: DatosCalificacionCliente) => Promise<ResultadoCalificacionCliente>;
   onFinalizado?: () => void;
@@ -77,6 +83,7 @@ export function ViajeEnCurso({
   consultarEstadoReal,
   registrarLlegada,
   cancelarViajeReal,
+  liberarConductorReal,
   completarViajeReal,
   calificarCliente,
   calificarClienteReal,
@@ -92,10 +99,17 @@ export function ViajeEnCurso({
   const [bloqueoAccionHasta, setBloqueoAccionHasta] = useState<number | null>(null);
   const [bloqueoCalificacionHasta, setBloqueoCalificacionHasta] = useState<number | null>(null);
 
+  const [bloqueoLiberacionHasta, setBloqueoLiberacionHasta] = useState<number | null>(null);
+  const [liberando, setLiberando] = useState(false);
+  const liberacionEnCurso = useRef(false);
+  const [liberado, setLiberado] = useState(false);
+  const [errorLiberacion, setErrorLiberacion] = useState<string | null>(null);
+
   useEffect(() => {
     const timers = [
       [bloqueoAccionHasta, setBloqueoAccionHasta],
       [bloqueoCalificacionHasta, setBloqueoCalificacionHasta],
+      [bloqueoLiberacionHasta, setBloqueoLiberacionHasta],
     ] as const;
     const pendientes = timers.flatMap(([hasta, limpiar]) => {
       if (hasta === null) return [];
@@ -108,7 +122,7 @@ export function ViajeEnCurso({
       return [() => clearTimeout(temporizador)];
     });
     return () => pendientes.forEach((cancelar) => cancelar());
-  }, [bloqueoAccionHasta, bloqueoCalificacionHasta]);
+  }, [bloqueoAccionHasta, bloqueoCalificacionHasta, bloqueoLiberacionHasta]);
   const [etapaDemo, setEtapaDemo] = useState<EtapaViajeDemo>(etapaInicial);
   const [pasajeroSubio, setPasajeroSubio] = useState(false);
   const accionEnCurso = useRef(false);
@@ -236,26 +250,34 @@ export function ViajeEnCurso({
     }
   }
 
+  async function handleLiberarConductor() {
+    if (!cierreM6 || !liberarConductorReal || liberado || liberacionEnCurso.current ||
+      bloqueoLiberacionHasta !== null) return;
+
+    liberacionEnCurso.current = true;
+    setLiberando(true);
+    setErrorLiberacion(null);
+    try {
+      const resultado = await liberarConductorReal();
+      if (resultado.ok) {
+        setLiberado(true);
+      } else {
+        const vence = calcularVencimientoReintento(resultado.error.reintentarEnSegundos);
+        setErrorLiberacion(mensajeErrorIntegracion(resultado.error, vence));
+        setBloqueoLiberacionHasta(vence);
+      }
+    } catch {
+      setErrorLiberacion("No se pudo confirmar la disponibilidad. Podés volver a intentar.");
+    } finally {
+      liberacionEnCurso.current = false;
+      setLiberando(false);
+    }
+  }
+
   function handleCompletarViajeReal() {
     if (estadoM6 !== "IN_PROGRESS" || !completarViajeReal) return;
 
-    void enviarAccionReal(async () => {
-      const coordenadas = await new Promise<UbicacionConductorRequest | null>((resolve) => {
-        if (!navigator.geolocation) {
-          resolve(null);
-          return;
-        }
-        navigator.geolocation.getCurrentPosition(
-          ({ coords }) => resolve({ latitud: coords.latitude, longitud: coords.longitude }),
-          () => resolve(null),
-          { maximumAge: 0, timeout: 10_000 },
-        );
-      });
-      if (!coordenadas) {
-        return { ok: false, mensaje: "No se pudo obtener la ubicación del dispositivo. Revisá los permisos de ubicación e intentá de nuevo." };
-      }
-      return completarViajeReal(coordenadas);
-    });
+    void enviarAccionReal(completarViajeReal);
   }
 
   function handleRegistrarLlegada() {
@@ -531,20 +553,28 @@ export function ViajeEnCurso({
             </button>
           )}
           {finalizando && <p role="status">Procesando acción del viaje…</p>}
-          {cierreM6 && (
-            <p role="alert">
-              M6 confirmó el cierre. La disponibilidad en M3 quedó pendiente porque
-              no se puede actualizar sin riesgo para otra asignación.
-            </p>
-          )}
-          {cierreM6 && (
-            <button
-              type="button"
-              className={styles.btnCancelar}
-              onClick={() => router.push("/solicitudes")}
-            >
-              Volver a solicitudes
-            </button>
+          {cierreM6 && liberarConductorReal && (
+            liberado ? (
+              <>
+                <p role="status">M3 confirmó el estado DISPONIBLE.</p>
+                <Link className={styles.btnCancelar} href="/solicitudes">
+                  Volver a solicitudes
+                </Link>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  className={styles.btnFinalizar}
+                  disabled={liberando || bloqueoLiberacionHasta !== null}
+                  aria-busy={liberando}
+                  onClick={handleLiberarConductor}
+                >
+                  {liberando ? "Consultando disponibilidad…" : "Consultar disponibilidad"}
+                </button>
+                {errorLiberacion && <p className={styles.errorAlert} role="alert">{errorLiberacion}</p>}
+              </>
+            )
           )}
         </div>
       )}
