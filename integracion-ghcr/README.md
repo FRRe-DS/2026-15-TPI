@@ -182,7 +182,7 @@ docker compose up -d --force-recreate m5-init
 | Consumo de cancelaciones en M5 | `M5_RABBITMQ_URL=amqp://...` | `.env` de `integracion-ghcr` | apagado (vacío) |
 | BFF de la UI de M3 → M5 | `M5_CLIENT_SECRET=<secreto de grupo-02>` | `.env` de la raíz | encendido si está el secreto |
 | Aceptar/rechazar ofertas desde la UI | `M5_RESPUESTA_HABILITADA=true` | override de integración | encendido para la demo |
-| Iniciar viaje sin QR en la UI | `M6_INICIO_SIN_QR=true` | override de integración | encendido para la demo |
+| Iniciar/finalizar viaje sin QR en la UI | `M6_INICIO_SIN_QR=true` + `PERMITIR_DEMO=true` | override de integración | encendido para la demo |
 
 > Los avisos y la simulación se leen del `.env` de la **raíz** porque M3 se
 > levanta desde `docker-compose.yml`. Los eventos de M5/M6 se leen del `.env`

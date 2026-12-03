@@ -215,6 +215,12 @@ Hace `arrived` → `start` con un QR simulado → `complete` con coordenadas
 finales. La salida muestra estado `COMPLETED` y la distancia calculada
 (aproximadamente 1.5 km).
 
+> En la UI, **Actualizar estado** solo vuelve a consultar M6: no avanza el
+> viaje ni navega a otra pantalla. Para iniciar/finalizar desde la UI usá
+> **Finalizar viaje**. El override habilita `M6_INICIO_SIN_QR=true` y
+> `PERMITIR_DEMO=true` para que ese botón aparezca con el contenedor en
+> `NODE_ENV=production`.
+
 > M8 no está en este entorno: M6 usa su simulación local de QR. El token se
 > consume una sola vez, igual que en el flujo real.
 
@@ -355,6 +361,7 @@ resultado (ID y distancia), y sus coordenadas exactas se ven en la pantalla
 |---|---|---|
 | La UI vuelve a `/login` después de poner las credenciales | `KEYCLOAK_PUBLIC_URL` quedó en `8081` y la cookie se verifica contra el emisor equivocado | Recrear `frontend` con el override; debe quedar `KEYCLOAK_PUBLIC_URL=http://localhost:8082` |
 | La UI dice “La conexión con el servicio de ofertas todavía no está autorizada” | `M5_RESPUESTA_HABILITADA=false` | Recrear `frontend` con el override; debe quedar `true` |
+| Solo aparece “Actualizar estado” y no “Finalizar viaje” | Falta `PERMITIR_DEMO=true` porque el contenedor corre en `production` | Recrear `frontend` con el override |
 | M5 responde `401 Token inválido` con token de `cliente1` | El token no lleva `aud: grupo-13` | `.\demo.ps1 preparar-keycloak` y volver a pedir el token |
 | `/viaje` dice “La sesión no está autorizada para el servicio de viajes” | El token de sesión no lleva `aud: m3-bff` | `.\demo.ps1 preparar-keycloak` y volver a iniciar sesión |
 | M3 responde `403 SIN_PERMISOS` a M5 en `/estado` | Falta `ubicacion-be` en `grupo-13` | `.\demo.ps1 preparar-keycloak` (recrea M5) |
