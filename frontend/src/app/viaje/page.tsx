@@ -509,6 +509,10 @@ async function calificarClienteAction(
   }
 }
 
+function viajeCerrado(viaje: ViajeM6): boolean {
+  return viaje.state === "COMPLETED" || viaje.state === "CANCELLED";
+}
+
 export default async function Page({
   searchParams,
 }: {
@@ -576,10 +580,6 @@ export default async function Page({
         }
       }
 
-      if (!error && !ofertaActiva) {
-        error = "No hay un viaje aceptado en curso para este conductor.";
-      }
-
       if (!error && ofertaActiva && !esUuid(ofertaActiva)) {
         // #163.9: el parámetro no se usa para armar rutas si no es un UUID.
         error = "La oferta no es un identificador válido.";
@@ -612,7 +612,8 @@ export default async function Page({
             correlacion.datos, aceptada.solicitud_id, sesion.idConductor,
           )) {
             error = "El viaje todavía no está confirmado.";
-          } else {
+          } else if (oferta || !viajeCerrado(correlacion.datos)) {
+            // Desde la pestaña (sin oferta en la URL) un viaje cerrado ya no es el actual.
             viaje = viajeDesdeM6(correlacion.datos, sesion.idConductor);
           }
         }
