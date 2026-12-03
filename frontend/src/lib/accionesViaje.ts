@@ -26,6 +26,11 @@ export function esEstadoViajeM6(estado: unknown): estado is EstadoViajeM6 {
     estado === "IN_PROGRESS" || estado === "COMPLETED" || estado === "CANCELLED";
 }
 
+export interface ResultadoDisponibilidad {
+  liberado: boolean;
+  motivo?: string;
+}
+
 export type ResultadoAccionViaje =
-  | { ok: true; estado: EstadoViajeM6 }
+  | { ok: true; estado: EstadoViajeM6; disponibilidad?: ResultadoDisponibilidad }
   | { ok: false; mensaje: string; error?: ErrorIntegracion };

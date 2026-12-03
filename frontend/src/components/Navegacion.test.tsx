@@ -20,7 +20,7 @@ describe("Navegacion", () => {
     render(<Navegacion />);
 
     const pantallas = [
-      { nombre: "Conductores", ruta: "/" },
+      { nombre: "Conductores", ruta: "/conductores" },
       { nombre: "Iniciar sesión", ruta: "/login" },
       { nombre: "Estado", ruta: "/estado" },
       { nombre: "Solicitudes", ruta: "/solicitudes" },
@@ -36,7 +36,7 @@ describe("Navegacion", () => {
   });
 
   it("marca la pantalla activa", () => {
-    usePathnameMock.mockReturnValue("/");
+    usePathnameMock.mockReturnValue("/conductores");
     render(<Navegacion />);
 
     expect(screen.getByRole("link", { name: "Conductores" })).toHaveAttribute(

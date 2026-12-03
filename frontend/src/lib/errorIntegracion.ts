@@ -96,30 +96,30 @@ const mensajesPorEstado: Partial<Record<number, string>> = {
 const mensajesPorCodigo: Record<string, string> = {
   solicitud_no_disponible: "La solicitud ya no está disponible para responder esta oferta.",
   oferta_no_vigente: "La oferta ya no está vigente.",
-  M5_NO_CONECTADO: "La respuesta en M5 sigue pendiente de autorización (T002).",
-  M6_ROL_NO_AUTORIZADO: "La sesión debe tener el rol CONDUCTOR para consultar M6.",
+  M5_NO_CONECTADO: "La conexión con el servicio de ofertas todavía no está autorizada.",
+  M6_ROL_NO_AUTORIZADO: "La sesión no tiene el rol requerido para consultar el viaje.",
   OFERTA_NO_PERTENECE: "La oferta no está pendiente para este conductor.",
   VIAJE_DE_OTRO_CONDUCTOR: "El viaje correlacionado pertenece a otro conductor.",
-  M6_EMISOR_NO_CONFIGURADO: "Falta configurar el emisor de Keycloak para M6.",
-  M6_AUDIENCIA_NO_CONFIGURADA: "La integración con M6 todavía no tiene una audiencia acordada.",
-  M6_EMISOR_INVALIDO: "La sesión no fue emitida por el emisor configurado para M6.",
-  M6_AUDIENCIA_INVALIDA: "La sesión no está dirigida a M6.",
+  M6_EMISOR_NO_CONFIGURADO: "Falta configurar la autenticación del servicio de viajes.",
+  M6_AUDIENCIA_NO_CONFIGURADA: "La integración con el servicio de viajes todavía no está configurada.",
+  M6_EMISOR_INVALIDO: "La sesión no es válida para el servicio de viajes.",
+  M6_AUDIENCIA_INVALIDA: "La sesión no está autorizada para el servicio de viajes.",
   RESPUESTA_INCONSISTENTE: "La respuesta del servicio fue inconsistente. Consultá el estado antes de continuar.",
   SESION_REQUERIDA: "La sesión venció. Volvé a iniciar sesión.",
   OFERTA_NO_VERIFICADA: "No existe una oferta aceptada autorizada.",
   VIAJE_NO_AUTORIZADO: "El viaje no corresponde al conductor autenticado.",
   VIAJE_NO_CERRADO: "Podés consultar la disponibilidad cuando el viaje esté completado o cancelado.",
-  LIBERACION_NO_VERIFICABLE: "M3 todavía informa OCUPADO. Volvé a verificar la disponibilidad. Podría haber otro viaje activo.",
-  ESTADO_NO_LIBERABLE: "M3 informa que el conductor todavía no está DISPONIBLE.",
-  VIAJE_NO_CONFIRMADO: "La calificación requiere que M6 confirme el viaje como completado.",
+  LIBERACION_NO_VERIFICABLE: "Todavía no podemos confirmar tu disponibilidad. Volvé a verificar; podría haber otro viaje activo.",
+  ESTADO_NO_LIBERABLE: "Tu estado actual no permite quedar disponible.",
+  VIAJE_NO_CONFIRMADO: "La calificación requiere que el viaje esté completado.",
   CONDUCTOR_NO_HABILITADO: "El conductor debe estar habilitado y tener un vehículo activo aprobado.",
-  TRANSICION_INVALIDA: "El estado actual de M6 no permite esta acción.",
-  UBICACION_NO_DISPONIBLE: "Se necesita una ubicación válida en M3 para finalizar el viaje.",
+  TRANSICION_INVALIDA: "El estado actual del viaje no permite esta acción.",
+  UBICACION_NO_DISPONIBLE: "Se necesita una ubicación válida para finalizar el viaje.",
   MOTIVO_INVALIDO: "Elegí un motivo válido para cancelar el viaje.",
-  TRANSICION_NO_CONFIRMADA: "M6 devolvió una confirmación inconsistente. Consultá el estado del viaje.",
-  CALIFICACION_NO_CONFIRMADA: "M3 devolvió una calificación inconsistente. Podés reenviar la misma calificación.",
+  TRANSICION_NO_CONFIRMADA: "No pudimos confirmar la operación. Consultá el estado del viaje.",
+  CALIFICACION_NO_CONFIRMADA: "No pudimos confirmar la calificación. Podés reenviarla.",
   CALIFICACION_DUPLICADA: "Este viaje ya tiene una calificación distinta.",
-  CORRELACION_AMBIGUA: "M6 devolvió más de un viaje para la misma solicitud.",
+  CORRELACION_AMBIGUA: "Hay más de un viaje para la misma solicitud.",
   REASON_NOT_ALLOWED: "El motivo de cancelación no está permitido en el estado actual del viaje.",
   IDEMPOTENCY_KEY_REUSED: "La operación ya se envió con otros datos. Consultá el estado del viaje.",
   REQUEST_IN_PROGRESS: "La operación sigue en curso. Consultá el estado antes de continuar.",
@@ -163,6 +163,17 @@ export function horaDeReintento(vencimiento: number): string {
   return new Date(vencimiento).toLocaleTimeString("es-AR", {
     timeZone: "America/Argentina/Buenos_Aires", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
   });
+}
+
+/**
+ * Quita los nombres internos de los módulos (M1..M9) de los textos que ve el
+ * conductor. Los diagnósticos técnicos siguen disponibles en logs/errores.
+ */
+export function mensajeSinModulos(mensaje: string): string {
+  return mensaje
+    .replace(/\bM[1-9]\b/g, "el servicio")
+    .replace(/\s{2,}/g, " ")
+    .trim();
 }
 
 export function mensajeErrorIntegracion(error: ErrorIntegracion, vencimiento?: number | null): string {

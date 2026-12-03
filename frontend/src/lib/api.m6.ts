@@ -59,6 +59,10 @@ export interface ViajeM6 {
   driverId: string;
   originAddress?: string;
   destinationAddress?: string;
+  originLatitude?: number;
+  originLongitude?: number;
+  destinationLatitude?: number;
+  destinationLongitude?: number;
 }
 
 export interface OpcionesListarViajesM6 extends OpcionesM6 {

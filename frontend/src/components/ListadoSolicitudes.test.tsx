@@ -219,7 +219,7 @@ describe("ListadoSolicitudes con ofertas M3 3.0.1", () => {
     expect(screen.getByText("ACEPTADO")).toBeInTheDocument();
     expect(screen.queryByText("OCUPADO")).not.toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent(
-      /asignación confirmada por M5/i,
+      /asignación confirmada/i,
     );
 
     fireEvent.click(
@@ -280,7 +280,7 @@ describe("ListadoSolicitudes con ofertas M3 3.0.1", () => {
     render(<ListadoSolicitudes modoReal solicitudes={[aceptada]} reintentarActualizacion={reintentar} />);
     fireEvent.click(screen.getByRole("button", { name: /reintentar actualización/i }));
 
-    expect(await screen.findByText(/la espera hasta las .* aplica a M3/i)).toBeInTheDocument();
+    expect(await screen.findByText(/aplica a la próxima operación/i)).toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent(/demasiadas solicitudes/i);
     expect(screen.getByRole("button", { name: /reintentar actualización/i })).toBeDisabled();
     expect(pushMock).not.toHaveBeenCalled();
@@ -307,7 +307,7 @@ describe("ListadoSolicitudes con ofertas M3 3.0.1", () => {
     render(<ListadoSolicitudes modoReal solicitudes={[aceptada]} reintentarActualizacion={reintentar} />);
     fireEvent.click(screen.getByRole("button", { name: /reintentar actualización/i }));
 
-    expect(await screen.findByText(/no se pudo verificar la aceptación en m5/i)).toBeInTheDocument();
+    expect(await screen.findByText(/no se pudo verificar la aceptación/i)).toBeInTheDocument();
     expect(screen.queryByText(/sigue pendiente de verificación/i)).not.toBeInTheDocument();
   });
 
@@ -326,7 +326,7 @@ describe("ListadoSolicitudes con ofertas M3 3.0.1", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /reintentar actualización/i }));
 
-    expect(await screen.findByText(/M3 no disponible/i)).toBeInTheDocument();
+    expect(await screen.findByText(/el servicio no disponible/i)).toBeInTheDocument();
     expect(screen.getByText("ACEPTADO")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /reintentar actualización/i })).toBeEnabled();
   });
@@ -345,7 +345,7 @@ describe("ListadoSolicitudes con ofertas M3 3.0.1", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /rechazar/i }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(/M5 no disponible/i);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/el servicio no disponible/i);
     expect(screen.getByText("PENDIENTE")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /aceptar/i })).toBeEnabled();
   });

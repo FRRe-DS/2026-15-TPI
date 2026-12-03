@@ -3,7 +3,12 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { calcularVencimientoReintento, mensajeErrorIntegracion, type ErrorIntegracion } from "../lib/errorIntegracion";
+import {
+  calcularVencimientoReintento,
+  mensajeErrorIntegracion,
+  mensajeSinModulos,
+  type ErrorIntegracion,
+} from "../lib/errorIntegracion";
 import type {
   EstadoConductorRequest,
   EstadoOperativo,
@@ -52,7 +57,7 @@ export type CalificarClienteFn = (
   calificacion: CalificacionClienteRequest,
 ) => Promise<unknown> | unknown;
 
-type AccionIdempotente = "llegada" | "cancelar" | "finalizar";
+type AccionIdempotente = "llegada" | "iniciar" | "cancelar" | "finalizar";
 
 /** Clave estable para un intento lógico; el servidor la usa para deduplicar. */
 function nuevaClaveIdempotencia(accion: AccionIdempotente): string {
@@ -70,6 +75,7 @@ export interface ViajeEnCursoProps {
   viaje?: ViajeDetalle | null;
   cargando?: boolean;
   error?: string | null;
+  inicioSinQr?: boolean;
   ubicacion?: UbicacionConductor | null;
   finalizarViaje?: FinalizarViajeFn;
   consultarEstadoReal?: () => Promise<ResultadoAccionViaje>;
@@ -77,6 +83,8 @@ export interface ViajeEnCursoProps {
   cancelarViajeReal?: (motivo: string, idempotencyKey: string) => Promise<ResultadoAccionViaje>;
   liberarConductorReal?: () => Promise<ResultadoLiberacionConductor>;
   completarViajeReal?: (idempotencyKey: string) => Promise<ResultadoAccionViaje>;
+  /** Solo demo sin QR: inicia el viaje para ver el recorrido antes de cerrarlo. */
+  iniciarViajeReal?: (idempotencyKey: string) => Promise<ResultadoAccionViaje>;
   calificarCliente?: CalificarClienteFn;
   calificarClienteReal?: (datos: DatosCalificacionCliente) => Promise<ResultadoCalificacionCliente>;
   onFinalizado?: () => void;
@@ -88,6 +96,7 @@ export function ViajeEnCurso({
   viaje,
   cargando = false,
   error = null,
+  inicioSinQr = false,
   ubicacion,
   finalizarViaje,
   consultarEstadoReal,
@@ -95,6 +104,7 @@ export function ViajeEnCurso({
   cancelarViajeReal,
   liberarConductorReal,
   completarViajeReal,
+  iniciarViajeReal,
   calificarCliente,
   calificarClienteReal,
   onFinalizado,
@@ -143,6 +153,7 @@ export function ViajeEnCurso({
    */
   const clavesIdempotencia = useRef<Record<AccionIdempotente, string | null>>({
     llegada: null,
+    iniciar: null,
     cancelar: null,
     finalizar: null,
   });
@@ -164,7 +175,7 @@ export function ViajeEnCurso({
   }
 
   if (error) {
-    return <EstadoError mensaje={error} />;
+    return <EstadoError mensaje={mensajeSinModulos(error)} />;
   }
 
   if (!viaje) {
@@ -194,7 +205,8 @@ export function ViajeEnCurso({
     ? confirmacion && (
         confirmacion.estado === "COMPLETED" ||
         confirmacion.estado === "CANCELLED" ||
-        (estadoConsultado === "PENDING_ARRIVAL" && confirmacion.estado === "DRIVER_ARRIVED")
+        (estadoConsultado === "PENDING_ARRIVAL" && confirmacion.estado === "DRIVER_ARRIVED") ||
+        (estadoConsultado === "DRIVER_ARRIVED" && confirmacion.estado === "IN_PROGRESS")
       )
       ? confirmacion.estado
       : estadoConsultado
@@ -202,7 +214,7 @@ export function ViajeEnCurso({
   const bloqueadaAccionReal = finalizando || consultando || requiereConsulta || bloqueoAccionHasta !== null;
   const cierreM6 = estadoM6 === "COMPLETED" || estadoM6 === "CANCELLED";
   const etapaActual = (estadoM6 ? etiquetasEstadoViajeM6[estadoM6] : undefined) ?? (esViajeReal
-    ? "Sin confirmar en M6"
+    ? "Sin confirmar"
     : etapaDemoTexto[etapaDemo]);
   const viajeTerminado =
     modoSimulado && (etapaDemo === "completado" || etapaDemo === "cancelado");
@@ -222,7 +234,7 @@ export function ViajeEnCurso({
         return;
       }
       if (!esEstadoViajeM6(resultado.estado)) {
-        setErrorFinalizar("M6 no devolvió un estado de viaje válido.");
+        setErrorFinalizar("No pudimos actualizar el estado del viaje.");
         return;
       }
       setEstadoRecuperado(resultado.estado);
@@ -230,9 +242,9 @@ export function ViajeEnCurso({
       setErrorFinalizar(null);
       setRequiereConsulta(false);
       // La consulta ya dio un estado definitivo: el próximo intento es nuevo.
-      clavesIdempotencia.current = { llegada: null, cancelar: null, finalizar: null };
+      clavesIdempotencia.current = { llegada: null, iniciar: null, cancelar: null, finalizar: null };
     } catch {
-      setErrorFinalizar("No se pudo consultar el estado de M6. Volvé a consultar antes de operar.");
+      setErrorFinalizar("No pudimos consultar el estado del viaje. Volvé a consultar antes de operar.");
     } finally {
       consultaEnCurso.current = false;
       setConsultando(false);
@@ -281,7 +293,7 @@ export function ViajeEnCurso({
       limpiarClave(tipo);
       setEstadoRecuperado(undefined);
       setConfirmacion(resultado);
-      if (resultado.estado === "DRIVER_ARRIVED") router.refresh();
+      if (resultado.estado === "DRIVER_ARRIVED" || resultado.estado === "IN_PROGRESS") router.refresh();
     } catch {
       // Resultado incierto: se conserva la clave para el reintento.
       setRequiereConsulta(true);
@@ -317,7 +329,11 @@ export function ViajeEnCurso({
   }
 
   function handleCompletarViajeReal() {
-    if (estadoM6 !== "IN_PROGRESS" || !completarViajeReal) return;
+    const puedeFinalizar =
+      estadoM6 === "IN_PROGRESS" ||
+      (inicioSinQr &&
+        (estadoM6 === "PENDING_ARRIVAL" || estadoM6 === "DRIVER_ARRIVED"));
+    if (!puedeFinalizar || !completarViajeReal) return;
 
     // #163.5: el servidor toma la última ubicación de M3; el navegador ya no
     // envía coordenadas.
@@ -529,12 +545,12 @@ export function ViajeEnCurso({
 
       {errorFinalizar && !cierreM6 && (
         <div role="alert" className={styles.errorAlert}>
-          {errorFinalizar}
+          {mensajeSinModulos(errorFinalizar)}
         </div>
       )}
 
       {esViajeReal && !estadoM6 && (
-        <p role="alert">M6 no devolvió un estado de viaje válido.</p>
+        <p role="alert">No pudimos actualizar el estado del viaje.</p>
       )}
 
       {esViajeReal && !cierreM6 && (errorFinalizar || !estadoM6) && (
@@ -544,22 +560,35 @@ export function ViajeEnCurso({
           disabled={!consultarEstadoReal || finalizando || consultando || bloqueoAccionHasta !== null}
           onClick={consultarEstado}
         >
-          Consultar estado en M6
+          Actualizar estado
         </button>
       )}
 
       {estadoM6 && (
         <div className={styles.acciones}>
           {estadoM6 === "PENDING_ARRIVAL" && (
-            <button
-              type="button"
-              className={styles.btnDemo}
-              onClick={handleRegistrarLlegada}
-              disabled={bloqueadaAccionReal || !registrarLlegada}
-              aria-busy={finalizando}
-            >
-              {finalizando ? "Registrando llegada..." : "Registrar llegada"}
-            </button>
+            <>
+              <button
+                type="button"
+                className={styles.btnDemo}
+                onClick={handleRegistrarLlegada}
+                disabled={bloqueadaAccionReal || !registrarLlegada}
+                aria-busy={finalizando}
+              >
+                {finalizando ? "Registrando llegada..." : "Registrar llegada"}
+              </button>
+              {inicioSinQr && (
+                <button
+                  type="button"
+                  className={styles.btnFinalizar}
+                  onClick={handleCompletarViajeReal}
+                  disabled={bloqueadaAccionReal || !completarViajeReal}
+                  aria-busy={finalizando}
+                >
+                  {finalizando ? "Finalizando viaje..." : "Finalizar viaje"}
+                </button>
+              )}
+            </>
           )}
           {puedeCancelarViajeM6(estadoM6) && cancelarViajeReal && (
             <form onSubmit={(evento) => {
@@ -582,7 +611,32 @@ export function ViajeEnCurso({
           )}
           {estadoM6 === "DRIVER_ARRIVED" && (
             <>
-              <p className={styles.notaInfo}>El inicio con código QR todavía no está disponible en la app. Si el pasajero no se presenta, podés cancelar el viaje.</p>
+              {inicioSinQr && iniciarViajeReal && (
+                <button
+                  type="button"
+                  className={styles.btnDemo}
+                  onClick={() => void enviarAccionReal("iniciar", (clave) => iniciarViajeReal(clave))}
+                  disabled={bloqueadaAccionReal}
+                >
+                  Iniciar viaje
+                </button>
+              )}
+              {inicioSinQr ? (
+                <button
+                  type="button"
+                  className={styles.btnFinalizar}
+                  onClick={handleCompletarViajeReal}
+                  disabled={bloqueadaAccionReal || !completarViajeReal}
+                  aria-busy={finalizando}
+                >
+                  {finalizando ? "Finalizando viaje..." : "Finalizar viaje"}
+                </button>
+              ) : (
+                <p className={styles.notaInfo}>
+                  El inicio del viaje todavía no está disponible en la app.
+                  Si el pasajero no se presenta, podés cancelar el viaje.
+                </p>
+              )}
               <button type="button" className={styles.btnDemo} disabled={!consultarEstadoReal || finalizando || consultando || bloqueoAccionHasta !== null} onClick={consultarEstado}>
                 Actualizar estado
               </button>
@@ -602,7 +656,7 @@ export function ViajeEnCurso({
           {cierreM6 && liberarConductorReal && (
             liberado ? (
               <>
-                <p role="status">M3 confirmó el estado DISPONIBLE.</p>
+                <p role="status">Tu disponibilidad está confirmada.</p>
                 <Link className={styles.btnCancelar} href="/solicitudes">
                   Volver a solicitudes
                 </Link>
@@ -618,7 +672,11 @@ export function ViajeEnCurso({
                 >
                   {liberando ? "Consultando disponibilidad…" : "Consultar disponibilidad"}
                 </button>
-                {errorLiberacion && <p className={styles.errorAlert} role="alert">{errorLiberacion}</p>}
+                {errorLiberacion && (
+                  <p className={styles.errorAlert} role="alert">
+                    {mensajeSinModulos(errorLiberacion)}
+                  </p>
+                )}
               </>
             )
           )}
@@ -730,7 +788,7 @@ export function ViajeEnCurso({
                   </label>
                   {errorCalificacion && (
                     <div role="alert" className={styles.errorAlert}>
-                      {errorCalificacion}
+                      {mensajeSinModulos(errorCalificacion)}
                     </div>
                   )}
                   <div className={styles.accionesCalificacion}>

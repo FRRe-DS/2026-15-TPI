@@ -113,6 +113,18 @@ describe("FormularioLogin", () => {
     expect(sessionStorage.length).toBe(0);
   });
 
+  it("si el conductor está OCUPADO redirige al viaje", async () => {
+    simularEnvio(
+      respuesta(200, { idConductor: uid(1), estado: "OCUPADO" })
+    );
+
+    render(<FormularioLogin />);
+    await completarFormulario();
+
+    await waitFor(() => expect(replaceMock).toHaveBeenCalledWith("/viaje"));
+    expect(replaceMock).toHaveBeenCalledTimes(1);
+  });
+
   it("mientras envía deshabilita el formulario y avisa que está verificando", async () => {
     let resolver: (respuesta: Response) => void = () => {};
     const pendiente = new Promise<Response>((resolve) => {

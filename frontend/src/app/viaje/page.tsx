@@ -1,4 +1,5 @@
 import React from "react";
+import { randomUUID } from "node:crypto";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { normalizarError, mensajeErrorIntegracion } from "../../lib/errorIntegracion";
@@ -16,6 +17,7 @@ import {
   cancelarViaje,
   completarViaje,
   obtenerViaje,
+  iniciarViaje,
   registrarLlegada,
   type ViajeM6,
   type EstadoViajeM6,
@@ -25,7 +27,10 @@ import { ErrorM5 } from "../../lib/api.m5";
 import { esEstadoViajeM6, motivosCancelacionConductor, puedeCancelarViajeM6 } from "../../lib/accionesViaje";
 import { esUuid, mismoUuid } from "../../lib/ids";
 import { obtenerCredencialM6 } from "../../lib/credencialM6";
-import { verificarOfertaAceptadaM5 } from "../../lib/aceptacionM5";
+import {
+  buscarOfertaAceptadaM5,
+  verificarOfertaAceptadaM5,
+} from "../../lib/aceptacionM5";
 import {
   MOCK_ESTADOS_CONDUCTOR,
   MOCK_OFERTA_FALLO_M3,
@@ -45,6 +50,36 @@ export const dynamic = "force-dynamic";
 
 function usaMocks(): boolean {
   return process.env.USE_MOCK === "true";
+}
+
+/**
+ * Modo local/demo: el conductor finaliza sin escanear el QR. La app hace por
+ * detrás la llegada, el inicio y el cierre contra M6. En producción debe quedar
+ * apagado: el inicio real exige el token que valida M8.
+ */
+function inicioSinQrHabilitado(): boolean {
+  return (
+    process.env.M6_INICIO_SIN_QR === "true" &&
+    (process.env.NODE_ENV !== "production" || process.env.PERMITIR_DEMO === "true")
+  );
+}
+
+/** Distancia aproximada en km entre dos coordenadas (Haversine). */
+function distanciaKm(
+  origenLat: number,
+  origenLon: number,
+  destinoLat: number,
+  destinoLon: number,
+): number {
+  const rad = (valor: number) => (valor * Math.PI) / 180;
+  const deltaLat = rad(destinoLat - origenLat);
+  const deltaLon = rad(destinoLon - origenLon);
+  const h =
+    Math.sin(deltaLat / 2) ** 2 +
+    Math.cos(rad(origenLat)) *
+      Math.cos(rad(destinoLat)) *
+      Math.sin(deltaLon / 2) ** 2;
+  return 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
 function viajeDesdeM6(viaje: ViajeM6, idConductor: string): ViajeDetalle {
@@ -176,7 +211,7 @@ async function consultarEstadoViajeAction(ofertaId: string, tripId: string) {
 async function ejecutarAccionViaje(
   ofertaId: string,
   tripId: string,
-  accion: "llegada" | "cancelar" | "finalizar",
+  accion: "llegada" | "iniciar" | "cancelar" | "finalizar",
   motivo?: string,
   idempotencyKey?: string,
 ) {
@@ -191,9 +226,15 @@ async function ejecutarAccionViaje(
 
     const permiteAccion = accion === "llegada"
       ? viaje.state === "PENDING_ARRIVAL"
+      : accion === "iniciar"
+      ? inicioSinQrHabilitado() && viaje.state === "DRIVER_ARRIVED"
       : accion === "cancelar"
         ? puedeCancelarViajeM6(viaje.state)
-        : viaje.state === "IN_PROGRESS";
+        : inicioSinQrHabilitado()
+          ? viaje.state === "PENDING_ARRIVAL" ||
+            viaje.state === "DRIVER_ARRIVED" ||
+            viaje.state === "IN_PROGRESS"
+          : viaje.state === "IN_PROGRESS";
     if (!permiteAccion) {
       throw new ErrorApi(409, "El estado actual de M6 no permite esta acción.", "TRANSICION_INVALIDA");
     }
@@ -204,6 +245,14 @@ async function ejecutarAccionViaje(
       case "llegada":
         estadoEsperado = "DRIVER_ARRIVED";
         resultado = await registrarLlegada(tripId, opciones);
+        break;
+      case "iniciar":
+        estadoEsperado = "IN_PROGRESS";
+        resultado = await iniciarViaje(
+          tripId,
+          { verificationToken: process.env.M6_DEMO_QR_TOKEN?.trim() || randomUUID() },
+          opciones,
+        );
         break;
       case "cancelar":
         if (!motivosCancelacionConductor.some(({ valor }) => valor === motivo) ||
@@ -231,13 +280,93 @@ async function ejecutarAccionViaje(
           typeof latitud !== "number" || !Number.isFinite(latitud) || Math.abs(latitud) > 90 ||
           typeof longitud !== "number" || !Number.isFinite(longitud) || Math.abs(longitud) > 180
         ) {
-          throw new ErrorApi(409, "Se necesita una ubicación válida en M3 para finalizar el viaje.", "UBICACION_NO_DISPONIBLE");
+          throw new ErrorApi(409, "Se necesita una ubicación válida para finalizar el viaje.", "UBICACION_NO_DISPONIBLE");
         }
+
+        let viajeFinal = viaje;
+        let opcionesFinal = opciones;
+        const claveBase = idempotencyKey?.trim() || `m6:${tripId}:finalizar`;
+
+        if (inicioSinQrHabilitado()) {
+          if (viajeFinal.state === "PENDING_ARRIVAL") {
+            const llegada = await registrarLlegada(tripId, {
+              ...opcionesFinal,
+              idempotencyKey: `${claveBase}:llegada`,
+            });
+            if (
+              !correspondeAlViaje(llegada.datos, viaje.requestId, viaje.driverId) ||
+              !mismoUuid(llegada.datos.id, tripId) ||
+              llegada.datos.state !== "DRIVER_ARRIVED"
+            ) {
+              throw new ErrorApi(
+                502,
+                "No se pudo confirmar la llegada del conductor.",
+                "TRANSICION_NO_CONFIRMADA",
+              );
+            }
+            viajeFinal = llegada.datos;
+            opcionesFinal = { ...credencial, ifMatch: llegada.etag, idempotencyKey: claveBase };
+          }
+
+          if (viajeFinal.state === "DRIVER_ARRIVED") {
+            const tokenQr =
+              process.env.M6_DEMO_QR_TOKEN?.trim() || randomUUID();
+            const inicio = await iniciarViaje(
+              tripId,
+              { verificationToken: tokenQr },
+              { ...opcionesFinal, idempotencyKey: `${claveBase}:inicio` },
+            );
+            if (
+              !correspondeAlViaje(inicio.datos, viaje.requestId, viaje.driverId) ||
+              !mismoUuid(inicio.datos.id, tripId) ||
+              inicio.datos.state !== "IN_PROGRESS"
+            ) {
+              throw new ErrorApi(
+                502,
+                "No se pudo confirmar el inicio del viaje.",
+                "TRANSICION_NO_CONFIRMADA",
+              );
+            }
+            viajeFinal = inicio.datos;
+            opcionesFinal = { ...credencial, ifMatch: inicio.etag, idempotencyKey: claveBase };
+          }
+        }
+
+        if (viajeFinal.state !== "IN_PROGRESS") {
+          throw new ErrorApi(
+            409,
+            "El estado actual del viaje no permite finalizarlo.",
+            "TRANSICION_INVALIDA",
+          );
+        }
+
+        const origenLat = viajeFinal.originLatitude;
+        const origenLon = viajeFinal.originLongitude;
+        if (
+          typeof origenLat !== "number" ||
+          !Number.isFinite(origenLat) ||
+          typeof origenLon !== "number" ||
+          !Number.isFinite(origenLon)
+        ) {
+          throw new ErrorApi(
+            409,
+            "No se pudo calcular la distancia recorrida del viaje.",
+            "ORIGEN_NO_DISPONIBLE",
+          );
+        }
+
         estadoEsperado = "COMPLETED";
-        resultado = await completarViaje(tripId, {
-          finalLatitude: latitud,
-          finalLongitude: longitud,
-        }, opciones);
+        // La versión de M6 desplegada exige `distanceKm`. Se calcula desde el
+        // origen del viaje hasta la ubicación que M3 conoce del conductor.
+        const recorridoKm = Math.max(
+          0.1,
+          Math.round(distanciaKm(origenLat, origenLon, latitud, longitud) * 100) / 100,
+        );
+        resultado = await completarViaje(
+          tripId,
+          { distanceKm: recorridoKm },
+          opcionesFinal,
+        );
         break;
       }
     }
@@ -264,6 +393,15 @@ async function registrarLlegadaAction(
 ) {
   "use server";
   return ejecutarAccionViaje(ofertaId, tripId, "llegada", undefined, idempotencyKey);
+}
+
+async function iniciarViajeAction(
+  ofertaId: string,
+  tripId: string,
+  idempotencyKey: string,
+) {
+  "use server";
+  return ejecutarAccionViaje(ofertaId, tripId, "iniciar", undefined, idempotencyKey);
 }
 
 async function cancelarViajeAction(
@@ -383,6 +521,7 @@ export default async function Page({
   let viaje: ViajeDetalle | null = null;
   let ubicacion: UbicacionConductor | null | undefined;
   let error: string | null = null;
+  let ofertaActiva = oferta;
   let etapaDemo: keyof typeof MOCK_VIAJES | undefined;
 
   if (usaMocks()) {
@@ -425,32 +564,40 @@ export default async function Page({
     }
 
     try {
-      // La oferta es solo el selector que llega por URL. No se toma como
-      // prueba de aceptación: M3 no registra la respuesta de la oferta y el
-      // navegador puede modificar el query. La aceptación debe verificarse
-      // server-side contra el conductor autenticado (T002/M5).
-      if (!oferta) {
-        error =
-          "No se puede mostrar el viaje real: falta la oferta aceptada verificable. Abrí el viaje desde la oferta aceptada.";
-      } else if (!esUuid(oferta)) {
+      // La oferta es solo un selector. Si no viene por URL, se busca la
+      // aceptación activa del conductor en M5; en ambos casos se verifica
+      // server-side antes de usarla.
+      if (!ofertaActiva) {
+        try {
+          const activa = await buscarOfertaAceptadaM5(sesion.idConductor);
+          if (activa) ofertaActiva = activa.oferta_id;
+        } catch {
+          error = "No pudimos consultar tus ofertas.";
+        }
+      }
+
+      if (!error && !ofertaActiva) {
+        error = "No hay un viaje aceptado en curso para este conductor.";
+      }
+
+      if (!error && ofertaActiva && !esUuid(ofertaActiva)) {
         // #163.9: el parámetro no se usa para armar rutas si no es un UUID.
-        error =
-          "No se puede mostrar el viaje real: la oferta no es un identificador válido.";
-      } else {
+        error = "La oferta no es un identificador válido.";
+      }
+
+      if (!error && ofertaActiva) {
         const aceptada = await verificarOfertaParaViaje(
-          oferta,
+          ofertaActiva,
           sesion.idConductor,
         );
 
         if (!aceptada) {
-          error =
-            "No se puede mostrar el viaje real: no existe una oferta aceptada verificable para el conductor autenticado.";
+          error = "No hay un viaje aceptado para mostrar.";
         } else if (
-          !mismoUuid(aceptada.oferta_id, oferta) ||
+          !mismoUuid(aceptada.oferta_id, ofertaActiva) ||
           !mismoUuid(aceptada.id_conductor, sesion.idConductor)
         ) {
-          error =
-            "No se puede mostrar el viaje real: la aceptación verificada no corresponde a la oferta solicitada y al conductor autenticado.";
+          error = "La oferta aceptada no corresponde a este conductor.";
         } else {
           const credencial = obtenerCredencialM6(sesion);
           const correlacion = await buscarViajePorSolicitud(
@@ -464,19 +611,20 @@ export default async function Page({
           if (!correlacion || !correspondeAlViaje(
             correlacion.datos, aceptada.solicitud_id, sesion.idConductor,
           )) {
-            error =
-              "No se puede mostrar el viaje real: no existe una correlación autorizada y exacta entre la solicitud aceptada y un viaje de M6.";
+            error = "El viaje todavía no está confirmado.";
           } else {
             viaje = viajeDesdeM6(correlacion.datos, sesion.idConductor);
           }
         }
       }
     } catch (err: unknown) {
-      error = `No se puede mostrar el viaje real: ${mensajeErrorIntegracion(normalizarError(err, "M6"))}`;
+      error = mensajeErrorIntegracion(normalizarError(err, "M6"));
     }
   }
 
-  const viajeReal = !usaMocks() && oferta && viaje?.id_viaje ? { oferta, id: viaje.id_viaje } : null;
+  const viajeReal = !usaMocks() && ofertaActiva && viaje?.id_viaje
+    ? { oferta: ofertaActiva, id: viaje.id_viaje }
+    : null;
 
   return (
     <main style={{ padding: "2rem", fontFamily: "sans-serif" }}>
@@ -487,12 +635,13 @@ export default async function Page({
         <p style={{ color: "#666" }}>
           {usaMocks()
             ? "Recorrido simulado de llegada, inicio y cierre del viaje"
-            : "El viaje real requiere una asignación M6 correlacionada"}
+            : "Seguimiento del viaje"}
         </p>
       </header>
       <ViajeEnCurso
         viaje={viaje}
         error={error}
+        inicioSinQr={inicioSinQrHabilitado()}
         ubicacion={ubicacion}
         finalizarViaje={usaMocks() ? finalizarViajeDemoAction : undefined}
         key={viaje?.id_viaje}
@@ -501,6 +650,9 @@ export default async function Page({
           : undefined}
         registrarLlegada={viajeReal
           ? registrarLlegadaAction.bind(null, viajeReal.oferta, viajeReal.id)
+          : undefined}
+        iniciarViajeReal={viajeReal
+          ? iniciarViajeAction.bind(null, viajeReal.oferta, viajeReal.id)
           : undefined}
         cancelarViajeReal={viajeReal
           ? cancelarViajeAction.bind(null, viajeReal.oferta, viajeReal.id)

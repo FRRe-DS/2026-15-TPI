@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, screen } from "@testing-library/react";
 import Page from "./page";
-import * as apiModule from "../lib/api";
-import { MOCK_CONDUCTORES } from "../mocks/conductores.mock";
+import * as apiModule from "../../lib/api";
+import { MOCK_CONDUCTORES } from "../../mocks/conductores.mock";
 
 describe("Page con USE_MOCK", () => {
   afterEach(() => {

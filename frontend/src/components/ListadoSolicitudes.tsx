@@ -8,6 +8,7 @@ import {
   horaDeReintento,
   MAX_RETRY_AFTER_SEGUNDOS,
   mensajeErrorIntegracion,
+  mensajeSinModulos,
   type ErrorIntegracion,
 } from "../lib/errorIntegracion";
 import type {
@@ -189,7 +190,7 @@ export function ListadoSolicitudes({
       if (!guardada) return [];
       const fallo = guardada.decisionIncierta ? falloSinConfirmacion : {
         ...falloSinConfirmacion, modulo: "M5" as const,
-        mensaje: "M5 indicó una espera antes de responder la oferta.", incierto: false,
+        mensaje: "El servicio indicó una espera antes de responder la oferta.", incierto: false,
       };
       return [[solicitud.oferta_id, { ...guardada, fallo }] as const];
     });
@@ -467,7 +468,7 @@ export function ListadoSolicitudes({
 
             {actual.error_estado && (
               <p className={styles.errorAccion} role="alert">
-                {actual.error_estado}
+                {mensajeSinModulos(actual.error_estado)}
               </p>
             )}
 
@@ -483,7 +484,7 @@ export function ListadoSolicitudes({
             )}
 
             {esperaM3 != null && esperaM3 > ahora && (
-              <p>La espera hasta las {horaDeReintento(esperaM3)} aplica a {moduloEspera}.</p>
+              <p>La espera hasta las {horaDeReintento(esperaM3)} aplica a la próxima operación.</p>
             )}
 
             {actual.estado === "ACEPTADO" &&
@@ -504,7 +505,15 @@ export function ListadoSolicitudes({
 
             {(errores[actual.oferta_id] || fallo) && (
               <p className={styles.errorAccion} role="alert">
-                {errores[actual.oferta_id] ?? (fallo && mensajeErrorIntegracion(fallo.fallo, esperaIndicada ? fallo.bloqueoHasta : null))}
+                {errores[actual.oferta_id]
+                  ? mensajeSinModulos(errores[actual.oferta_id])
+                  : fallo &&
+                    mensajeSinModulos(
+                      mensajeErrorIntegracion(
+                        fallo.fallo,
+                        esperaIndicada ? fallo.bloqueoHasta : null,
+                      ),
+                    )}
               </p>
             )}
           </li>

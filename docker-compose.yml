@@ -218,6 +218,10 @@ services:
       # Gate de #163.11: la escritura real en M5 queda apagada hasta cerrar T002.
       M5_RESPUESTA_HABILITADA: ${M5_RESPUESTA_HABILITADA:-false}
       M6_API_URL: ${M6_API_URL:-}
+      # Solo local/demo: el conductor cierra el viaje sin escanear el QR de M8.
+      M6_INICIO_SIN_QR: ${M6_INICIO_SIN_QR:-false}
+      M6_DEMO_QR_TOKEN: ${M6_DEMO_QR_TOKEN:-}
+      PERMITIR_DEMO: ${PERMITIR_DEMO:-false}
       # #167: M1/M6 confirmaron m3-bff como audiencia/azp del token del conductor.
       M6_AUDIENCE: ${M6_AUDIENCE:-m3-bff}
       TEST_USER: ${M3_OPERADOR_USERNAME}
