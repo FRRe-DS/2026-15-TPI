@@ -27,17 +27,7 @@ export default async function Page() {
   }
 
   return (
-    <main
-      style={{
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        minHeight: "100vh",
-        padding: "2rem",
-        boxSizing: "border-box",
-        backgroundColor: "var(--color-bg-canvas, #f8fafc)",
-      }}
-    >
+    <main className="pantallaAcceso">
       <FormularioLogin />
     </main>
   );

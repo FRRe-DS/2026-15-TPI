@@ -1,8 +1,11 @@
 import type { UbicacionConductor } from "../lib/tipos";
+import { IlustracionRecorrido } from "./IlustracionRecorrido";
 import styles from "./UbicacionActual.module.css";
 
 interface UbicacionActualProps {
   ubicacion: UbicacionConductor | null;
+  /** Dibuja la imagen que ocupa el lugar del mapa. */
+  conIlustracion?: boolean;
 }
 
 function formatearFecha(fechaIso: string | null): string {
@@ -22,7 +25,12 @@ function formatearFecha(fechaIso: string | null): string {
   return `${dia}/${mes}/${anio} ${horas}:${minutos}:${segundos} UTC`;
 }
 
-export function UbicacionActual({ ubicacion }: UbicacionActualProps) {
+/** Seis decimales (unos 10 cm) alcanzan y entran en la tarjeta. */
+function formatearCoordenada(valor: number | null): number | null {
+  return valor === null ? null : Number(valor.toFixed(6));
+}
+
+export function UbicacionActual({ ubicacion, conIlustracion = false }: UbicacionActualProps) {
   const desconocida =
     !ubicacion || ubicacion.latitud === null || ubicacion.longitud === null;
 
@@ -32,6 +40,12 @@ export function UbicacionActual({ ubicacion }: UbicacionActualProps) {
         Ubicación actual
       </h2>
 
+      {conIlustracion && (
+        <div className={styles.ilustracion}>
+          <IlustracionRecorrido />
+        </div>
+      )}
+
       {desconocida ? (
         <p className={styles.desconocida}>Ubicación desconocida</p>
       ) : (
@@ -39,11 +53,11 @@ export function UbicacionActual({ ubicacion }: UbicacionActualProps) {
           <dl className={styles.datos}>
             <div className={styles.dato}>
               <dt className={styles.etiqueta}>Latitud</dt>
-              <dd className={styles.valor}>{ubicacion.latitud}</dd>
+              <dd className={styles.valor}>{formatearCoordenada(ubicacion.latitud)}</dd>
             </div>
             <div className={styles.dato}>
               <dt className={styles.etiqueta}>Longitud</dt>
-              <dd className={styles.valor}>{ubicacion.longitud}</dd>
+              <dd className={styles.valor}>{formatearCoordenada(ubicacion.longitud)}</dd>
             </div>
             <div className={styles.dato}>
               <dt className={styles.etiqueta}>Última actualización</dt>

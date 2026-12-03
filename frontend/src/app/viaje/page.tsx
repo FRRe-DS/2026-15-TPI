@@ -627,12 +627,12 @@ export default async function Page({
     : null;
 
   return (
-    <main style={{ padding: "2rem", fontFamily: "sans-serif" }}>
-      <header style={{ marginBottom: "2rem" }}>
-        <h1 style={{ fontSize: "1.75rem", fontWeight: "bold" }}>
+    <main className="pantalla">
+      <header className="pantallaTitulo">
+        <h1>
           Viaje en curso
         </h1>
-        <p style={{ color: "#666" }}>
+        <p>
           {usaMocks()
             ? "Recorrido simulado de llegada, inicio y cierre del viaje"
             : "Seguimiento del viaje"}
