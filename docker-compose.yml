@@ -154,6 +154,12 @@ services:
       M1_TOKEN_URL: ${M1_TOKEN_URL:-}
       M1_CLIENT_ID: ${M1_CLIENT_ID:-}
       M1_CLIENT_SECRET: ${M1_CLIENT_SECRET:-}
+      # Eventos de viaje M6: apagados mientras M6_EVENTOS_AMQP_URL esté vacía.
+      M6_EVENTOS_AMQP_URL: ${M6_EVENTOS_AMQP_URL:-}
+      M6_EVENTOS_EXCHANGE: ${M6_EVENTOS_EXCHANGE:-m6.events}
+      M6_EVENTOS_QUEUE: ${M6_EVENTOS_QUEUE:-m3.viajes}
+      M6_EVENTOS_ROUTING_KEYS: ${M6_EVENTOS_ROUTING_KEYS:-trip.created,trip.arrived,trip.started,trip.completed,trip.cancelled}
+      M6_EVENTOS_PREFETCH: ${M6_EVENTOS_PREFETCH:-20}
       # Movimiento simulado de la ubicación: apagado salvo SIMULACION_MOVIMIENTO_ACTIVA=true.
       SIMULACION_MOVIMIENTO_ACTIVA: ${SIMULACION_MOVIMIENTO_ACTIVA:-false}
       SIMULACION_INTERVALO_SEGUNDOS: ${SIMULACION_INTERVALO_SEGUNDOS:-5}

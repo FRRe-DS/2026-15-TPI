@@ -9,7 +9,7 @@ cierra una sesión en cada transacción. Los tests reemplazan estos proveedores 
 from __future__ import annotations
 
 from collections.abc import Iterator
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from functools import lru_cache
 from typing import Annotated
 
@@ -148,8 +148,16 @@ def obtener_caso_obtener_estado_conductor(
 
 def obtener_caso_obtener_ubicacion_conductor(
     uow: UnidadDeTrabajoInyectada,
+    settings: Annotated[Settings, Depends(obtener_configuracion)],
 ) -> ObtenerUbicacionConductor:
-    return ObtenerUbicacionConductor(uow)
+    return ObtenerUbicacionConductor(
+        uow,
+        RelojDelSistema(),
+        latitud_simulada=settings.UBICACION_SIMULADA_LATITUD,
+        longitud_simulada=settings.UBICACION_SIMULADA_LONGITUD,
+        avisar_a_m4=settings.integracion_m4_habilitada,
+        frescura_maxima=timedelta(seconds=max(30, settings.SIMULACION_INTERVALO_SEGUNDOS * 6)),
+    )
 
 
 def obtener_caso_actualizar_estado_conductor(

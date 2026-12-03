@@ -10,6 +10,7 @@ from app.aplicacion.puertos.repositorio_documentos import RepositorioDocumentos
 from app.aplicacion.puertos.repositorio_documentos_vehiculo import (
     RepositorioDocumentosVehiculo,
 )
+from app.aplicacion.puertos.repositorio_eventos_m6 import RepositorioEventosM6
 from app.aplicacion.puertos.repositorio_habilitaciones import (
     RepositorioHabilitaciones,
 )
@@ -29,6 +30,7 @@ class UnidadDeTrabajo(ABC):
     calificaciones: RepositorioCalificaciones
     documentos_vehiculo: RepositorioDocumentosVehiculo
     avisos_m4: RepositorioAvisosM4
+    eventos_m6: RepositorioEventosM6
 
     @abstractmethod
     def __enter__(self) -> Self:

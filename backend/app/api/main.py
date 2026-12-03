@@ -12,6 +12,7 @@ from redis import Redis
 from app.api.configuracion import obtener_configuracion
 from app.api.errores import registrar_manejadores
 from app.api.integracion_m4 import crear_trabajador_avisos_m4
+from app.api.integracion_m6 import crear_consumidor_eventos_m6
 from app.api.observabilidad import habilitada
 from app.api.rate_limit import RedisRateLimiter
 from app.api.routers import (
@@ -65,6 +66,7 @@ def crear_app(*, routers: Sequence[APIRouter] | None = None) -> FastAPI:
             for trabajador in (
                 crear_trabajador_avisos_m4(settings),
                 crear_trabajador_movimiento(settings),
+                crear_consumidor_eventos_m6(settings),
             )
             if trabajador is not None
         ]

@@ -39,6 +39,7 @@ CLAVE_DE_PRUEBA = "test-clave-no-real"
 BASE_DE_PRUEBA = "m3_test"
 
 TABLAS_DE_M3 = (
+    "evento_viaje_m6",
     "aviso_m4",
     "solicitud",
     "calificacion_cliente",
