@@ -6,7 +6,7 @@ import type { ErrorIntegracion } from "../lib/errorIntegracion";
 import { uid } from "../mocks/ids.mock";
 import { MOCK_UBICACION } from "../mocks/conductor.mock";
 import { ErrorApi } from "../lib/api";
-import { normalizarError } from "../lib/errorIntegracion";
+import { mensajeSinModulos, normalizarError } from "../lib/errorIntegracion";
 
 const { pushMock } = vi.hoisted(() => ({
   pushMock: vi.fn(),
@@ -56,11 +56,11 @@ describe("ViajeEnCurso (T727)", () => {
 
     const llegada = screen.getByRole("button", { name: /registrar llegada/i });
     await user.click(llegada);
-    expect(await screen.findByRole("alert")).toHaveTextContent(error.mensaje);
+    expect(await screen.findByRole("alert")).toHaveTextContent(mensajeSinModulos(error.mensaje));
 
     if (requiereConsulta) {
       expect(llegada).toBeDisabled();
-      await user.click(screen.getByRole("button", { name: /consultar estado en m6/i }));
+      await user.click(screen.getByRole("button", { name: /actualizar estado/i }));
       expect(consultarEstadoReal).toHaveBeenCalledOnce();
       expect(llegada).toBeEnabled();
     } else {
@@ -327,7 +327,7 @@ describe("ViajeEnCurso — flujo simulado de viaje (T016)", () => {
     await user.click(screen.getByRole("radio", { name: "5 estrellas" }));
     await user.click(screen.getByRole("button", { name: /enviar calificación/i }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("M3 no disponible");
+    expect(await screen.findByRole("alert")).toHaveTextContent(/el servicio no disponible/i);
     expect(screen.getByRole("heading", { name: /calificá al cliente/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /enviar calificación/i })).toBeEnabled();
     expect(pushMock).not.toHaveBeenCalled();
@@ -381,7 +381,7 @@ describe("ViajeEnCurso — flujo simulado de viaje (T016)", () => {
 
     await user.click(screen.getByRole("button", { name: /cancelar viaje/i }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("M3 no disponible");
+    expect(await screen.findByRole("alert")).toHaveTextContent(/el servicio no disponible/i);
     expect(screen.getByRole("status")).toHaveTextContent("Oferta aceptada");
     expect(screen.getByRole("button", { name: /registrar llegada/i })).toBeEnabled();
   });

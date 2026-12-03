@@ -47,7 +47,7 @@ async function cambiarEstadoMock(
 function transicionOcupadoADisponible(): ErrorApi {
   return new ErrorApi(
     409,
-    "No podés volver a DISPONIBLE desde la pantalla de estado: el cierre del viaje debe confirmarse en M6.",
+    "No podés volver a DISPONIBLE desde acá: primero finalizá el viaje.",
     "TRANSICION_INVALIDA"
   );
 }
