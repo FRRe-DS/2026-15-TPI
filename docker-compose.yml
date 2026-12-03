@@ -197,19 +197,29 @@ services:
     environment:
       # Se resuelven desde el servidor de Next dentro de la red de Compose.
       API_URL: http://api:8080/api/v1
+      # URL interna para pedir tokens y resolver el JWKS.
       KEYCLOAK_URL: http://keycloak:8080
+      # URL pública con la que Keycloak firma el `iss` de los tokens.
+      KEYCLOAK_PUBLIC_URL: ${KEYCLOAK_PUBLIC_URL:-http://localhost:${KEYCLOAK_PORT:-8081}}
+      # Si quedan vacíos, el BFF los deriva de las URLs y del realm configurado.
+      KEYCLOAK_ISSUER: ${KEYCLOAK_ISSUER:-}
+      KEYCLOAK_JWKS_URL: ${KEYCLOAK_JWKS_URL:-}
       KEYCLOAK_REALM: ${KEYCLOAK_REALM:-m3}
       KEYCLOAK_CLIENT_ID: ${KEYCLOAK_M3_CLIENT_ID:-m3-api}
       KEYCLOAK_CLIENT_SECRET: ${KEYCLOAK_M3_CLIENT_SECRET}
-      # Keycloak compartido de M5/M6. Puede apuntar a otra instancia que la del
-      # realm local m3; M5_KEYCLOAK_URL vacío cae a KEYCLOAK_URL.
+      # Keycloak compartido de M5/M6. M5_KEYCLOAK_URL es obligatorio y no cae a
+      # KEYCLOAK_URL: el secreto de servicio no debe viajar a otro emisor.
       M5_KEYCLOAK_URL: ${M5_KEYCLOAK_URL:-}
       M5_KEYCLOAK_REALM: ${M5_KEYCLOAK_REALM:-ds-2026-realm}
       M5_CLIENT_ID: ${M5_CLIENT_ID:-grupo-02}
       M5_CLIENT_SECRET: ${M5_CLIENT_SECRET:-}
       M5_AUDIENCE: ${M5_AUDIENCE:-grupo-13}
       M5_API_URL: ${M5_API_URL:-}
+      # Gate de #163.11: la escritura real en M5 queda apagada hasta cerrar T002.
+      M5_RESPUESTA_HABILITADA: ${M5_RESPUESTA_HABILITADA:-false}
       M6_API_URL: ${M6_API_URL:-}
+      # Sin M6_AUDIENCE la credencial de M6 queda bloqueada (#163.4).
+      M6_AUDIENCE: ${M6_AUDIENCE:-}
       TEST_USER: ${M3_OPERADOR_USERNAME}
       TEST_PASSWORD: ${M3_OPERADOR_PASSWORD}
       USE_MOCK: ${USE_MOCK:-false}

@@ -71,7 +71,7 @@ describe("obtenerCredencialM5", () => {
     expect(cuerpo.get("client_secret")).toBe("secreto-de-servicio");
   });
 
-  it("usa KEYCLOAK_URL cuando M5_KEYCLOAK_URL está vacío", async () => {
+  it("no cae a KEYCLOAK_URL si falta M5_KEYCLOAK_URL (#163.7)", async () => {
     vi.stubEnv("M5_KEYCLOAK_URL", "");
     vi.stubEnv("KEYCLOAK_URL", "http://keycloak.local:8081");
     const fetchSimulado = simularKeycloak(200, {
@@ -79,12 +79,11 @@ describe("obtenerCredencialM5", () => {
       expires_in: 300,
     });
 
-    await obtenerCredencialM5();
-
-    const [url] = fetchSimulado.mock.calls[0];
-    expect(url).toBe(
-      "http://keycloak.local:8081/realms/ds-2026-realm/protocol/openid-connect/token"
-    );
+    await expect(obtenerCredencialM5()).rejects.toMatchObject({
+      status: 503,
+      codigo: "M5_NO_CONFIGURADO",
+    });
+    expect(fetchSimulado).not.toHaveBeenCalled();
   });
 
   it("reutiliza el token de servicio hasta su vencimiento", async () => {

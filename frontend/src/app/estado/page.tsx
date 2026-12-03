@@ -7,10 +7,11 @@ import {
   obtenerConductor,
   obtenerEstado,
 } from "../../lib/api";
-import { NOMBRE_COOKIE_SESION, leerSesion } from "../../lib/sesion";
+import { mensajeErrorIntegracion, normalizarError } from "../../lib/errorIntegracion";
+import { NOMBRE_COOKIE_SESION } from "../../lib/sesion";
+import { verificarSesion } from "../../lib/sesion-verificada";
 import { MOCK_ESTADOS_CONDUCTOR } from "../../mocks/conductor.mock";
 import { MOCK_CONDUCTORES } from "../../mocks/conductores.mock";
-import { mensajeErrorIntegracion, normalizarError } from "../../lib/errorIntegracion";
 import { ControlEstado, type ResultadoCambiarEstado } from "../../components/ControlEstado";
 import type {
   ConductorConUbicacion,
@@ -62,7 +63,7 @@ async function cambiarEstado(
 
   const cookieStore = await cookies();
   const token = cookieStore.get(NOMBRE_COOKIE_SESION)?.value;
-  const sesion = leerSesion(token);
+  const sesion = await verificarSesion(token);
 
   if (!token || !sesion) {
     redirect("/login");
@@ -77,6 +78,7 @@ async function cambiarEstado(
     const estado = await actualizarEstado(sesion.idConductor, { estado: nuevoEstado }, { token });
     return { ok: true, estado };
   } catch (err) {
+    // #163.10: no se propaga el mensaje crudo de M3 a la pantalla.
     return { ok: false, error: normalizarError(err, "M3") };
   }
 }
@@ -96,7 +98,7 @@ export default async function Page() {
   } else {
     const cookieStore = await cookies();
     const token = cookieStore.get(NOMBRE_COOKIE_SESION)?.value;
-    const sesion = leerSesion(token);
+    const sesion = await verificarSesion(token);
 
     if (!token || !sesion) {
       redirect("/login");

@@ -1,7 +1,6 @@
 // Marcador que Next resuelve a vacío en servidor y a error en cliente.
 import "server-only";
 
-import { createHash } from "node:crypto";
 import { leerRetryAfter } from "./errorIntegracion";
 
 import { esUuid } from "./ids";
@@ -9,11 +8,11 @@ import { esUuid } from "./ids";
 /**
  * Cliente HTTP aislado de M6, para usar solo desde el BFF (servidor).
  *
- * Las acciones de T017 y la correlación de T018-A reciben explícitamente el
- * token JWT de M1 con rol DRIVER: T001 (emisor, claims y obtención de la
- * credencial) sigue pendiente y no se resuelve aquí. La correlación solo usa
- * una coincidencia exacta entre requestId y solicitud_id; no elige viajes
- * arbitrariamente.
+ * Las acciones de T017 y la correlación de T018-A reciben la credencial que
+ * resuelve `obtenerCredencialM6`: la sesión ya verificada del conductor, con
+ * rol `CONDUCTOR` y emisor/audiencia de M6 validados (#163.4, #167). La
+ * correlación solo usa una coincidencia exacta entre requestId y solicitud_id;
+ * no elige viajes arbitrariamente.
  */
 export interface OpcionesM6 {
   token: string;
@@ -143,26 +142,33 @@ function exigirUuidSolicitud(solicitudId: string): string {
   return solicitudId;
 }
 
+function exigirUuidConductor(driverId: string): string {
+  if (!esUuid(driverId)) {
+    throw new ErrorM6(400, "El id del conductor no es un UUID válido.", {
+      codigo: "ID_INVALIDO",
+    });
+  }
+  return driverId;
+}
+
 /**
- * Clave por defecto cuando el llamador no coordina una: estable para el mismo
- * cuerpo y distinta si cambia, porque M6 rechaza reutilizar una clave con otro
- * cuerpo. Una clave explícita del llamador se respeta tal cual.
+ * Clave por defecto cuando el llamador no coordina una: estable por viaje y
+ * acción, y nunca derivada del cuerpo. En particular, no se hashea el
+ * `verificationToken` ni las coordenadas finales (#163.6). El cliente debe
+ * generar una clave por intento lógico y reutilizarla en los reintentos.
  */
-function claveDeAccionPorDefecto(tripId: string, accion: AccionM6, cuerpo?: unknown): string {
-  const base = `m6:${tripId}:${accion}`;
-  if (cuerpo === undefined) return base;
-  return `${base}:${createHash("sha256").update(JSON.stringify(cuerpo)).digest("base64url")}`;
+function claveDeAccionPorDefecto(tripId: string, accion: AccionM6): string {
+  return `m6:${tripId}:${accion}`;
 }
 
 function headersDeAccion(
   tripId: string,
   accion: AccionM6,
   opciones: OpcionesAccionM6,
-  cuerpo?: unknown,
 ): Record<string, string> {
   const idempotencyKey = opciones.idempotencyKey?.trim();
   const headers: Record<string, string> = {
-    "Idempotency-Key": idempotencyKey || claveDeAccionPorDefecto(tripId, accion, cuerpo),
+    "Idempotency-Key": idempotencyKey || claveDeAccionPorDefecto(tripId, accion),
   };
   if (opciones.ifMatch?.trim()) headers["If-Match"] = opciones.ifMatch;
   return headers;
@@ -388,10 +394,12 @@ export async function obtenerViaje(
  */
 export async function buscarViajePorSolicitud(
   solicitudId: string,
+  driverId: string,
   opciones: OpcionesM6,
   estados: readonly EstadoViajeM6[] = ESTADOS_ACTIVOS_M6,
 ): Promise<ResultadoM6<ViajeM6> | null> {
   const idBuscado = exigirUuidSolicitud(solicitudId).toLowerCase();
+  const conductorEsperado = exigirUuidConductor(driverId).toLowerCase();
   const idsVistos = new Set<string>();
   let pagina = 1;
   let revisados = 0;
@@ -443,6 +451,18 @@ export async function buscarViajePorSolicitud(
         );
       }
       if (String(detalle.datos.requestId).toLowerCase() !== idBuscado) continue;
+      // #163.3: la coincidencia de requestId no alcanza; el viaje tiene que
+      // pertenecer al conductor autenticado.
+      if (
+        !esUuid(detalle.datos.driverId) ||
+        detalle.datos.driverId.toLowerCase() !== conductorEsperado
+      ) {
+        throw new ErrorM6(
+          403,
+          "El viaje correlacionado pertenece a otro conductor.",
+          { codigo: "VIAJE_DE_OTRO_CONDUCTOR" },
+        );
+      }
       if (!estados.includes(detalle.datos.state)) continue;
 
       if (coincidencia !== null) {
@@ -489,7 +509,7 @@ export async function iniciarViaje(
     "POST",
     opciones,
     datos,
-    headersDeAccion(id, "start", opciones, datos)
+    headersDeAccion(id, "start", opciones)
   );
 }
 
@@ -505,7 +525,7 @@ export async function completarViaje(
     "POST",
     opciones,
     datos,
-    headersDeAccion(id, "complete", opciones, datos)
+    headersDeAccion(id, "complete", opciones)
   );
 }
 
@@ -520,6 +540,6 @@ export async function cancelarViaje(
     "POST",
     opciones,
     datos,
-    headersDeAccion(id, "cancel", opciones, datos)
+    headersDeAccion(id, "cancel", opciones)
   );
 }

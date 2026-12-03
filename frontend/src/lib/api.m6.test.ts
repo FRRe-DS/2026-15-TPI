@@ -19,6 +19,7 @@ const TOKEN = "jwt-m1-driver-token";
 const opciones = { token: TOKEN, apiUrl: API };
 const tripId = uid(77);
 const solicitudId = uid(900);
+const driverId = uid(902);
 
 function respuestaHttp(
   status: number,
@@ -197,7 +198,7 @@ describe("correlación oferta→viaje (T018-A)", () => {
       },
     ]);
 
-    const resultado = await buscarViajePorSolicitud(solicitudId, opciones);
+    const resultado = await buscarViajePorSolicitud(solicitudId, driverId, opciones);
 
     expect(resultado?.datos.id).toBe(tripId);
     expect(resultado?.datos.requestId).toBe(solicitudId);
@@ -235,7 +236,7 @@ describe("correlación oferta→viaje (T018-A)", () => {
       },
     ]);
 
-    const resultado = await buscarViajePorSolicitud(solicitudId, opciones);
+    const resultado = await buscarViajePorSolicitud(solicitudId, driverId, opciones);
 
     expect(resultado?.datos.id).toBe(tripId);
     expect(llamada(fetchSimulado, 2).url.searchParams.get("page")).toBe("2");
@@ -252,7 +253,7 @@ describe("correlación oferta→viaje (T018-A)", () => {
       },
     ]);
 
-    const resultado = await buscarViajePorSolicitud(solicitudId, opciones);
+    const resultado = await buscarViajePorSolicitud(solicitudId, driverId, opciones);
 
     expect(resultado).toBeNull();
     expect(fetchSimulado).toHaveBeenCalledTimes(1);
@@ -271,7 +272,7 @@ describe("correlación oferta→viaje (T018-A)", () => {
       },
     ]);
 
-    const resultado = await buscarViajePorSolicitud(solicitudId, opciones);
+    const resultado = await buscarViajePorSolicitud(solicitudId, driverId, opciones);
 
     expect(resultado).toBeNull();
     expect(fetchSimulado).toHaveBeenCalledTimes(2);
@@ -289,7 +290,7 @@ describe("correlación oferta→viaje (T018-A)", () => {
       },
     ]);
 
-    const resultado = await buscarViajePorSolicitud(solicitudId, opciones);
+    const resultado = await buscarViajePorSolicitud(solicitudId, driverId, opciones);
 
     expect(resultado).toBeNull();
     expect(fetchSimulado).toHaveBeenCalledTimes(2);
@@ -318,7 +319,7 @@ describe("correlación oferta→viaje (T018-A)", () => {
       },
     ]);
 
-    const resultado = await buscarViajePorSolicitud(solicitudId, opciones);
+    const resultado = await buscarViajePorSolicitud(solicitudId, driverId, opciones);
 
     expect(resultado?.datos.id).toBe(activoId);
     expect(resultado?.datos.state).toBe("IN_PROGRESS");
@@ -349,13 +350,48 @@ describe("correlación oferta→viaje (T018-A)", () => {
     ]);
 
     await expect(
-      buscarViajePorSolicitud(solicitudId, opciones)
+      buscarViajePorSolicitud(solicitudId, driverId, opciones)
     ).rejects.toMatchObject({
       name: "ErrorM6",
       status: 409,
       codigo: "CORRELACION_AMBIGUA",
     });
     expect(fetchSimulado).toHaveBeenCalledTimes(3);
+  });
+
+  it("no devuelve el viaje si el driverId no es el conductor esperado (#163.3)", async () => {
+    const fetchSimulado = responderSecuencia([
+      {
+        status: 200,
+        cuerpo: paginaViajes([resumenViaje(tripId)], 1, 100, 1),
+      },
+      {
+        status: 200,
+        cuerpo: detalleViaje(tripId, solicitudId),
+      },
+    ]);
+
+    await expect(
+      buscarViajePorSolicitud(solicitudId, uid(999), opciones)
+    ).rejects.toMatchObject({
+      name: "ErrorM6",
+      status: 403,
+      codigo: "VIAJE_DE_OTRO_CONDUCTOR",
+    });
+    expect(fetchSimulado).toHaveBeenCalledTimes(2);
+  });
+
+  it("no llama a M6 si el driverId no es un UUID", async () => {
+    const fetchSimulado = responder(200, {});
+
+    await expect(
+      buscarViajePorSolicitud(solicitudId, "no-uuid", opciones)
+    ).rejects.toMatchObject({
+      name: "ErrorM6",
+      status: 400,
+      codigo: "ID_INVALIDO",
+    });
+    expect(fetchSimulado).not.toHaveBeenCalled();
   });
 
   it("falla cerrado si una página repite un viaje ya revisado", async () => {
@@ -376,7 +412,7 @@ describe("correlación oferta→viaje (T018-A)", () => {
     ]);
 
     await expect(
-      buscarViajePorSolicitud(solicitudId, opciones)
+      buscarViajePorSolicitud(solicitudId, driverId, opciones)
     ).rejects.toMatchObject({
       name: "ErrorM6",
       status: 502,
@@ -399,7 +435,7 @@ describe("correlación oferta→viaje (T018-A)", () => {
     ]);
 
     await expect(
-      buscarViajePorSolicitud(solicitudId, opciones)
+      buscarViajePorSolicitud(solicitudId, driverId, opciones)
     ).rejects.toMatchObject({
       name: "ErrorM6",
       status: 502,
@@ -422,7 +458,7 @@ describe("correlación oferta→viaje (T018-A)", () => {
     ]);
 
     await expect(
-      buscarViajePorSolicitud(solicitudId, opciones)
+      buscarViajePorSolicitud(solicitudId, driverId, opciones)
     ).rejects.toMatchObject({
       name: "ErrorM6",
       status: 502,
@@ -435,7 +471,7 @@ describe("correlación oferta→viaje (T018-A)", () => {
     const fetchSimulado = responder(200, {});
 
     await expect(
-      buscarViajePorSolicitud("../solicitudes/otra", opciones)
+      buscarViajePorSolicitud("../solicitudes/otra", driverId, opciones)
     ).rejects.toMatchObject({
       name: "ErrorM6",
       status: 400,
@@ -457,7 +493,7 @@ describe("correlación oferta→viaje (T018-A)", () => {
     ]);
 
     await expect(
-      buscarViajePorSolicitud(solicitudId, opciones)
+      buscarViajePorSolicitud(solicitudId, driverId, opciones)
     ).rejects.toMatchObject({
       name: "ErrorM6",
       status: 503,
@@ -485,7 +521,7 @@ describe("acciones de M6", () => {
     expect(segunda.get("Idempotency-Key")).toBe(primera.headers.get("Idempotency-Key"));
   });
 
-  it("iniciarViaje envía {verificationToken} y una clave de idempotencia distinta por acción", async () => {
+  it("iniciarViaje no deriva la Idempotency-Key del verificationToken", async () => {
     const fetchSimulado = responder(200, { id: tripId, state: "IN_PROGRESS" });
 
     await iniciarViaje(tripId, { verificationToken: "qr-token" }, opciones);
@@ -495,7 +531,8 @@ describe("acciones de M6", () => {
     expect(init.method).toBe("POST");
     expect(headers.get("Content-Type")).toBe("application/json");
     expect(JSON.parse(init.body as string)).toEqual({ verificationToken: "qr-token" });
-    expect(headers.get("Idempotency-Key")).toMatch(new RegExp(`^m6:${tripId}:start:`));
+    // #163.6: el header no contiene ni el token ni una huella derivada del cuerpo.
+    expect(headers.get("Idempotency-Key")).toBe(`m6:${tripId}:start`);
   });
 
   it("completarViaje envía {distanceKm} y devuelve el ETag de la confirmación", async () => {
@@ -508,7 +545,7 @@ describe("acciones de M6", () => {
     const { url, headers, init } = primeraLlamada(fetchSimulado);
     expect(url.pathname).toBe(`/trips/${tripId}/complete`);
     expect(JSON.parse(init.body as string)).toEqual({ distanceKm: 12.5 });
-    expect(headers.get("Idempotency-Key")).toMatch(new RegExp(`^m6:${tripId}:complete:`));
+    expect(headers.get("Idempotency-Key")).toBe(`m6:${tripId}:complete`);
     expect(resultado.etag).toBe('"version-8"');
   });
 
@@ -552,19 +589,21 @@ describe("acciones de M6", () => {
     const { url, headers, init } = primeraLlamada(fetchSimulado);
     expect(url.pathname).toBe(`/trips/${tripId}/cancel`);
     expect(JSON.parse(init.body as string)).toEqual({ reason: "DRIVER_NO_SHOW" });
-    expect(headers.get("Idempotency-Key")).toMatch(new RegExp(`^m6:${tripId}:cancel:`));
+    expect(headers.get("Idempotency-Key")).toBe(`m6:${tripId}:cancel`);
   });
 
-  it("mantiene la clave para el mismo cuerpo y la cambia con otros datos", async () => {
+  it("la clave por defecto no cambia con el cuerpo: el cliente coordina el intento lógico", async () => {
     const fetchSimulado = responder(200, { id: tripId, state: "CANCELLED" });
-    await cancelarViaje(tripId, { reason: "VEHICLE_PROBLEM" }, opciones);
     await cancelarViaje(tripId, { reason: "VEHICLE_PROBLEM" }, opciones);
     await cancelarViaje(tripId, { reason: "OTHER" }, opciones);
     const claves = fetchSimulado.mock.calls.map(([, init]) =>
       new Headers(init.headers).get("Idempotency-Key"),
     );
-    expect(claves[0]).toBe(claves[1]);
-    expect(claves[2]).not.toBe(claves[0]);
+    // Estable por viaje + acción, nunca derivada del cuerpo (#163.6).
+    expect(claves).toEqual([
+      `m6:${tripId}:cancel`,
+      `m6:${tripId}:cancel`,
+    ]);
   });
 
   it("envía If-Match con la versión recibida cuando la acción la requiere", async () => {
@@ -695,7 +734,7 @@ describe("robustez ante respuestas malformadas de M6", () => {
     ]);
 
     await expect(
-      buscarViajePorSolicitud(solicitudId, opciones)
+      buscarViajePorSolicitud(solicitudId, driverId, opciones)
     ).rejects.toMatchObject({
       name: "ErrorM6",
       status: 502,
@@ -709,7 +748,7 @@ describe("robustez ante respuestas malformadas de M6", () => {
     ]);
 
     await expect(
-      buscarViajePorSolicitud(solicitudId, opciones)
+      buscarViajePorSolicitud(solicitudId, driverId, opciones)
     ).rejects.toMatchObject({ status: 502, codigo: "PAGINACION_INCONSISTENTE" });
     expect(fetchSimulado).toHaveBeenCalledTimes(1);
   });
@@ -721,7 +760,7 @@ describe("robustez ante respuestas malformadas de M6", () => {
     ]);
 
     await expect(
-      buscarViajePorSolicitud(solicitudId, opciones)
+      buscarViajePorSolicitud(solicitudId, driverId, opciones)
     ).rejects.toMatchObject({
       name: "ErrorM6",
       status: 502,
@@ -735,7 +774,7 @@ describe("robustez ante respuestas malformadas de M6", () => {
       { status: 200, cuerpo: detalleViaje(tripId, SOLICITUD_HEX, "DRIVER_ARRIVED") },
     ]);
 
-    const resultado = await buscarViajePorSolicitud(SOLICITUD_HEX.toUpperCase(), opciones);
+    const resultado = await buscarViajePorSolicitud(SOLICITUD_HEX.toUpperCase(), driverId, opciones);
 
     expect(resultado?.datos.id).toBe(tripId);
   });
@@ -746,7 +785,7 @@ describe("robustez ante respuestas malformadas de M6", () => {
       { status: 200, cuerpo: detalleViaje(tripId, SOLICITUD_HEX.toUpperCase(), "DRIVER_ARRIVED") },
     ]);
 
-    const resultado = await buscarViajePorSolicitud(SOLICITUD_HEX, opciones);
+    const resultado = await buscarViajePorSolicitud(SOLICITUD_HEX, driverId, opciones);
 
     expect(resultado?.datos.id).toBe(tripId);
   });

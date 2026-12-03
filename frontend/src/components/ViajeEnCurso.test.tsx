@@ -418,7 +418,7 @@ describe("Reintento de cancelación real", () => {
     fireEvent.click(cancelar);
 
     await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Cancelado"));
-    expect(cancelarViajeReal).toHaveBeenLastCalledWith("OTHER");
+    expect(cancelarViajeReal).toHaveBeenLastCalledWith("OTHER", expect.any(String));
     expect(cancelarViajeReal).toHaveBeenCalledTimes(2);
     expect(consultarEstadoReal).not.toHaveBeenCalled();
   });

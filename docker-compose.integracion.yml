@@ -42,3 +42,14 @@ services:
     depends_on:
       m1-keycloak:
         condition: service_healthy
+
+  # El frontend sigue autenticando contra el realm local `m3`, así que conserva
+  # KEYCLOAK_ISSUER/JWKS locales. Un despliegue que use el realm compartido debe
+  # sobreescribir estos valores junto con el login, sin mezclar dos issuers.
+  #   frontend:
+  #     environment:
+  #       KEYCLOAK_PUBLIC_URL: ${M1_KEYCLOAK_PUBLIC_URL:-http://localhost:8082}
+  #       KEYCLOAK_ISSUER: ${M1_KEYCLOAK_PUBLIC_URL:-http://localhost:8082}/realms/ds-2026-realm
+  #       KEYCLOAK_JWKS_URL: http://m1-keycloak:8080/realms/ds-2026-realm/protocol/openid-connect/certs
+  #       KEYCLOAK_REALM: ds-2026-realm
+  #       KEYCLOAK_CLIENT_ID: m3-desarrollo

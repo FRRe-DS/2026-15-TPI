@@ -9,6 +9,7 @@ import { NOMBRE_COOKIE_SESION } from "../../lib/sesion";
 import type { ResultadoAccionViaje } from "../../lib/accionesViaje";
 import { MOCK_UBICACION } from "../../mocks/conductor.mock";
 import { uid } from "../../mocks/ids.mock";
+import { verificarSesionDePrueba } from "../../mocks/sesionVerificada.mock";
 
 const { cookiesMock, getCookieMock, redirectMock, pushMock, refreshMock } = vi.hoisted(
   () => ({
@@ -29,6 +30,14 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: pushMock, replace: vi.fn(), refresh: refreshMock }),
 }));
 
+const { verificarSesionMock } = vi.hoisted(() => ({
+  verificarSesionMock: vi.fn(),
+}));
+
+vi.mock("../../lib/sesion-verificada", () => ({
+  verificarSesion: verificarSesionMock,
+}));
+
 function crearToken(payload: Record<string, unknown>): string {
   const parte = (objeto: unknown) =>
     Buffer.from(JSON.stringify(objeto)).toString("base64url");
@@ -47,6 +56,7 @@ function simularCookie(token: string | null) {
       : undefined,
   );
   cookiesMock.mockResolvedValue({ get: getCookieMock });
+  verificarSesionMock.mockImplementation(verificarSesionDePrueba);
 }
 
 function aceptacionVerificada(
@@ -194,6 +204,32 @@ describe("Página de Viaje (Server Component)", () => {
     );
     expect(verificarAceptacion).not.toHaveBeenCalled();
     expect(obtenerCredencial).not.toHaveBeenCalled();
+    expect(buscarViaje).not.toHaveBeenCalled();
+  });
+
+  it("rechaza una oferta que no es UUID antes de llamar a M5 (#163.9)", async () => {
+    process.env.USE_MOCK = "false";
+    simularCookie(tokenVigente());
+
+    const verificarAceptacion = vi.spyOn(
+      aceptacionM5Module,
+      "verificarOfertaAceptadaM5",
+    );
+    const buscarViaje = vi.spyOn(
+      apiM6Module,
+      "buscarViajePorSolicitud",
+    );
+
+    render(
+      await Page({
+        searchParams: Promise.resolve({ oferta: "no-uuid" }),
+      }),
+    );
+
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      /no es un identificador válido/i,
+    );
+    expect(verificarAceptacion).not.toHaveBeenCalled();
     expect(buscarViaje).not.toHaveBeenCalled();
   });
 
@@ -356,7 +392,7 @@ describe("Página de Viaje (Server Component)", () => {
     render(pagina);
 
     expect(verificarAceptacion).toHaveBeenCalledWith(uid(101), uid(1));
-    expect(buscarViaje).toHaveBeenCalledWith(uid(201), {
+    expect(buscarViaje).toHaveBeenCalledWith(uid(201), uid(1), {
       token: "jwt-m6-driver",
     });
     expect(screen.getByText(/Viaje #00009001/i)).toBeInTheDocument();
@@ -384,20 +420,21 @@ describe("Página de Viaje (Server Component)", () => {
     // Dos invocaciones independientes, con objetos de searchParams distintos:
     // la correlación se deriva del query `oferta`, no de un estado en memoria
     // que se arrastre entre renders.
+    const searchParams = { oferta: uid(101) };
     const primera = render(
-      await Page({ searchParams: Promise.resolve({ oferta: uid(101) }) }),
+      await Page({ searchParams: Promise.resolve(searchParams) }),
     );
     expect(verificarAceptacion).toHaveBeenNthCalledWith(1, uid(101), uid(1));
-    expect(buscarViaje).toHaveBeenNthCalledWith(1, uid(201), {
+    expect(buscarViaje).toHaveBeenNthCalledWith(1, uid(201), uid(1), {
       token: "jwt-m6-driver",
     });
     expect(screen.getByText(/Viaje #00009001/i)).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     primera.unmount();
 
-    render(await Page({ searchParams: Promise.resolve({ oferta: uid(101) }) }));
+    render(await Page({ searchParams: Promise.resolve(searchParams) }));
     expect(verificarAceptacion).toHaveBeenNthCalledWith(2, uid(101), uid(1));
-    expect(buscarViaje).toHaveBeenNthCalledWith(2, uid(201), {
+    expect(buscarViaje).toHaveBeenNthCalledWith(2, uid(201), uid(1), {
       token: "jwt-m6-driver",
     });
     expect(screen.getByText(/Viaje #00009001/i)).toBeInTheDocument();
@@ -501,16 +538,23 @@ describe("Acciones del viaje real", () => {
       datos: viajeM6({ state: estado }), etag: '"7"',
     });
     const actualizar = vi.spyOn(apiM3, "actualizarEstado");
+    // #163.5: la finalización toma la última ubicación de M3, no la del navegador.
+    const ubicacion = vi.spyOn(apiM3, "obtenerUbicacion").mockResolvedValue({
+      id_conductor: uid(1),
+      latitud: -27.45,
+      longitud: -58.98,
+      fecha_act_ubic: new Date().toISOString(),
+    });
     const cargarPagina = () => Page({ searchParams: Promise.resolve({ oferta: uid(101) }) });
     const pagina = await cargarPagina();
     const vista = render(pagina);
-    return { obtener, actualizar, buscarViaje, cargarPagina, pagina, vista };
+    return { obtener, actualizar, buscarViaje, ubicacion, cargarPagina, pagina, vista };
   }
 
   type AccionesViajeReales = {
-    registrarLlegada: () => Promise<ResultadoAccionViaje>;
-    cancelarViajeReal: (motivo: string) => Promise<ResultadoAccionViaje>;
-    completarViajeReal: () => Promise<ResultadoAccionViaje>;
+    registrarLlegada: (idempotencyKey?: string) => Promise<ResultadoAccionViaje>;
+    cancelarViajeReal: (motivo: string, idempotencyKey?: string) => Promise<ResultadoAccionViaje>;
+    completarViajeReal: (idempotencyKey?: string) => Promise<ResultadoAccionViaje>;
   };
 
   /** Las acciones server-side se ejercitan por las props que recibe ViajeEnCurso. */
@@ -527,7 +571,7 @@ describe("Acciones del viaje real", () => {
         .mockResolvedValueOnce({ datos: viajeM6({ state: estado }) });
       render(await cargarPagina());
 
-      expect(buscarViaje).toHaveBeenNthCalledWith(2, uid(201), credencial, ["COMPLETED", "CANCELLED"]);
+      expect(buscarViaje).toHaveBeenNthCalledWith(2, uid(201), uid(1), credencial, ["COMPLETED", "CANCELLED"]);
       expect(screen.getByRole("status")).toHaveTextContent(estado === "COMPLETED" ? "Completado" : "Cancelado");
       const volver = screen.getByRole("button", { name: /consultar disponibilidad/i });
       expect(volver).toBeEnabled();
@@ -732,7 +776,10 @@ describe("Acciones del viaje real", () => {
     fireEvent.click(boton);
     expect(await screen.findByText(/inicio con código QR todavía no está disponible/i)).toBeInTheDocument();
     expect(screen.queryByText(/esperando que M6 confirme/i)).not.toBeInTheDocument();
-    expect(llegada).toHaveBeenCalledExactlyOnceWith(tripId, version);
+    expect(llegada).toHaveBeenCalledExactlyOnceWith(tripId, {
+      ...version,
+      idempotencyKey: expect.any(String),
+    });
     expect(screen.queryByRole("button", { name: /iniciar viaje/i })).not.toBeInTheDocument();
   });
 
@@ -760,7 +807,10 @@ describe("Acciones del viaje real", () => {
     fireEvent.change(screen.getByLabelText(/motivo de cancelación/i), { target: { value: "VEHICLE_PROBLEM" } });
     fireEvent.click(boton);
     expect(await screen.findByRole("button", { name: /consultar disponibilidad/i })).toBeEnabled();
-    expect(cancelar).toHaveBeenCalledExactlyOnceWith(tripId, { reason: "VEHICLE_PROBLEM" }, version);
+    expect(cancelar).toHaveBeenCalledExactlyOnceWith(tripId, { reason: "VEHICLE_PROBLEM" }, {
+      ...version,
+      idempotencyKey: expect.any(String),
+    });
     expect(actualizar).not.toHaveBeenCalled();
   });
 
@@ -1071,8 +1121,8 @@ describe("Acciones del viaje real", () => {
 
   it.each(["confirmado", "inconsistente", "error", "sin ubicación", "ubicación inválida"])(
     "procesa la finalización con resultado %s", async (caso) => {
-      const { actualizar, obtener } = await abrir("IN_PROGRESS");
-      vi.spyOn(apiM3, "obtenerUbicacion").mockResolvedValue({
+      const { actualizar, obtener, ubicacion } = await abrir("IN_PROGRESS");
+      ubicacion.mockResolvedValue({
         ...ubicacionM3,
         latitud: caso === "sin ubicación" ? null : caso === "ubicación inválida" ? 91 : ubicacionM3.latitud,
       });
@@ -1097,7 +1147,7 @@ describe("Acciones del viaje real", () => {
         }
         expect(completar).toHaveBeenCalledExactlyOnceWith(tripId, {
           finalLatitude: -27.45, finalLongitude: -58.98,
-        }, version);
+        }, { ...version, idempotencyKey: expect.any(String) });
         if (caso === "confirmado") {
           expect(screen.getByRole("heading", { name: /calificá al cliente/i })).toBeInTheDocument();
         } else {
