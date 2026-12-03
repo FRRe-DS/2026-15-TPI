@@ -272,26 +272,6 @@ services:
     networks:
       - tpi
 
-  m5-rabbitmq:
-    image: rabbitmq:4-management
-    restart: unless-stopped
-    profiles: ["eventos"]
-    environment:
-      RABBITMQ_DEFAULT_USER: ${M5_RABBITMQ_USER:-m5}
-      RABBITMQ_DEFAULT_PASS: ${M5_RABBITMQ_PASSWORD:-m5}
-    ports:
-      - "${M5_RABBITMQ_PORT:-5673}:5672"
-      - "${M5_RABBITMQ_UI_PORT:-15673}:15672"
-    volumes:
-      - m5_rabbitmq_data:/var/lib/rabbitmq
-    healthcheck:
-      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-    networks:
-      - tpi
-
   # ---------------------------------------------------------------------------
   # M6 - Viajes y Ciclo de Vida (Grupo 12)
   # ---------------------------------------------------------------------------
@@ -491,7 +471,6 @@ volumes:
   m4_db_data:
   m4_redis_data:
   m5_mysql_data:
-  m5_rabbitmq_data:
   m6_db_data:
   m6_rabbitmq_data:
   m2_mongo_data:

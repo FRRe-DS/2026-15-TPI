@@ -141,16 +141,20 @@ M5 declara el exchange `m6.events`, la cola `m5.g13.trip.cancelled` y su
 binding; no hace falta crearlos a mano.
 
 **Broker local incluido (solo para pruebas).** Levantá el perfil `eventos` y
-apuntá las dos URLs a los servicios locales:
+apuntá **las dos** URLs al mismo broker de M6:
 
 ```powershell
 docker compose --profile eventos up -d
 ```
 
 ```env
-M5_RABBITMQ_URL=amqp://m5:m5@m5-rabbitmq:5672/
+M5_RABBITMQ_URL=amqp://m6:m6@m6-rabbitmq:5672
 M6_RABBITMQ_URL=amqp://m6:m6@m6-rabbitmq:5672
 ```
+
+> No uses dos brokers separados: M6 publica en `m6.events` y M5 tiene que
+> consumir de ese mismo broker. Por eso el compose solo trae `m6-rabbitmq` para
+> los eventos de viaje.
 
 ### 4.4. Datos de prueba de M4 (opcional)
 
