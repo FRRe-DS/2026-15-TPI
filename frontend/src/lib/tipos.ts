@@ -53,8 +53,8 @@ export type RespuestaOferta = "aceptado" | "rechazado";
 export type RespuestaSolicitud = RespuestaOferta | "ACEPTADO" | "RECHAZADO";
 
 /**
- * Cuerpo que la UI entrega a la server action. `id_conductor` es el nombre que
- * devuelve M3; la action lo traduce a `conductor_id` antes de llamar a M5.
+ * Cuerpo que la UI entrega a la acción del servidor. La acción usa la identidad
+ * de la sesión para `conductor_id` al llamar a M5.
  */
 export interface RespuestaOfertaRequest {
   solicitud_id: string;
@@ -185,7 +185,8 @@ export interface Solicitud {
   /**
    * M5 ya confirmó la aceptación pero el PATCH a M3 falló. La app mantiene la
    * asignación visible como ACEPTADO y ofrece reintentar la sincronización de
-   * M3 después de reconfirmar la aceptación en M5.
+   * M3 tras verificar por lectura que M5 mantiene la aceptación para esa oferta,
+   * solicitud y conductor.
    */
   error_estado?: string | null;
 }
@@ -197,10 +198,6 @@ export type ResultadoResponderOferta = Partial<Solicitud> &
 export type RespuestaAccionOferta = ResultadoResponderOferta |
   { fallo: ErrorIntegracion; decisionIncierta: RespuestaOferta | null };
 
-export interface RespuestaSolicitudRequest {
-  respuesta: RespuestaSolicitud;
-  hora_rta: string;
-}
 export type ResultadoConsultaOferta =
   | { estado: "ACEPTADO" | "RECHAZADO" }
   | { fallo: ErrorIntegracion };

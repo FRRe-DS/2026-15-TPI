@@ -5,7 +5,6 @@ import {
   actualizarEstado,
   obtenerUbicacion,
   listarSolicitudes,
-  responderSolicitud,
   calificarCliente,
 } from "./api";
 import { uid } from "../mocks/ids.mock";
@@ -229,28 +228,6 @@ describe("obtenerUbicacion", () => {
     });
   });
   
-  describe("responderSolicitud", () => {
-    it("hace POST a /solicitudes/{id} con respuesta y hora_rta", async () => {
-      const fetchSimulado = simularRespuesta(200, { id: uid(340), estado: "ACEPTADO" });
-      const cuerpo = { respuesta: "ACEPTADO" as const, hora_rta: "2026-11-10T18:44:10Z" };
-  
-      await responderSolicitud(uid(340), cuerpo, opciones);
-  
-      const { url, init } = primeraLlamada(fetchSimulado);
-      expect(url.pathname).toBe(`/api/v1/solicitudes/${uid(340)}`);
-      expect(init.method).toBe("POST");
-      expect(JSON.parse(init.body as string)).toEqual(cuerpo);
-    });
-  
-    it.each([409, 410])("lanza ErrorApi con el status %i y el código del servidor", async (status) => {
-      simularRespuesta(status, { codigo: "CODIGO_DE_PRUEBA", mensaje: "Mensaje de prueba" });
-  
-      await expect(
-        responderSolicitud(uid(340), { respuesta: "ACEPTADO", hora_rta: "2026-11-10T18:44:10Z" }, opciones)
-      ).rejects.toMatchObject({ name: "ErrorApi", status, codigo: "CODIGO_DE_PRUEBA" });
-    });
-  });
-  
   describe("calificarCliente", () => {
     it("envía la calificación al endpoint M3 con el cuerpo del contrato", async () => {
       const respuesta = {
@@ -373,18 +350,6 @@ describe("obtenerUbicacion", () => {
   });
 
   describe("ids que no son UUID", () => {
-    it.each(["../conductores/x/estado", "340", "a/b", ""])(
-      "no llama a la API si el id de la solicitud es %j",
-      async (id) => {
-        const fetchSimulado = simularRespuesta(200, {});
-
-        await expect(
-          responderSolicitud(id, { respuesta: "ACEPTADO", hora_rta: "2026-11-10T18:44:10Z" }, opciones)
-        ).rejects.toMatchObject({ name: "ErrorApi", status: 400, codigo: "ID_INVALIDO" });
-        expect(fetchSimulado).not.toHaveBeenCalled();
-      }
-    );
-
     it("no llama a la API si el id del conductor no es un UUID", async () => {
       const fetchSimulado = simularRespuesta(200, {});
 

@@ -2,6 +2,7 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { ControlEstado, type CambiarEstado } from "./ControlEstado";
 import { ErrorApi } from "../lib/api";
+import { normalizarError } from "../lib/errorIntegracion";
 import { MOCK_ESTADOS_CONDUCTOR } from "../mocks/conductor.mock";
 
 const { pushMock } = vi.hoisted(() => ({
@@ -117,7 +118,7 @@ describe("ControlEstado (T723)", () => {
     });
 
     it("llama a cambiarEstado con el nuevo estado al presionar un botón", async () => {
-      const cambiarEstado = vi.fn<CambiarEstado>().mockResolvedValue(undefined);
+      const cambiarEstado = vi.fn<CambiarEstado>().mockResolvedValue({ ok: true, estado: MOCK_ESTADOS_CONDUCTOR.CONECTADO });
       render(
         <ControlEstado estado="DESCONECTADO" cambiarEstado={cambiarEstado} />
       );
@@ -133,7 +134,7 @@ describe("ControlEstado (T723)", () => {
     it("actualiza el estado actual tras un cambio exitoso", async () => {
       const cambiarEstado = vi
         .fn<CambiarEstado>()
-        .mockResolvedValue(MOCK_ESTADOS_CONDUCTOR.DISPONIBLE);
+        .mockResolvedValue({ ok: true, estado: MOCK_ESTADOS_CONDUCTOR.DISPONIBLE });
 
       render(
         <ControlEstado estado="CONECTADO" cambiarEstado={cambiarEstado} />
@@ -155,7 +156,7 @@ describe("ControlEstado (T723)", () => {
     it("al ponerse disponible continúa a las solicitudes", async () => {
       const cambiarEstado = vi
         .fn<CambiarEstado>()
-        .mockResolvedValue(MOCK_ESTADOS_CONDUCTOR.DISPONIBLE);
+        .mockResolvedValue({ ok: true, estado: MOCK_ESTADOS_CONDUCTOR.DISPONIBLE });
 
       render(
         <ControlEstado estado="CONECTADO" cambiarEstado={cambiarEstado} />
@@ -178,7 +179,7 @@ describe("ControlEstado (T723)", () => {
       );
       const cambiarEstado = vi
         .fn<CambiarEstado>()
-        .mockRejectedValue(errorHabilitacion);
+        .mockResolvedValue({ ok: false, error: normalizarError(errorHabilitacion, "M3") });
 
       render(
         <ControlEstado estado="CONECTADO" cambiarEstado={cambiarEstado} />
@@ -195,7 +196,7 @@ describe("ControlEstado (T723)", () => {
       expect(alerta).toHaveTextContent("CONDUCTOR_NO_HABILITADO");
       expect(alerta).toHaveTextContent("422");
       expect(alerta).toHaveTextContent(
-        "El conductor no cuenta con habilitación vigente"
+        /habilitado.*vehículo activo/i
       );
 
       // El estado debe permanecer en CONECTADO, sin avanzar a DISPONIBLE
@@ -216,8 +217,8 @@ describe("ControlEstado (T723)", () => {
     });
 
     it("muestra indicador de carga y deshabilita botones mientras se guarda el nuevo estado", async () => {
-      let resolverPromesa!: (valor: void) => void;
-      const promesaBloqueada = new Promise<void>((resolve) => {
+      let resolverPromesa!: (valor: Awaited<ReturnType<CambiarEstado>>) => void;
+      const promesaBloqueada = new Promise<Awaited<ReturnType<CambiarEstado>>>((resolve) => {
         resolverPromesa = resolve;
       });
 
@@ -249,7 +250,7 @@ describe("ControlEstado (T723)", () => {
 
       // Completamos la promesa
       await act(async () => {
-        resolverPromesa();
+        resolverPromesa({ ok: true, estado: MOCK_ESTADOS_CONDUCTOR.DESCONECTADO });
       });
 
       // El indicador de carga desaparece y los botones se reactivan
@@ -291,7 +292,8 @@ describe("ControlEstado (T723)", () => {
       const alerta = await screen.findByRole("alert");
       expect(alerta).toBeInTheDocument();
       expect(alerta).toHaveTextContent("500");
-      expect(alerta).toHaveTextContent("Error interno en el servidor.");
+      expect(alerta).toHaveTextContent(/M3 no disponible/i);
+      expect(alerta).not.toHaveTextContent("Error interno en el servidor.");
       expect(screen.getByTestId("estado-actual")).toHaveTextContent(
         "CONECTADO"
       );
@@ -309,10 +311,10 @@ describe("ControlEstado (T723)", () => {
     it("limpia el error previo si un intento posterior resulta exitoso", async () => {
       const cambiarEstado = vi
         .fn<CambiarEstado>()
-        .mockRejectedValueOnce(
-          new ErrorApi(422, "Error temporal", "CONDUCTOR_NO_HABILITADO")
-        )
-        .mockResolvedValueOnce(MOCK_ESTADOS_CONDUCTOR.DESCONECTADO);
+        .mockResolvedValueOnce({
+          ok: false, error: normalizarError(new ErrorApi(422, "Error temporal", "CONDUCTOR_NO_HABILITADO"), "M3"),
+        })
+        .mockResolvedValueOnce({ ok: true, estado: MOCK_ESTADOS_CONDUCTOR.DESCONECTADO });
 
       render(
         <ControlEstado estado="CONECTADO" cambiarEstado={cambiarEstado} />
@@ -345,4 +347,30 @@ describe("ControlEstado (T723)", () => {
       );
     });
   });
+});
+
+it.each([429, 503])("respeta Retry-After del resultado %i antes de reintentar", async (status) => {
+  vi.useFakeTimers();
+  try {
+    const codigo = status === 429 ? "TOO_MANY_REQUESTS" : "SERVICE_UNAVAILABLE";
+    const cambiarEstado = vi.fn<CambiarEstado>()
+      .mockResolvedValueOnce({ ok: false, error: normalizarError(
+        new ErrorApi(status, "Detalle privado", codigo, 60), "M3",
+      ) })
+      .mockResolvedValueOnce({ ok: true, estado: MOCK_ESTADOS_CONDUCTOR.DISPONIBLE });
+    render(<ControlEstado estado="CONECTADO" cambiarEstado={cambiarEstado} />);
+    const boton = screen.getByRole("button", { name: "DISPONIBLE" });
+    await act(async () => { fireEvent.click(boton); });
+    expect(screen.getByRole("alert")).toHaveTextContent(`${codigo} (${status})`);
+    expect(screen.getByRole("alert")).toHaveTextContent(/volver a intentar a partir de/i);
+    expect(boton).toBeDisabled();
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    expect(boton).toBeEnabled();
+    await act(async () => { fireEvent.click(boton); });
+    expect(cambiarEstado).toHaveBeenCalledTimes(2);
+    expect(pushMock).toHaveBeenCalledWith("/solicitudes");
+  } finally {
+    vi.useRealTimers();
+  }
 });

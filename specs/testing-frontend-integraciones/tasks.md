@@ -86,8 +86,8 @@
 
 **Antes de empezar**: la correlación se decide en `page.tsx:123` y `page.tsx:396`; el test de "recarga" actual no ejercita ese camino.
 
-- [ ] T926 [US3] Red: la rama `aceptada.oferta_id !== oferta` (con `uid(102)` y `oferta: uid(101)`) muestra la alerta y **no** llama a `buscarViajePorSolicitud`.
-- [ ] T927 [US3] Refactor: eliminar o renombrar el test de "recarga" de `page.test.tsx`, que llama a `Page()` dos veces con el mismo objeto, a "la correlación depende solo del query `oferta`".
+- [x] T926 [US3] Red: la rama `aceptada.oferta_id !== oferta` (con `uid(102)` y `oferta: uid(101)`) muestra la alerta y **no** llama a `buscarViajePorSolicitud`.
+- [x] T927 [US3] Refactor: eliminar o renombrar el test de "recarga" de `page.test.tsx`, que llama a `Page()` dos veces con el mismo objeto, a "la correlación depende solo del query `oferta`".
 
 **Criterio independiente**: `npm test -- src/app/viaje/page.test.tsx` pasa y el test de T926 falla si se invierte la condición.
 

@@ -1,7 +1,9 @@
-import "next/dist/compiled/server-only";
+import "server-only";
 
 import { ErrorApi } from "./api";
-import { leerPayloadToken, leerRolesRealm } from "./sesion";
+import { audienciasDelToken, leerRolesRealm } from "./jwt";
+import { leerDetalleErrorKeycloak, pedirTokenKeycloak } from "./keycloak";
+import type { OpcionesM5 } from "./api.m5";
 
 /** Cliente de servicio confirmado por M5 para M3 (repositorio Grupo 15). */
 const CLIENTE_POR_DEFECTO = "grupo-15";
@@ -12,13 +14,6 @@ const REALM_POR_DEFECTO = "ds-2026-realm";
 /** Rol que M5 exige dentro de `realm_access.roles`. */
 const ROL_SERVICIO_M5 = "SERVICIO";
 const TIEMPO_LIMITE_MS = 10_000;
-
-export interface CredencialM5 {
-  /** Token de servicio ya autorizado. Nunca se envía al navegador. */
-  token: string;
-  /** URL base opcional de M5 en el servidor; por defecto `M5_API_URL`. */
-  apiUrl?: string;
-}
 
 export interface ConfigCredencialM5 {
   keycloakUrl?: string;
@@ -96,13 +91,6 @@ function resolverApiUrl(config: ConfigCredencialM5): string | undefined {
   return config.apiUrl?.trim() || process.env.M5_API_URL?.trim() || undefined;
 }
 
-function audienciasDelToken(token: string): string[] {
-  const aud = leerPayloadToken(token)?.aud;
-  if (typeof aud === "string") return [aud];
-  if (!Array.isArray(aud)) return [];
-  return aud.filter((valor): valor is string => typeof valor === "string");
-}
-
 /**
  * Verifica que el token emitido por Keycloak sea el de servicio confirmado por
  * M5. No valida la firma: el token se acaba de obtener del emisor configurado.
@@ -127,7 +115,6 @@ async function pedirToken(
   clientId: string,
   clientSecret: string
 ): Promise<{ token: string; expiresIn: number }> {
-  const endpoint = `${keycloakUrl}/realms/${realm}/protocol/openid-connect/token`;
   const cuerpo = new URLSearchParams({
     grant_type: "client_credentials",
     client_id: clientId,
@@ -139,10 +126,7 @@ async function pedirToken(
 
   let response: Response;
   try {
-    response = await fetch(endpoint, {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: cuerpo.toString(),
+    response = await pedirTokenKeycloak(keycloakUrl, realm, cuerpo, {
       signal: controlador.signal,
       cache: "no-store",
     });
@@ -165,17 +149,7 @@ async function pedirToken(
   }
 
   if (!response.ok) {
-    let detalle = response.statusText;
-    try {
-      const datos = (await response.json()) as {
-        error?: unknown;
-        error_description?: unknown;
-      };
-      if (typeof datos.error_description === "string") detalle = datos.error_description;
-      else if (typeof datos.error === "string") detalle = datos.error;
-    } catch {
-      // Se conserva el estado HTTP.
-    }
+    const detalle = await leerDetalleErrorKeycloak(response);
     throw new ErrorApi(
       503,
       `No se pudo obtener la credencial de servicio de M5 (${response.status}): ${detalle}`,
@@ -219,7 +193,7 @@ async function pedirToken(
  */
 export async function obtenerCredencialM5(
   config: ConfigCredencialM5 = {}
-): Promise<CredencialM5> {
+): Promise<OpcionesM5> {
   const { keycloakUrl, realm, clientId, clientSecret, audience } =
     resolverConfiguracion(config);
   const clave = `${keycloakUrl}|${realm}|${clientId}|${audience}`;

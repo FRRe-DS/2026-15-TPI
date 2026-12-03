@@ -7,8 +7,6 @@ import {
 } from "./api.m5";
 import { uid } from "../mocks/ids.mock";
 
-vi.mock("next/dist/compiled/server-only", () => ({}));
-
 const M5_ORIGIN = "http://m5.test";
 const M5 = M5_ORIGIN;
 const opciones = { apiUrl: M5, token: "token-m5" };
@@ -398,6 +396,30 @@ describe("consultarOfertaAceptadaM5", () => {
       conductor_id: oferta.conductor_id,
       estado: "aceptada",
     });
+  });
+
+  it("normaliza los errores de conexión de la consulta", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("sin conexión")));
+
+    await expect(consultar()).rejects.toMatchObject({
+      status: 0, codigo: "ERROR_CONEXION", origen: "incierto",
+    });
+  });
+
+  it("aplica el timeout también al leer el cuerpo de la consulta", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("fetch", vi.fn(async (_url, { signal }: RequestInit) => ({
+      ok: true,
+      json: () => new Promise((_, reject) => {
+        signal?.addEventListener("abort", () => reject(signal.reason), { once: true });
+      }),
+    })));
+
+    const resultado = expect(consultar()).rejects.toMatchObject({
+      status: 0, codigo: "TIEMPO_AGOTADO", origen: "incierto",
+    });
+    await vi.advanceTimersByTimeAsync(10_000);
+    await resultado;
   });
 
   it("devuelve null si no hay ofertas", async () => {

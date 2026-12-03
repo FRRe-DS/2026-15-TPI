@@ -1,7 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 
-vi.mock("next/dist/compiled/server-only", () => ({}));
-
 import {
   ErrorM6,
   buscarViajePorSolicitud,
@@ -671,13 +669,12 @@ describe("errores application/problem+json de M6", () => {
     }
   );
 
-  it("propaga Retry-After de un 429 como reintentarDesde", async () => {
+  it("propaga Retry-After de un 429 como reintentarEnSegundos", async () => {
     responder(
       429,
       { detail: "Demasiadas solicitudes", code: "DEMASIADAS_SOLICITUDES" },
       { "Retry-After": "30" }
     );
-    const antes = Date.now();
 
     const error = await registrarLlegada(tripId, opciones).catch((e: unknown) => e);
 
@@ -685,8 +682,7 @@ describe("errores application/problem+json de M6", () => {
     const errorM6 = error as ErrorM6;
     expect(errorM6.status).toBe(429);
     expect(errorM6.codigo).toBe("DEMASIADAS_SOLICITUDES");
-    expect(errorM6.reintentarDesde).toBeGreaterThanOrEqual(antes + 30_000);
-    expect(errorM6.reintentarDesde).toBeLessThanOrEqual(Date.now() + 30_000);
+    expect(errorM6.reintentarEnSegundos).toBe(30);
   });
 
   it("usa detail como mensaje y type como tipo del problema", async () => {

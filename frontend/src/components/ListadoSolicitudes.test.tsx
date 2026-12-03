@@ -266,7 +266,7 @@ describe("ListadoSolicitudes con ofertas M3 3.0.1", () => {
       error_estado: "Asignación confirmada por M5. El estado operativo en M3 sigue pendiente de sincronización. Demasiadas solicitudes.",
       falloEstado: {
         modulo: "M3", status: 429, codigo: "TOO_MANY_REQUESTS",
-        mensaje: "Demasiadas solicitudes.", reintentarDesde: Date.now() + 60_000, incierto: false,
+        mensaje: "Demasiadas solicitudes.", reintentarEnSegundos: 60, incierto: false,
       },
     });
     const aceptada = {
@@ -293,7 +293,7 @@ describe("ListadoSolicitudes con ofertas M3 3.0.1", () => {
       error_estado: "No se pudo verificar la aceptación en M5. M5 no confirma que esta oferta esté aceptada por vos.",
       falloEstado: {
         modulo: "M5", status: 409, codigo: "ACEPTACION_NO_VERIFICADA",
-        mensaje: "M5 no confirma que esta oferta esté aceptada por vos.", reintentarDesde: null, incierto: false,
+        mensaje: "M5 no confirma que esta oferta esté aceptada por vos.", reintentarEnSegundos: null, incierto: false,
       },
     });
     const aceptada = {

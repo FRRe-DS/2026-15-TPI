@@ -1,7 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("next/dist/compiled/server-only", () => ({}));
-
 import { ErrorApi } from "./api";
 import {
   limpiarCacheCredencialM5,

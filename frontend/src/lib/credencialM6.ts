@@ -1,9 +1,9 @@
-import "next/dist/compiled/server-only";
+import "server-only";
 
 import { ErrorApi } from "./api";
-import { leerIdConductor, leerPayloadToken, leerRolesRealm } from "./sesion";
-import { consultarOfertaAceptadaM5 } from "./api.m5";
-import { obtenerCredencialM5 } from "./credencialM5";
+import { audienciasDelToken, leerIdConductor, leerPayloadToken, leerRolesRealm } from "./jwt";
+import type { SesionVerificada } from "./sesion-verificada";
+
 /**
  * Roles de conductor aceptados por el BFF. El realm local `m3` usa `conductor`
  * y el compartido `CONDUCTOR`; se listan explícitamente, sin `lower()`.
@@ -29,13 +29,6 @@ function resolverIssuerM6(): string {
 
 function resolverAudienciaM6(): string {
   return (process.env.M6_AUDIENCE ?? "").trim();
-}
-
-function audienciasDelToken(token: string): string[] {
-  const aud = leerPayloadToken(token)?.aud;
-  if (typeof aud === "string") return [aud];
-  if (!Array.isArray(aud)) return [];
-  return aud.filter((valor): valor is string => typeof valor === "string");
 }
 
 function validarEmisorYAudienciaM6(token: string): void {
@@ -83,25 +76,24 @@ export interface CredencialM6 {
   apiUrl?: string;
 }
 
-export interface OfertaAceptadaVerificada {
-  oferta_id: string;
-  solicitud_id: string;
-  id_conductor: string;
-}
-
 /**
  * Punto único de resolución de la credencial server-side de M6.
  *
- * Reutiliza el token de la sesión del conductor, pero solo si el token fue
- * emitido con el rol `CONDUCTOR`, el claim canónico `id_conductor` y la
- * audiencia/`azp` `m3-bff` confirmada por M1/M6. M1 confirmó además que `sub`
- * coincide con `id_conductor` para `conductor.m3`; este módulo mantiene el
- * claim explícito para no depender de esa equivalencia en otros usuarios.
+ * #163 / SEC-1: recibe una `SesionVerificada`, no un token crudo. La firma,
+ * el emisor, el `azp`, el `id_conductor` y el rol ya fueron validados por
+ * `verificarSesion` con `jose`. Además se comprueba que el objeto recibido
+ * corresponda al token, para que un llamador no pueda mezclar identidades.
+ *
+ * #167: M1/M6 confirmaron `m3-bff` como cliente/audiencia del conductor. M1
+ * confirmó además que `sub` coincide con `id_conductor` para `conductor.m3`;
+ * este módulo mantiene el claim explícito para no depender de esa equivalencia
+ * en otros usuarios.
  */
 export function obtenerCredencialM6(
-  token: string,
+  sesion: SesionVerificada,
   apiUrl?: string
 ): CredencialM6 {
+  const token = sesion?.token;
   if (typeof token !== "string" || !token.trim()) {
     throw new ErrorApi(
       401,
@@ -119,7 +111,8 @@ export function obtenerCredencialM6(
     );
   }
 
-  if (leerIdConductor(token) === null) {
+  const idConductor = leerIdConductor(token);
+  if (idConductor === null) {
     throw new ErrorApi(
       403,
       "La sesión no incluye un id_conductor válido para M6.",
@@ -127,37 +120,15 @@ export function obtenerCredencialM6(
     );
   }
 
+  if (sesion.idConductor !== idConductor) {
+    throw new ErrorApi(
+      403,
+      "La sesión verificada no corresponde al token presentado.",
+      "M6_SESION_INCONSISTENTE"
+    );
+  }
+
   validarEmisorYAudienciaM6(token);
 
   return { token, apiUrl: apiUrl?.trim() || process.env.M6_API_URL?.trim() || undefined };
-}
-
-/**
- * Verifica en M5 que la oferta fue aceptada por el conductor
- * autenticado antes de correlacionarla con un viaje de M6.
- *
- * Los permisos efectivos de lectura del token de servicio
- * siguen pendientes de validación en el entorno de integración.
- */
-export async function verificarOfertaAceptadaM5(
-  ofertaId: string,
-  idConductor: string,
-): Promise<OfertaAceptadaVerificada | null> {
-  const credencial = await obtenerCredencialM5();
-
-  const oferta = await consultarOfertaAceptadaM5(
-    ofertaId,
-    idConductor,
-    credencial,
-  );
-
-  if (!oferta) {
-    return null;
-  }
-
-  return {
-    oferta_id: oferta.oferta_id,
-    solicitud_id: oferta.solicitud_id,
-    id_conductor: oferta.conductor_id,
-  };
 }
