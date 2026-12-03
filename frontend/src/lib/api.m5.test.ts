@@ -3,6 +3,7 @@ import {
   responderOferta,
   responderOfertaM5,
   consultarOfertaAceptadaM5,
+  listarOfertasAceptadasM5,
   type CuerpoRespuestaOferta,
 } from "./api.m5";
 import { uid } from "../mocks/ids.mock";
@@ -352,6 +353,58 @@ describe("responderOferta (M5)", () => {
       codigo: "M5_NO_CONFIGURADO",
     });
     expect(fetchSimulado).not.toHaveBeenCalled();
+  });
+});
+
+describe("listarOfertasAceptadasM5", () => {
+  const oferta = {
+    oferta_id: cuerpo.oferta_id,
+    solicitud_id: cuerpo.solicitud_id,
+    conductor_id: cuerpo.conductor_id,
+    estado: "aceptada",
+    creada_en: "2026-12-01T12:00:00Z",
+    vence_en: "2026-12-01T12:00:30Z",
+    respondida_en: "2026-12-01T12:00:05Z",
+  };
+
+  it("lista y deduplica las ofertas aceptadas del conductor", async () => {
+    const fetchSimulado = simularRespuesta(200, [
+      oferta,
+      oferta,
+      { ...oferta, oferta_id: uid(399), estado: "rechazada" },
+      { ...oferta, oferta_id: uid(398), conductor_id: uid(99) },
+    ]);
+
+    const resultado = await listarOfertasAceptadasM5(
+      oferta.conductor_id,
+      opciones
+    );
+
+    const { url, init } = primeraLlamada(fetchSimulado);
+    expect(url.pathname).toBe(
+      `/api/v1/conductores/${oferta.conductor_id}/ofertas`
+    );
+    expect(url.searchParams.get("estado")).toBe("aceptada");
+    expect(init.method).toBe("GET");
+    expect(resultado).toEqual([
+      {
+        oferta_id: oferta.oferta_id,
+        solicitud_id: oferta.solicitud_id,
+        conductor_id: oferta.conductor_id,
+        respondida_en: oferta.respondida_en,
+      },
+    ]);
+  });
+
+  it("rechaza una respuesta que no es un array", async () => {
+    simularRespuesta(200, { ofertas: [oferta] });
+
+    await expect(
+      listarOfertasAceptadasM5(oferta.conductor_id, opciones)
+    ).rejects.toMatchObject({
+      status: 502,
+      codigo: "RESPUESTA_INCONSISTENTE",
+    });
   });
 });
 

@@ -2,8 +2,8 @@ import "server-only";
 
 import { ErrorApi } from "./api";
 import { leerIdConductor, leerRolesRealm } from "./jwt";
-/** Rol que M6 exige para las acciones del conductor. */
-const ROL_CONDUCTOR_M6 = "CONDUCTOR";
+/** Roles de conductor admitidos por M6 (el realm local de M3 usa minúsculas). */
+const ROLES_CONDUCTOR_M6 = ["CONDUCTOR", "conductor"] as const;
 
 export interface CredencialM6 {
   /** Token JWT del conductor autenticado, con rol `CONDUCTOR`. */
@@ -33,7 +33,7 @@ export function obtenerCredencialM6(
   }
 
   const roles = leerRolesRealm(token) ?? [];
-  if (!roles.includes(ROL_CONDUCTOR_M6)) {
+  if (!ROLES_CONDUCTOR_M6.some((rol) => roles.includes(rol))) {
     throw new ErrorApi(
       403,
       "La sesión no tiene el rol CONDUCTOR requerido por M6.",

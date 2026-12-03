@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import styles from "./Navegacion.module.css";
 
 const pantallas = [
-  { nombre: "Conductores", ruta: "/" },
+  { nombre: "Conductores", ruta: "/conductores" },
   { nombre: "Iniciar sesión", ruta: "/login" },
   { nombre: "Estado", ruta: "/estado" },
   { nombre: "Solicitudes", ruta: "/solicitudes" },

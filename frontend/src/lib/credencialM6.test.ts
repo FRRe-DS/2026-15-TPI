@@ -31,6 +31,14 @@ describe("obtenerCredencialM6", () => {
     });
   });
 
+  it("acepta el rol conductor en minúsculas del realm local de M3", () => {
+    const token = tokenConductor({
+      realm_access: { roles: ["conductor"] },
+    });
+
+    expect(obtenerCredencialM6(token).token).toBe(token);
+  });
+
   it("rechaza una sesión sin rol CONDUCTOR", () => {
     const token = tokenConductor({
       realm_access: { roles: ["SERVICIO"] },

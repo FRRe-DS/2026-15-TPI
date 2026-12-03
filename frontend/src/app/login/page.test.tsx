@@ -1,8 +1,13 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import Page from "./page";
+import * as apiModule from "../../lib/api";
 import { NOMBRE_COOKIE_SESION } from "../../lib/sesion";
 import { uid } from "../../mocks/ids.mock";
+
+vi.mock("../../lib/api", () => ({
+  obtenerEstado: vi.fn(),
+}));
 
 const { cookiesMock, getCookieMock, redirectMock, replaceMock } = vi.hoisted(() => ({
   cookiesMock: vi.fn(),
@@ -42,6 +47,12 @@ function simularCookie(token: string | null) {
   );
   cookiesMock.mockResolvedValue({ get: getCookieMock });
 }
+
+beforeEach(() => {
+  vi.mocked(apiModule.obtenerEstado).mockResolvedValue({
+    estado: "DESCONECTADO",
+  } as never);
+});
 
 afterEach(() => {
   vi.resetAllMocks();
@@ -92,5 +103,19 @@ describe("Página de login (Server Component)", () => {
 
     expect(redirectMock).toHaveBeenCalledTimes(1);
     expect(redirectMock).toHaveBeenCalledWith("/estado");
+  });
+
+  it("con una sesión vigente y estado OCUPADO redirige al viaje", async () => {
+    simularCookie(tokenVigente());
+    vi.mocked(apiModule.obtenerEstado).mockResolvedValue({
+      estado: "OCUPADO",
+    } as never);
+    redirectMock.mockImplementation(() => {
+      throw new Error("NEXT_REDIRECT");
+    });
+
+    await expect(Page()).rejects.toThrow("NEXT_REDIRECT");
+
+    expect(redirectMock).toHaveBeenCalledWith("/viaje");
   });
 });

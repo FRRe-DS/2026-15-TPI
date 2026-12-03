@@ -4,7 +4,12 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { normalizarError, mensajeErrorIntegracion, type ErrorIntegracion } from "../../lib/errorIntegracion";
 import { ErrorApi, actualizarEstado, listarSolicitudes } from "../../lib/api";
-import { consultarRespuestaOfertaM5, responderOferta, type CuerpoRespuestaOferta } from "../../lib/api.m5";
+import {
+  consultarRespuestaOfertaM5,
+  listarOfertasPendientesM5,
+  responderOferta,
+  type CuerpoRespuestaOferta,
+} from "../../lib/api.m5";
 import { obtenerCredencialM5 } from "../../lib/credencialM5";
 import { verificarOfertaAceptadaM5 } from "../../lib/aceptacionM5";
 import { mismoUuid } from "../../lib/ids";
@@ -89,9 +94,10 @@ async function responderMock(
 }
 
 const ESTADO_PENDIENTE_M3 =
-  "Asignación confirmada por M5. El estado operativo en M3 sigue pendiente de sincronización.";
+  "La asignación se confirmó, pero el estado todavía no se actualizó.";
 
-const ESTADO_SIN_VERIFICAR_M5 = "No se pudo verificar la aceptación en M5, por eso M3 sigue sin actualizarse.";
+const ESTADO_SIN_VERIFICAR_M5 =
+  "No pudimos verificar la aceptación. Reintentá la actualización.";
 
 /**
  * Pasa al conductor a OCUPADO en M3 tras una aceptación ya confirmada. Si M3
@@ -106,7 +112,7 @@ async function sincronizarOcupado(
   try {
     const estado = await actualizarEstado(idConductor, { estado: "OCUPADO" }, { token });
     if (estado?.estado !== "OCUPADO") {
-      throw new ErrorApi(502, "M3 no confirmó OCUPADO.", "RESPUESTA_INCONSISTENTE");
+      throw new ErrorApi(502, "No se pudo confirmar el estado del conductor.", "RESPUESTA_INCONSISTENTE");
     }
     return { ...base, estado: "OCUPADO" };
   } catch (err: unknown) {
@@ -197,7 +203,7 @@ async function consultarRespuesta(
       oferta.solicitud_id !== solicitudId || oferta.estado !== estadoBuscado) {
       return { fallo: {
         modulo: "M5", status: null, codigo: null, reintentarEnSegundos: null, incierto: true,
-        mensaje: "M5 aún no confirma la respuesta. La falta de coincidencia no permite reenviar ni cambiar la decisión con seguridad.",
+        mensaje: "La oferta todavía no está confirmada. No se puede reenviar ni cambiar la decisión con seguridad.",
       } };
     }
     return { estado: decision === "aceptado" ? "ACEPTADO" : "RECHAZADO" };
@@ -238,7 +244,7 @@ async function reintentarActualizacion(
       !mismoUuid(aceptada.solicitud_id, solicitud_id)) {
       throw new ErrorApi(
         409,
-        "M5 no confirma que esta oferta esté aceptada por vos.",
+        "No pudimos confirmar que esta oferta esté aceptada.",
         "ACEPTACION_NO_VERIFICADA",
       );
     }
@@ -268,7 +274,26 @@ export default async function Page() {
     }
 
     try {
-      solicitudes = await listarSolicitudes(sesion.idConductor, { token });
+      const deM3 = await listarSolicitudes(sesion.idConductor, { token });
+
+      // M3 conserva la oferta aunque M5 ya la haya respondido. Solo se
+      // muestran las que M5 todavía considera pendientes; si M5 no responde,
+      // se conserva el listado de M3 como respaldo.
+      try {
+        const credencial = await obtenerCredencialM5();
+        const pendientes = await listarOfertasPendientesM5(
+          sesion.idConductor,
+          credencial,
+        );
+        const idsPendientes = new Set(
+          pendientes.map((oferta) => oferta.oferta_id),
+        );
+        solicitudes = deM3.filter((solicitud) =>
+          idsPendientes.has(solicitud.oferta_id),
+        );
+      } catch {
+        solicitudes = deM3;
+      }
     } catch (err: unknown) {
       error = mensajeErrorIntegracion(normalizarError(err, "M3"));
     }

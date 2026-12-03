@@ -135,6 +135,14 @@ function simularServidores(
   vi.spyOn(apiModule, "listarSolicitudes").mockResolvedValue([
     ofertaPendiente(),
   ]);
+  vi.spyOn(apiM5Module, "listarOfertasPendientesM5").mockResolvedValue([
+    {
+      oferta_id: uid(341),
+      solicitud_id: uid(401),
+      conductor_id: uid(1),
+      respondida_en: null,
+    },
+  ]);
 
   return {
     responderOferta,
@@ -244,7 +252,7 @@ describe("Página de solicitudes", () => {
     const oferta = within(screen.getByRole("listitem", { name: /solicitud 00000344/i }));
     await act(async () => { fireEvent.click(oferta.getByRole("button", { name: /aceptar/i })); });
     expect(oferta.getByText("ACEPTADO")).toBeInTheDocument();
-    expect(oferta.getByRole("alert")).toHaveTextContent(/M3 sigue pendiente/i);
+    expect(oferta.getByRole("alert")).toHaveTextContent(/estado todavía no se actualizó/i);
     expect(pushMock).not.toHaveBeenCalled();
 
     await act(async () => { fireEvent.click(oferta.getByRole("button", { name: /reintentar actualización/i })); });
@@ -288,6 +296,18 @@ describe("Página de solicitudes", () => {
     expect(servidores.responderOferta).not.toHaveBeenCalled();
     expect(servidores.actualizarEstado).not.toHaveBeenCalled();
     expect(screen.queryByText("OCUPADO")).not.toBeInTheDocument();
+  });
+
+  it("oculta las ofertas de M3 que M5 ya no considera pendientes", async () => {
+    simularServidores();
+    vi.mocked(apiM5Module.listarOfertasPendientesM5).mockResolvedValue([]);
+
+    render(await Page());
+
+    expect(screen.getByText(/no hay ofertas/i)).toBeInTheDocument();
+    expect(
+      screen.queryByRole("listitem", { name: /solicitud 00000341/i }),
+    ).not.toBeInTheDocument();
   });
 
   it("confirma la aceptación en M5 antes de pasar a OCUPADO en M3", async () => {
@@ -347,7 +367,7 @@ describe("Página de solicitudes", () => {
 
     expect(
       await screen.findByRole("alert"),
-    ).toHaveTextContent(/M5 no disponible/i);
+    ).toHaveTextContent(/el servicio no disponible/i);
     expect(servidores.responderOferta).toHaveBeenCalledTimes(1);
     expect(servidores.actualizarEstado).not.toHaveBeenCalled();
     expect(screen.queryByText("OCUPADO")).not.toBeInTheDocument();
@@ -375,7 +395,7 @@ describe("Página de solicitudes", () => {
     expect(aceptar).toBeDisabled();
     expect(rechazar).toBeDisabled();
     fireEvent.click(consultar);
-    expect(await screen.findByText(/falta de coincidencia/i)).toBeInTheDocument();
+    expect(await screen.findByText(/todavía no está confirmada/i)).toBeInTheDocument();
     expect(aceptar).toBeDisabled();
     expect(rechazar).toBeDisabled();
     fireEvent.click(consultar);
@@ -426,7 +446,7 @@ describe("Página de solicitudes", () => {
     ));
     render(await Page());
     fireEvent.click(screen.getByRole("button", { name: /aceptar/i }));
-    expect(await screen.findByText(/la espera hasta las .* aplica a M3/i)).toBeInTheDocument();
+    expect(await screen.findByText(/aplica a la próxima operación/i)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /reintentar actualización/i })).toBeDisabled();
     expect(servidores.actualizarEstado).toHaveBeenCalledTimes(1);
   });
@@ -516,7 +536,7 @@ describe("Página de solicitudes", () => {
 
     expect(
       await screen.findByRole("alert"),
-    ).toHaveTextContent(/asignación confirmada por m5.*pendiente de sincronización/i);
+    ).toHaveTextContent(/asignación se confirmó.*todavía no se actualizó/i);
 
     const item = await itemDeLaOferta();
     expect(item).toHaveTextContent("ACEPTADO");
@@ -559,7 +579,7 @@ describe("Página de solicitudes", () => {
     expect(JSON.parse(JSON.stringify(resultado))).toMatchObject({
       estado: "ACEPTADO",
       falloEstado: { modulo: "M3", status: 409 },
-      error_estado: expect.stringMatching(/pendiente de sincronización/i),
+      error_estado: expect.stringMatching(/todavía no se actualizó/i),
     });
   });
 
@@ -644,7 +664,7 @@ describe("Página de solicitudes", () => {
         estado: "ACEPTADO",
         falloEstado: expect.objectContaining({ modulo: "M3", status: 409 }),
         error_estado: expect.stringMatching(
-          /asignación confirmada por m5.*conflicto/i,
+          /asignación se confirmó.*conflicto/i,
         ),
       }),
     );

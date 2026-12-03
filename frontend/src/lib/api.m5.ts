@@ -351,6 +351,97 @@ export async function consultarRespuestaOfertaM5(
 }
 export type OfertaAceptadaM5 = OfertaRespondidaM5 & { estado: "aceptada" };
 
+/** Oferta que devuelve el listado de M5, con su fecha de respuesta. */
+export interface OfertaListadaM5 {
+  oferta_id: string;
+  solicitud_id: string;
+  conductor_id: string;
+  respondida_en?: string | null;
+}
+
+async function listarOfertasM5(
+  conductorId: string,
+  estado: "pendiente" | "aceptada",
+  opciones: OpcionesM5,
+): Promise<OfertaListadaM5[]> {
+  const idConductor = exigirUuid(conductorId, "del conductor");
+  const token = exigirToken(opciones?.token);
+  const apiUrl = resolverApiUrl(opciones?.apiUrl);
+
+  return pedirM5(
+    `${apiUrl}/conductores/${idConductor}/ofertas?estado=${estado}`,
+    {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: "application/json",
+      },
+      cache: "no-store",
+    },
+    async (response, signal) => {
+      const datos: unknown = await response.json().catch(() => {
+        if (signal.aborted) throw errorTiempoAgotado();
+        return null;
+      });
+
+      if (!Array.isArray(datos)) {
+        throw new ErrorM5(
+          502,
+          "M5 devolvió una lista de ofertas inválida.",
+          { codigo: "RESPUESTA_INCONSISTENTE" }
+        );
+      }
+
+      const validas = datos.filter((oferta) => {
+        if (!oferta || typeof oferta !== "object") return false;
+        const item = oferta as Record<string, unknown>;
+        return (
+          esUuid(item.oferta_id) &&
+          esUuid(item.solicitud_id) &&
+          item.conductor_id === idConductor &&
+          item.estado === estado
+        );
+      });
+
+      const porId = new Map<string, OfertaListadaM5>();
+      for (const oferta of validas) {
+        const item = oferta as Record<string, unknown>;
+        const ofertaId = item.oferta_id as string;
+        porId.set(ofertaId, {
+          oferta_id: ofertaId,
+          solicitud_id: item.solicitud_id as string,
+          conductor_id: item.conductor_id as string,
+          respondida_en:
+            typeof item.respondida_en === "string" ? item.respondida_en : null,
+        });
+      }
+      return [...porId.values()];
+    }
+  );
+}
+
+/**
+ * Lista las ofertas aceptadas del conductor. Sirve para recuperar el viaje
+ * activo cuando la app entra a `/viaje` sin el query `?oferta=`.
+ */
+export async function listarOfertasAceptadasM5(
+  conductorId: string,
+  opciones: OpcionesM5,
+): Promise<OfertaListadaM5[]> {
+  return listarOfertasM5(conductorId, "aceptada", opciones);
+}
+
+/**
+ * Lista las ofertas que M5 todavía considera pendientes. La pantalla de
+ * solicitudes la usa para no volver a mostrar ofertas ya aceptadas.
+ */
+export async function listarOfertasPendientesM5(
+  conductorId: string,
+  opciones: OpcionesM5,
+): Promise<OfertaListadaM5[]> {
+  return listarOfertasM5(conductorId, "pendiente", opciones);
+}
+
 export async function consultarOfertaAceptadaM5(
   ofertaId: string,
   conductorId: string,

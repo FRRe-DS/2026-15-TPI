@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { obtenerEstado } from "../../../lib/api";
 import {
   NOMBRE_COOKIE_SESION,
   iniciarSesion,
@@ -6,7 +7,24 @@ import {
 } from "../../../lib/sesion";
 import { ErrorAutenticacion } from "../../../lib/token";
 
-const esProduccion = () => process.env.NODE_ENV === "production";
+/**
+ * La cookie solo puede marcarse `Secure` si la petición llegó por HTTPS.
+ * En local la app se sirve por HTTP: si se marca `Secure`, el navegador
+ * descarta la cookie y el login vuelve siempre a `/login`.
+ */
+function esConexionSegura(request: Request): boolean {
+  const reenviado = request.headers
+    .get("x-forwarded-proto")
+    ?.split(",")[0]
+    ?.trim()
+    .toLowerCase();
+  if (reenviado) return reenviado === "https";
+  try {
+    return new URL(request.url).protocol === "https:";
+  } catch {
+    return false;
+  }
+}
 
 export async function POST(request: Request) {
   let cuerpo: unknown;
@@ -26,11 +44,27 @@ export async function POST(request: Request) {
 
   try {
     const sesion = await iniciarSesion(usuario, password);
-    const respuesta = NextResponse.json({ idConductor: sesion.idConductor });
+
+    // El estado decide a qué pantalla entrar. Si M3 no responde, el login
+    // sigue siendo válido y la app abre el estado por defecto.
+    let estado: string | null = null;
+    try {
+      const actual = await obtenerEstado(sesion.idConductor, {
+        token: sesion.accessToken,
+      });
+      estado = actual.estado;
+    } catch {
+      estado = null;
+    }
+
+    const respuesta = NextResponse.json({
+      idConductor: sesion.idConductor,
+      estado,
+    });
     respuesta.cookies.set(
       NOMBRE_COOKIE_SESION,
       sesion.accessToken,
-      opcionesCookieSesion(sesion.expiresIn, esProduccion())
+      opcionesCookieSesion(sesion.expiresIn, esConexionSegura(request))
     );
     return respuesta;
   } catch (error: unknown) {
@@ -47,8 +81,12 @@ export async function POST(request: Request) {
   }
 }
 
-export async function DELETE() {
+export async function DELETE(request: Request) {
   const respuesta = NextResponse.json({ cerrada: true });
-  respuesta.cookies.set(NOMBRE_COOKIE_SESION, "", opcionesCookieSesion(0, esProduccion()));
+  respuesta.cookies.set(
+    NOMBRE_COOKIE_SESION,
+    "",
+    opcionesCookieSesion(0, esConexionSegura(request))
+  );
   return respuesta;
 }

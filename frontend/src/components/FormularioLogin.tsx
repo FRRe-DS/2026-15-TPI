@@ -63,8 +63,13 @@ export function FormularioLogin() {
         return;
       }
 
+      const datos = (await respuesta.json().catch(() => ({}))) as {
+        estado?: unknown;
+      };
       setPassword("");
-      router.replace("/estado");
+      // Si el conductor está ocupado, entra directo al viaje para poder
+      // registrar la llegada, finalizarlo o cancelarlo.
+      router.replace(datos.estado === "OCUPADO" ? "/viaje" : "/estado");
     } catch {
       setError(MENSAJE_SIN_CONEXION);
     } finally {

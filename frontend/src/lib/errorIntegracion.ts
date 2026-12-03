@@ -155,6 +155,17 @@ export function horaDeReintento(vencimiento: number): string {
   });
 }
 
+/**
+ * Quita los nombres internos de los módulos (M1..M9) de los textos que ve el
+ * conductor. Los diagnósticos técnicos siguen disponibles en logs/errores.
+ */
+export function mensajeSinModulos(mensaje: string): string {
+  return mensaje
+    .replace(/\bM[1-9]\b/g, "el servicio")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+}
+
 export function mensajeErrorIntegracion(error: ErrorIntegracion, vencimiento?: number | null): string {
   if (vencimiento === undefined && error.reintentarEnSegundos !== null) {
     return `${error.mensaje} Esperá ${error.reintentarEnSegundos} segundos antes de volver a intentar.`;
