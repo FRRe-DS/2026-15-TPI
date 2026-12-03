@@ -1,10 +1,9 @@
-import { normalizarError, mensajeErrorIntegracion } from "../../lib/errorIntegracion";
 import React from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { normalizarError, mensajeErrorIntegracion } from "../../lib/errorIntegracion";
 import {
   ErrorApi,
-  actualizarEstado,
   obtenerEstado,
   obtenerUbicacion,
   calificarCliente as calificarClienteM3,
@@ -24,12 +23,11 @@ import {
 import { ErrorM5 } from "../../lib/api.m5";
 import { esEstadoViajeM6, motivosCancelacionConductor, puedeCancelarViajeM6 } from "../../lib/accionesViaje";
 import { mismoUuid } from "../../lib/ids";
-import {
-  obtenerCredencialM6,
-  verificarOfertaAceptadaM5,
-} from "../../lib/credencialM6";
+import { obtenerCredencialM6 } from "../../lib/credencialM6";
+import { verificarOfertaAceptadaM5 } from "../../lib/aceptacionM5";
 import {
   MOCK_ESTADOS_CONDUCTOR,
+  MOCK_OFERTA_FALLO_M3,
   MOCK_SOLICITUDES,
   MOCK_UBICACION,
   MOCK_VIAJES,
@@ -47,8 +45,6 @@ export const dynamic = "force-dynamic";
 function usaMocks(): boolean {
   return process.env.USE_MOCK === "true";
 }
-
-
 
 function viajeDesdeM6(viaje: ViajeM6, idConductor: string): ViajeDetalle {
   return {
@@ -102,7 +98,7 @@ async function verificarOfertaParaViaje(ofertaId: string, conductorId: string) {
     const fallo = normalizarError(error, "M5");
     throw new ErrorM5(fallo.status ?? 0, fallo.mensaje, {
       codigo: fallo.codigo ?? undefined,
-      reintentarDesde: fallo.reintentarDesde ?? undefined,
+      reintentarEnSegundos: fallo.reintentarEnSegundos ?? undefined,
     });
   }
 }
@@ -141,7 +137,7 @@ async function autorizarAccionViaje(ofertaId: string, tripId: string) {
     if (error instanceof ErrorM6) throw error;
     if (error instanceof ErrorApi) {
       throw new ErrorM6(error.status, error.message, {
-        codigo: error.codigo, reintentarDesde: error.reintentarDesde,
+        codigo: error.codigo, reintentarEnSegundos: error.reintentarEnSegundos,
       });
     }
     throw new ErrorM6(0, "No se pudo consultar el viaje.");
@@ -172,7 +168,7 @@ async function consultarEstadoViajeAction(ofertaId: string, tripId: string) {
     return { ok: true, estado: actual.datos.state } as const;
   } catch (error) {
     const fallo = normalizarError(error, "M6");
-    return { ok: false, mensaje: mensajeErrorIntegracion(fallo), error: fallo } as const;
+    return { ok: false, mensaje: fallo.mensaje, error: fallo } as const;
   }
 }
 
@@ -222,7 +218,7 @@ async function ejecutarAccionViaje(
             fallo.status ?? 0,
             "No se pudo consultar la ubicación en M3.",
             "UBICACION_NO_DISPONIBLE",
-            fallo.reintentarDesde ?? undefined,
+            fallo.reintentarEnSegundos ?? undefined,
           );
         });
         const { latitud, longitud } = ubicacion ?? {};
@@ -253,7 +249,7 @@ async function ejecutarAccionViaje(
     return { ok: true, estado: estadoEsperado } as const;
   } catch (error) {
     const fallo = normalizarError(error, "M6");
-    return { ok: false, mensaje: mensajeErrorIntegracion(fallo), error: fallo } as const;
+    return { ok: false, mensaje: fallo.mensaje, error: fallo } as const;
   }
 }
 
@@ -292,15 +288,11 @@ async function liberarConductorAction(
       throw new ErrorApi(502, "M3 devolvió un conductor distinto.", "RESPUESTA_INCONSISTENTE");
     }
     if (estado.estado === "DISPONIBLE") return { ok: true };
-    if (estado.estado !== "OCUPADO") {
-      throw new ErrorApi(409, "El estado del conductor no permite esta transición.", "ESTADO_NO_LIBERABLE");
+    if (estado.estado === "OCUPADO") {
+      // El estado público de M3 no identifica el viaje activo.
+      throw new ErrorApi(409, "M3 aún informa OCUPADO.", "LIBERACION_NO_VERIFICABLE");
     }
-
-    const actualizado = await actualizarEstado(idConductor, { estado: "DISPONIBLE" }, { token });
-    if (!mismoUuid(actualizado?.id_conductor, idConductor) || actualizado.estado !== "DISPONIBLE") {
-      throw new ErrorApi(502, "M3 no confirmó DISPONIBLE.", "RESPUESTA_INCONSISTENTE");
-    }
-    return { ok: true };
+    throw new ErrorApi(409, "El estado del conductor no permite esta transición.", "ESTADO_NO_LIBERABLE");
   } catch (error) {
     return { ok: false, error: normalizarError(error, "M3") };
   }
@@ -359,7 +351,7 @@ async function calificarClienteAction(
     return {
       ok: false,
       conflicto,
-      mensaje: mensajeErrorIntegracion(fallo),
+      mensaje: fallo.mensaje,
       error: fallo,
     };
   }
@@ -382,10 +374,12 @@ export default async function Page({
   if (usaMocks()) {
     const solicitudAceptada = oferta
       ? MOCK_SOLICITUDES.find(
-          (s) => s.oferta_id === oferta && s.estado === "ACEPTADO",
+          (s) => s.oferta_id === oferta && (s.estado === "ACEPTADO" || s.oferta_id === MOCK_OFERTA_FALLO_M3),
         )
       : MOCK_SOLICITUDES.find((s) => s.estado === "ACEPTADO");
-    const viajeMock = solicitudAceptada
+    const viajeMock = solicitudAceptada?.oferta_id === MOCK_OFERTA_FALLO_M3 && solicitudAceptada.id_viaje
+      ? { ...MOCK_VIAJES.aceptado, id_viaje: solicitudAceptada.id_viaje }
+      : solicitudAceptada
       ? Object.values(MOCK_VIAJES).find(
           (mock) =>
             mock.etapa === "aceptado" &&

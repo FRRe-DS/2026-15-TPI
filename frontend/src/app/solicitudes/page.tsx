@@ -1,15 +1,15 @@
-import { normalizarError, mensajeErrorIntegracion, type ErrorIntegracion } from "../../lib/errorIntegracion";
 import React from "react";
 import Link from "next/link";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { normalizarError, mensajeErrorIntegracion, type ErrorIntegracion } from "../../lib/errorIntegracion";
 import { ErrorApi, actualizarEstado, listarSolicitudes } from "../../lib/api";
 import { consultarRespuestaOfertaM5, responderOferta, type CuerpoRespuestaOferta } from "../../lib/api.m5";
 import { obtenerCredencialM5 } from "../../lib/credencialM5";
-import { verificarOfertaAceptadaM5 } from "../../lib/credencialM6";
+import { verificarOfertaAceptadaM5 } from "../../lib/aceptacionM5";
 import { mismoUuid } from "../../lib/ids";
 import { NOMBRE_COOKIE_SESION, leerSesion } from "../../lib/sesion";
-import { MOCK_SOLICITUDES } from "../../mocks/conductor.mock";
+import { MOCK_OFERTA_FALLO_M3, MOCK_SOLICITUDES } from "../../mocks/conductor.mock";
 import { ListadoSolicitudes } from "../../components/ListadoSolicitudes";
 import type {
   RespuestaOfertaRequest,
@@ -82,6 +82,9 @@ async function responderMock(
     estado,
     respuesta: cuerpo.respuesta,
     hora_rta: new Date().toISOString(),
+    ...(estado === "ACEPTADO" && solicitud.oferta_id === MOCK_OFERTA_FALLO_M3
+      ? { error_estado: ESTADO_PENDIENTE_M3 }
+      : {}),
   };
 }
 
@@ -193,7 +196,7 @@ async function consultarRespuesta(
     if (!oferta || oferta.oferta_id !== ofertaId || oferta.conductor_id !== sesion.idConductor ||
       oferta.solicitud_id !== solicitudId || oferta.estado !== estadoBuscado) {
       return { fallo: {
-        modulo: "M5", status: null, codigo: null, reintentarDesde: null, incierto: true,
+        modulo: "M5", status: null, codigo: null, reintentarEnSegundos: null, incierto: true,
         mensaje: "M5 aún no confirma la respuesta. La falta de coincidencia no permite reenviar ni cambiar la decisión con seguridad.",
       } };
     }

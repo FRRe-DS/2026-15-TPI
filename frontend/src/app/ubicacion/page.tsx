@@ -1,4 +1,5 @@
 import React from "react";
+import { mensajeErrorIntegracion, normalizarError } from "../../lib/errorIntegracion";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { obtenerUbicacion } from "../../lib/api";
@@ -31,7 +32,7 @@ export default async function Page() {
     try {
       ubicacion = await obtenerUbicacion(sesion.idConductor, { token });
     } catch (err: unknown) {
-      error = err instanceof Error ? err.message : String(err);
+      error = mensajeErrorIntegracion(normalizarError(err, "M3"));
     }
   }
 

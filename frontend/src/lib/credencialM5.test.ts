@@ -1,7 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("next/dist/compiled/server-only", () => ({}));
-
 import { ErrorApi } from "./api";
 import {
   limpiarCacheCredencialM5,
@@ -44,6 +42,7 @@ describe("obtenerCredencialM5", () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
   });
@@ -141,6 +140,101 @@ describe("obtenerCredencialM5", () => {
     await expect(obtenerCredencialM5()).rejects.toMatchObject({
       status: 502,
       codigo: "M5_TOKEN_INVALIDO",
+    });
+  });
+
+  it("marca M5_CREDENCIAL_TIEMPO_AGOTADO si Keycloak no responde a tiempo", async () => {
+    vi.useFakeTimers();
+    const fetchSimulado = vi.fn((_url: string, init?: RequestInit) =>
+      new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => {
+          reject(new DOMException("Aborted", "AbortError"));
+        });
+      }),
+    );
+    vi.stubGlobal("fetch", fetchSimulado);
+
+    const solicitud = obtenerCredencialM5();
+    const resultado = expect(solicitud).rejects.toMatchObject({
+      status: 503,
+      codigo: "M5_CREDENCIAL_TIEMPO_AGOTADO",
+    });
+
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    await resultado;
+    expect(fetchSimulado).toHaveBeenCalledTimes(1);
+  });
+
+  it("marca M5_CREDENCIAL_FALLIDA si falla la conexión con Keycloak", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("sin red")));
+
+    await expect(obtenerCredencialM5()).rejects.toMatchObject({
+      status: 503,
+      codigo: "M5_CREDENCIAL_FALLIDA",
+    });
+  });
+
+  it("renueva el token de servicio cuando vence la caché", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-02T12:00:00Z"));
+    const fetchSimulado = simularKeycloak(200, {
+      access_token: tokenDeServicio(),
+      expires_in: 300,
+    });
+
+    const primera = await obtenerCredencialM5();
+    expect(fetchSimulado).toHaveBeenCalledTimes(1);
+
+    vi.setSystemTime(new Date("2026-12-02T12:04:57Z"));
+    const vigente = await obtenerCredencialM5();
+    expect(vigente.token).toBe(primera.token);
+    expect(fetchSimulado).toHaveBeenCalledTimes(1);
+
+    vi.setSystemTime(new Date("2026-12-02T12:04:59Z"));
+    const renovada = await obtenerCredencialM5();
+    expect(renovada.token).toBe(primera.token);
+    expect(fetchSimulado).toHaveBeenCalledTimes(2);
+  });
+
+  it("vuelve a pedir el token si cambia la clave de caché", async () => {
+    const fetchSimulado = simularKeycloak(200, {
+      access_token: tokenDeServicio(),
+      expires_in: 300,
+    });
+
+    await obtenerCredencialM5();
+    await obtenerCredencialM5({ clientId: "grupo-99" });
+
+    expect(fetchSimulado).toHaveBeenCalledTimes(2);
+    const segundoCuerpo = new URLSearchParams(
+      (fetchSimulado.mock.calls[1][1] as RequestInit).body as string,
+    );
+    expect(segundoCuerpo.get("client_id")).toBe("grupo-99");
+  });
+
+  it("marca M5_RESPUESTA_INVALIDA si Keycloak devuelve un JSON inválido", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      statusText: "",
+      json: async () => {
+        throw new SyntaxError("Unexpected token");
+      },
+    }));
+
+    await expect(obtenerCredencialM5()).rejects.toMatchObject({
+      status: 502,
+      codigo: "M5_RESPUESTA_INVALIDA",
+    });
+  });
+
+  it("marca M5_RESPUESTA_INVALIDA si falta access_token", async () => {
+    simularKeycloak(200, { expires_in: 300 });
+
+    await expect(obtenerCredencialM5()).rejects.toMatchObject({
+      status: 502,
+      codigo: "M5_RESPUESTA_INVALIDA",
     });
   });
 

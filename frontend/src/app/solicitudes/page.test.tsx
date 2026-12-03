@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Children, type ReactElement, type ReactNode } from "react";
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -11,7 +12,7 @@ import Page from "./page";
 import * as apiModule from "../../lib/api";
 import * as apiM5Module from "../../lib/api.m5";
 import * as credencialM5Module from "../../lib/credencialM5";
-import * as credencialM6Module from "../../lib/credencialM6";
+import * as aceptacionM5Module from "../../lib/aceptacionM5";
 import {
   MOCK_M3_RESPUESTAS,
   MOCK_M5_RESPUESTAS,
@@ -22,8 +23,6 @@ import type {
   ResultadoResponderOferta,
   Solicitud,
 } from "../../lib/tipos";
-
-vi.mock("next/dist/compiled/server-only", () => ({}));
 
 const TOKEN_M5 = "token-m5-de-prueba";
 
@@ -211,9 +210,9 @@ describe("Página de solicitudes", () => {
 
     render(await Page());
 
-    expect(screen.getAllByRole("listitem")).toHaveLength(1);
+    expect(screen.getAllByRole("listitem")).toHaveLength(2);
     expect(await itemDeLaOferta()).toBeInTheDocument();
-    expect(screen.getByText("PENDIENTE")).toBeInTheDocument();
+    expect(within(await itemDeLaOferta()).getByText("PENDIENTE")).toBeInTheDocument();
     expect(screen.queryByText("ACEPTADO")).not.toBeInTheDocument();
     expect(screen.queryByText("RECHAZADO")).not.toBeInTheDocument();
     expect(screen.queryByText("VENCIDA")).not.toBeInTheDocument();
@@ -227,11 +226,30 @@ describe("Página de solicitudes", () => {
     const servidores = simularServidores();
 
     render(await Page());
-    fireEvent.click(screen.getByRole("button", { name: /aceptar/i }));
+    fireEvent.click(within(await itemDeLaOferta()).getByRole("button", { name: /aceptar/i }));
 
     await waitFor(() =>
       expect(pushMock).toHaveBeenCalledWith(`/viaje?oferta=${uid(341)}`),
     );
+    expect(servidores.obtenerCredencialM5).not.toHaveBeenCalled();
+    expect(servidores.responderOferta).not.toHaveBeenCalled();
+    expect(servidores.actualizarEstado).not.toHaveBeenCalled();
+  });
+
+  it("en demo muestra el fallo parcial de M3 y permite reintentar sin contactar servicios", async () => {
+    process.env.USE_MOCK = "true";
+    const servidores = simularServidores();
+    render(await Page());
+
+    const oferta = within(screen.getByRole("listitem", { name: /solicitud 00000344/i }));
+    await act(async () => { fireEvent.click(oferta.getByRole("button", { name: /aceptar/i })); });
+    expect(oferta.getByText("ACEPTADO")).toBeInTheDocument();
+    expect(oferta.getByRole("alert")).toHaveTextContent(/M3 sigue pendiente/i);
+    expect(pushMock).not.toHaveBeenCalled();
+
+    await act(async () => { fireEvent.click(oferta.getByRole("button", { name: /reintentar actualización/i })); });
+    expect(pushMock).toHaveBeenCalledWith(`/viaje?oferta=${uid(344)}`);
+    expect(oferta.queryByRole("alert")).not.toBeInTheDocument();
     expect(servidores.obtenerCredencialM5).not.toHaveBeenCalled();
     expect(servidores.responderOferta).not.toHaveBeenCalled();
     expect(servidores.actualizarEstado).not.toHaveBeenCalled();
@@ -367,28 +385,44 @@ describe("Página de solicitudes", () => {
     expect(servidores.actualizarEstado).not.toHaveBeenCalled();
   });
 
-  it("conserva la decisión incierta al recargar en la misma pestaña", async () => {
+  it("conserva la decisión incierta y el vencimiento al renderizar y recargar", async () => {
     const servidores = simularServidores({ m5: "error" });
     servidores.responderOferta.mockRejectedValue(new apiM5Module.ErrorM5(503, "Detalle interno", {
-      reintentarDesde: Date.now() + 60_000,
+      reintentarEnSegundos: 60,
     }));
-    const vista = render(await Page());
-    fireEvent.click(screen.getByRole("button", { name: /rechazar/i }));
-    await screen.findByRole("button", { name: /consultar rechazo/i });
-    vista.unmount();
+    vi.useFakeTimers();
+    try {
+      const pagina = await Page();
+      const vista = render(pagina);
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: /rechazar/i })); });
+      const consulta = () => screen.getByRole("button", { name: /consultar rechazo/i });
+      expect(consulta()).toBeDisabled();
+      const mensaje = screen.getByRole("alert").textContent?.split("a partir de las ")[1];
 
-    render(await Page());
-    expect(await screen.findByRole("button", { name: /consultar rechazo/i })).toBeDisabled();
-    expect(screen.getByRole("alert")).toHaveTextContent(/volver a intentar a partir de/i);
-    expect(screen.getByRole("button", { name: /aceptar/i })).toBeDisabled();
-    expect(screen.getByRole("button", { name: /rechazar/i })).toBeDisabled();
-    expect(servidores.responderOferta).toHaveBeenCalledTimes(1);
+      await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+      vista.rerender(await Page());
+      expect(consulta()).toBeDisabled();
+      expect(screen.getByRole("alert").textContent?.split("a partir de las ")[1]).toBe(mensaje);
+      vista.unmount();
+
+      render(await Page());
+      expect(consulta()).toBeDisabled();
+      expect(screen.getByRole("alert").textContent?.split("a partir de las ")[1]).toBe(mensaje);
+      await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+      expect(consulta()).toBeEnabled();
+      expect(screen.getByRole("button", { name: /aceptar/i })).toBeDisabled();
+      expect(screen.getByRole("button", { name: /rechazar/i })).toBeDisabled();
+      expect(servidores.responderOferta).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
+
 
   it("el Retry-After de M3 deshabilita el reintento contra M3 hasta que pase", async () => {
     const servidores = simularServidores();
     servidores.actualizarEstado.mockRejectedValue(new apiModule.ErrorApi(
-      429, "Detalle interno", "TOO_MANY_REQUESTS", Date.now() + 60_000,
+      429, "Detalle interno", "TOO_MANY_REQUESTS", 60,
     ));
     render(await Page());
     fireEvent.click(screen.getByRole("button", { name: /aceptar/i }));
@@ -397,11 +431,24 @@ describe("Página de solicitudes", () => {
     expect(servidores.actualizarEstado).toHaveBeenCalledTimes(1);
   });
 
+  it("descarta el plazo absoluto anterior y conserva el rechazo pendiente", async () => {
+    const servidores = simularServidores();
+    sessionStorage.setItem(`oferta-pendiente:${uid(1)}:${uid(341)}`, JSON.stringify({
+      decisionIncierta: "rechazado",
+      reintentarDesde: Date.now() + 86_400_000,
+    }));
+    render(await Page());
+    expect(await screen.findByRole("button", { name: /consultar rechazo/i })).toBeEnabled();
+    expect(screen.getByRole("button", { name: /aceptar/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /rechazar/i })).toBeDisabled();
+    expect(servidores.responderOferta).not.toHaveBeenCalled();
+  });
+
   it("respeta la espera indicada por M5 antes de volver a responder", async () => {
     const servidores = simularServidores();
     servidores.responderOferta.mockRejectedValue(new apiM5Module.ErrorM5(429, "interno", {
       codigo: "TOO_MANY_REQUESTS",
-      reintentarDesde: Date.now() + 60_000,
+      reintentarEnSegundos: 60,
     }));
     render(await Page());
     const aceptar = screen.getByRole("button", { name: /aceptar/i });
@@ -483,7 +530,7 @@ describe("Página de solicitudes", () => {
   });
 
   function simularAceptacionM5(oferta: { oferta_id: string; solicitud_id: string; id_conductor: string } | null) {
-    return vi.spyOn(credencialM6Module, "verificarOfertaAceptadaM5").mockResolvedValue(oferta);
+    return vi.spyOn(aceptacionM5Module, "verificarOfertaAceptadaM5").mockResolvedValue(oferta);
   }
 
   const aceptada = () => ({ oferta_id: uid(341), solicitud_id: uid(401), id_conductor: uid(1) });
@@ -545,7 +592,7 @@ describe("Página de solicitudes", () => {
 
   it("si no se puede verificar la aceptación en M5 no cambia el estado en M3", async () => {
     const servidores = simularServidores();
-    vi.spyOn(credencialM6Module, "verificarOfertaAceptadaM5").mockRejectedValue(
+    vi.spyOn(aceptacionM5Module, "verificarOfertaAceptadaM5").mockRejectedValue(
       new apiM5Module.ErrorM5(503, "M5 no disponible", { origen: "documentado" }),
     );
     const reintentar = obtenerAccionReintentar(await Page());

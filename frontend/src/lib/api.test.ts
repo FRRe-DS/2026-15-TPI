@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { listarConductores, ErrorApi } from "./api";
+import { listarConductores, obtenerEstado, ErrorApi } from "./api";
 import * as tokenModule from "./token";
 import type { ConductorConUbicacion } from "./tipos";
 import { uid } from "../mocks/ids.mock";
@@ -113,5 +113,106 @@ describe("listarConductores", () => {
       expect(apiErr.status).toBe(500);
       expect(apiErr.message).toMatch(/Error inesperado en el servidor|500/);
     }
+  });
+
+  it("propaga Retry-After de un 429 como reintentarEnSegundos", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
+      ok: false,
+      status: 429,
+      statusText: "Too Many Requests",
+      headers: new Headers({ "Retry-After": "30" }),
+      json: async () => ({
+        codigo: "DEMASIADAS_SOLICITUDES",
+        mensaje: "Esperá antes de reintentar",
+      }),
+    }));
+
+    const error = await listarConductores().catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(ErrorApi);
+    const apiErr = error as ErrorApi;
+    expect(apiErr.status).toBe(429);
+    expect(apiErr.codigo).toBe("DEMASIADAS_SOLICITUDES");
+    expect(apiErr.reintentarEnSegundos).toBe(30);
+  });
+});
+
+describe("pedir (cliente M3)", () => {
+  const opciones = {
+    token: "token-de-prueba",
+    apiUrl: "http://api.test:8080/api/v1",
+  };
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("traduce el timeout de la petición a TIEMPO_AGOTADO", async () => {
+    vi.useFakeTimers();
+    const controlador = new AbortController();
+    vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+      setTimeout(() => controlador.abort(new DOMException("Aborted", "AbortError")), ms);
+      return controlador.signal;
+    });
+    const fetchSimulado = vi.fn((_url: string, init?: RequestInit) =>
+      new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => {
+          reject(new DOMException("Aborted", "AbortError"));
+        });
+      }),
+    );
+    vi.stubGlobal("fetch", fetchSimulado);
+
+    const solicitud = obtenerEstado(uid(1), opciones);
+    const resultado = expect(solicitud).rejects.toMatchObject({
+      name: "ErrorApi",
+      status: 0,
+      codigo: "TIEMPO_AGOTADO",
+    });
+
+    vi.advanceTimersByTime(10_000);
+
+    await resultado;
+    expect(fetchSimulado).toHaveBeenCalledTimes(1);
+  });
+
+  it("traduce un 200 que no es JSON a RESPUESTA_INCONSISTENTE", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      statusText: "",
+      json: async () => {
+        throw new SyntaxError("Unexpected end of JSON input");
+      },
+    }));
+
+    await expect(obtenerEstado(uid(1), opciones)).rejects.toMatchObject({
+      name: "ErrorApi",
+      status: 502,
+      codigo: "RESPUESTA_INCONSISTENTE",
+    });
+  });
+
+  it("propaga Retry-After de un 429 como reintentarEnSegundos", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
+      ok: false,
+      status: 429,
+      statusText: "Too Many Requests",
+      headers: new Headers({ "Retry-After": "30" }),
+      json: async () => ({
+        codigo: "DEMASIADAS_SOLICITUDES",
+        mensaje: "Esperá antes de reintentar",
+      }),
+    }));
+
+    const error = await obtenerEstado(uid(1), opciones).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(ErrorApi);
+    const apiErr = error as ErrorApi;
+    expect(apiErr.status).toBe(429);
+    expect(apiErr.codigo).toBe("DEMASIADAS_SOLICITUDES");
+    expect(apiErr.reintentarEnSegundos).toBe(30);
   });
 });
