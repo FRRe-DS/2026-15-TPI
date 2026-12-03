@@ -2,23 +2,42 @@
 .error,
 .vacio {
   margin: 0;
-  padding: 1rem;
-  border: 1px solid transparent;
-  border-radius: 0.375rem;
+  padding: var(--spacing-6) var(--spacing-5);
+  text-align: center;
+  border-radius: var(--radius-xl);
+  animation: entrar 0.4s var(--ease-salida) both;
 }
 
 .carga {
-  color: #374151;
-  background-color: #f3f4f6;
+  color: var(--color-text-secondary);
+  background: var(--color-bg-surface);
+  box-shadow: var(--shadow-card);
 }
 
 .error {
-  color: #b91c1c;
-  background-color: #fef2f2;
-  border-color: #fecaca;
+  color: var(--color-danger-text);
+  background: var(--color-danger-bg);
 }
 
 .vacio {
-  color: #6b7280;
-  background-color: #f9fafb;
+  color: var(--color-text-muted);
+  background: var(--color-bg-surface);
+  border: 2px dashed var(--color-border-default);
+}
+
+/* Radar de espera mientras no llega nada. */
+.vacio::before {
+  content: "";
+  display: block;
+  width: 3.5rem;
+  height: 3.5rem;
+  margin: 0 auto var(--spacing-4);
+  background: radial-gradient(circle, var(--color-ink) 0 22%, var(--color-accent) 24% 100%);
+  border-radius: var(--radius-full);
+  animation: radar 1.8s ease-out infinite;
+}
+
+@keyframes radar {
+  from { box-shadow: 0 0 0 0 rgba(174, 219, 37, 0.7); }
+  to { box-shadow: 0 0 0 1.5rem rgba(174, 219, 37, 0); }
 }

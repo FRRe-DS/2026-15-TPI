@@ -1,124 +1,129 @@
 .lista {
   display: flex;
   flex-direction: column;
-  gap: 1rem;
+  gap: var(--spacing-4);
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
 .solicitud {
-  padding: 1rem;
-  background-color: #ffffff;
-  border: 1px solid #d1d5db;
-  border-radius: 0.5rem;
+  padding: var(--spacing-5);
+  background: var(--color-bg-surface);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-card);
+  animation: entrar 0.45s var(--ease-salida) both;
 }
 
 .encabezado {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 1rem;
-  margin-bottom: 0.5rem;
+  gap: var(--spacing-3);
+  margin-bottom: var(--spacing-3);
 }
 
 .titulo {
   margin: 0;
-  font-size: 1.125rem;
-  font-weight: 600;
-  color: #111827;
+  font-size: var(--font-size-xl);
+  font-weight: 700;
 }
 
 .estado {
-  padding: 0.25rem 0.5rem;
-  font-size: 0.75rem;
-  font-weight: 600;
-  border-radius: 9999px;
+  padding: 0.3rem 0.75rem;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  border-radius: var(--radius-full);
 }
 
-.pendiente {
-  color: #92400e;
-  background-color: #fef3c7;
-}
-
+.pendiente { color: var(--color-ink); background: var(--color-accent); }
 .aceptado,
-.ocupado {
-  color: #166534;
-  background-color: #dcfce7;
-}
-
+.ocupado { color: var(--color-accent); background: var(--color-ink); }
 .rechazado,
-.vencida {
-  color: #991b1b;
-  background-color: #fee2e2;
-}
+.vencida { color: var(--color-danger-text); background: var(--color-danger-bg); }
 
 .detalle {
   margin: 0.25rem 0;
-  color: #4b5563;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+.contador,
+.contadorVencido {
+  display: block;
+  margin: var(--spacing-4) 0;
+  padding: var(--spacing-3);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  background: var(--color-accent-soft);
+  border-radius: var(--radius-full);
 }
 
 .contador {
-  margin: 0.5rem 0;
-  font-weight: 600;
-  color: #1d4ed8;
+  animation: latido 1.6s ease-in-out infinite;
 }
 
 .contadorVencido {
-  margin: 0.5rem 0;
-  font-weight: 600;
-  color: #b91c1c;
+  color: var(--color-danger-text);
+  background: var(--color-danger-bg);
 }
 
 .acciones {
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
+  gap: var(--spacing-3);
 }
 
 .acciones button {
-  padding: 0.5rem 1rem;
+  flex: 1 1 0;
+  min-height: 3.5rem;
+  padding: var(--spacing-3) var(--spacing-4);
   font: inherit;
-  font-weight: 600;
-  border: 1px solid transparent;
-  border-radius: 0.375rem;
+  font-weight: 700;
+  border: 2px solid transparent;
+  border-radius: var(--radius-full);
   cursor: pointer;
 }
 
 .acciones button:disabled {
   cursor: not-allowed;
-  opacity: 0.5;
+  opacity: 0.45;
 }
 
-.aceptar {
-  color: #ffffff;
-  background-color: #15803d;
+.acciones .aceptar {
+  order: 1;
+  color: #fff;
+  background: var(--color-ink);
 }
 
-.aceptar:hover:not(:disabled) {
-  background-color: #166534;
+.acciones .rechazar {
+  color: var(--color-ink);
+  background: var(--color-bg-muted);
 }
 
-.rechazar {
-  color: #ffffff;
-  background-color: #b91c1c;
-}
-
-.rechazar:hover:not(:disabled) {
-  background-color: #991b1b;
+.acciones .rechazar:hover:not(:disabled) {
+  background: var(--color-border-default);
 }
 
 .errorAccion {
-  margin: 0.75rem 0 0;
-  padding: 0.5rem 0.75rem;
-  color: #b91c1c;
-  background-color: #fef2f2;
-  border: 1px solid #fecaca;
-  border-radius: 0.375rem;
+  margin: var(--spacing-3) 0 0;
+  padding: var(--spacing-3) var(--spacing-4);
+  font-size: var(--font-size-sm);
+  color: var(--color-danger-text);
+  background: var(--color-danger-bg);
+  border-radius: var(--radius-md);
 }
 
 .reintentar {
-  color: #1e3a8a;
-  background-color: #dbeafe;
-  border-color: #93c5fd;
+  min-height: 3rem;
+  margin-top: var(--spacing-3);
+  padding: var(--spacing-3) var(--spacing-5);
+  font: inherit;
+  font-weight: 600;
+  color: var(--color-ink);
+  background: var(--color-accent);
+  border: 0;
+  border-radius: var(--radius-full);
+  cursor: pointer;
 }

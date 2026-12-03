@@ -24,6 +24,7 @@ import { idCorto } from "../lib/ids";
 import { esEstadoViajeM6, etiquetasEstadoViajeM6, motivosCancelacionConductor, puedeCancelarViajeM6, type ResultadoAccionViaje } from "../lib/accionesViaje";
 import type { EstadoViajeM6 } from "../lib/api.m6";
 import { UbicacionActual } from "./UbicacionActual";
+import { IlustracionRecorrido } from "./IlustracionRecorrido";
 import type { UbicacionConductor } from "../lib/tipos";
 
 export interface ViajeInfo {
@@ -58,6 +59,27 @@ export type CalificarClienteFn = (
 ) => Promise<unknown> | unknown;
 
 type AccionIdempotente = "llegada" | "iniciar" | "cancelar" | "finalizar";
+
+/** Hitos que se dibujan en la línea de tiempo del viaje real. */
+const HITOS = ["Ir a buscar", "Punto de encuentro", "Trayecto", "Destino"];
+
+const HITO_POR_ESTADO: Partial<Record<EstadoViajeM6, number>> = {
+  PENDING_ARRIVAL: 0,
+  DRIVER_ARRIVED: 1,
+  IN_PROGRESS: 2,
+  COMPLETED: HITOS.length,
+};
+
+/** Posición del auto en la imagen del recorrido para cada hito. */
+const AVANCE_POR_HITO = [0.08, 0.22, 0.62, 0.95, 0.95];
+
+const HITO_DEMO: Record<EtapaViajeDemo, number> = {
+  aceptado: 0,
+  llegada: 1,
+  en_curso: 2,
+  completado: 3,
+  cancelado: 0,
+};
 
 /** Clave estable para un intento lógico; el servidor la usa para deduplicar. */
 function nuevaClaveIdempotencia(accion: AccionIdempotente): string {
@@ -218,6 +240,9 @@ export function ViajeEnCurso({
     : etapaDemoTexto[etapaDemo]);
   const viajeTerminado =
     modoSimulado && (etapaDemo === "completado" || etapaDemo === "cancelado");
+
+  const hitoReal = estadoM6 ? HITO_POR_ESTADO[estadoM6] : undefined;
+  const hitoDibujado = esViajeReal ? hitoReal ?? 0 : HITO_DEMO[etapaDemo];
 
   async function consultarEstado() {
     if (!consultarEstadoReal || consultaEnCurso.current || accionEnCurso.current || bloqueoAccionHasta !== null) return;
@@ -479,20 +504,43 @@ export function ViajeEnCurso({
         <span className={styles.badgeOcupado}>{etapaActual}</span>
       </header>
 
-      <section className={styles.tarjetaDetalle}>
-        <p className={styles.pasajeroTexto}>
-          <strong>Pasajero:</strong> {pasajero}
-        </p>
-        <p className={styles.rutaTexto}>
-          Origen: {origen} → Destino: {destino}
-        </p>
-      </section>
+      <IlustracionRecorrido avance={AVANCE_POR_HITO[hitoDibujado]} compacta />
+
+      {/* M6 no informa el pasajero ni las direcciones: sin datos no hay tarjeta. */}
+      {(!esViajeReal || ("pasajero" in viaje && viaje.pasajero) || ("origen" in viaje && viaje.origen)) && (
+        <section className={styles.tarjetaDetalle}>
+          {(!esViajeReal || ("pasajero" in viaje && viaje.pasajero)) && (
+            <p className={styles.pasajeroTexto}>
+              <strong>Pasajero:</strong> {pasajero}
+            </p>
+          )}
+          {(!esViajeReal || ("origen" in viaje && viaje.origen)) && (
+            <p className={styles.rutaTexto}>
+              Origen: {origen} → Destino: {destino}
+            </p>
+          )}
+        </section>
+      )}
 
       {ubicacion !== undefined && <UbicacionActual ubicacion={ubicacion} />}
 
-      <div className={styles.indicadorPaso} role="status">
+      <div className={hitoReal === undefined ? styles.indicadorPaso : styles.soloLector} role="status">
         Estado del viaje: {etapaActual}
       </div>
+
+      {hitoReal !== undefined && (
+        <ol className={styles.linea} aria-label="Recorrido del viaje">
+          {HITOS.map((hito, indice) => (
+            <li
+              key={hito}
+              className={indice < hitoReal ? styles.hitoHecho : indice === hitoReal ? styles.hitoActual : styles.hito}
+              aria-current={indice === hitoReal ? "step" : undefined}
+            >
+              {hito}
+            </li>
+          ))}
+        </ol>
+      )}
 
       {/* Stepper de progresión */}
       {!esViajeReal && <ol className={styles.stepper} aria-label="Progreso del viaje">
@@ -657,7 +705,7 @@ export function ViajeEnCurso({
             liberado ? (
               <>
                 <p role="status">Tu disponibilidad está confirmada.</p>
-                <Link className={styles.btnCancelar} href="/solicitudes">
+                <Link className={styles.btnDemo} href="/solicitudes">
                   Volver a solicitudes
                 </Link>
               </>

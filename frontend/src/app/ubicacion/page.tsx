@@ -39,38 +39,19 @@ export default async function Page() {
   }
 
   return (
-    <main
-      style={{
-        padding: "2rem",
-        fontFamily: "system-ui, -apple-system, sans-serif",
-        maxWidth: "600px",
-        margin: "0 auto",
-      }}
-    >
-      <header style={{ marginBottom: "2rem" }}>
-        <h1
-          style={{
-            fontSize: "1.75rem",
-            fontWeight: "bold",
-            margin: "0 0 0.5rem 0",
-            color: "var(--color-text-primary, #0f172a)",
-          }}
-        >
+    <main className="pantalla">
+      <header className="pantallaTitulo">
+        <h1>
           Ubicación del Conductor
         </h1>
-        <p
-          style={{
-            color: "var(--color-text-secondary, #64748b)",
-            margin: 0,
-          }}
-        >
+        <p>
           Consultá la última ubicación informada
         </p>
       </header>
       {error ? (
         <p role="alert">No se pudo cargar la ubicación: {error}</p>
       ) : (
-        <UbicacionActual ubicacion={ubicacion} />
+        <UbicacionActual ubicacion={ubicacion} conIlustracion />
       )}
       {!usaMocks() && <RefrescoAutomatico segundos={3} />}
     </main>

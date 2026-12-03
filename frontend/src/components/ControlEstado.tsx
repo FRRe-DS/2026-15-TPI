@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import { useRouter } from "next/navigation";
 import { calcularVencimientoReintento, mensajeErrorIntegracion, normalizarError, type ErrorIntegracion } from "../lib/errorIntegracion";
 import type {
@@ -177,6 +177,11 @@ export function ControlEstado({
             <p className={styles.mensajePuntaje}>Sin calificaciones</p>
           ) : typeof puntajePromedio === "number" ? (
             <p className={styles.mensajePuntaje}>
+              <span
+                className={styles.estrellas}
+                style={{ "--lleno": `${(puntajePromedio / 5) * 100}%` } as CSSProperties}
+                aria-hidden="true"
+              />
               <strong>{puntajePromedio.toFixed(1)}</strong>
               <span> / 5</span>
               {cantidadCalificaciones !== undefined && (
