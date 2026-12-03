@@ -220,3 +220,26 @@ def test_la_base_rechaza_coordenadas_fuera_de_rango(repositorio, sesion_bd, colu
             {"valor": valor, "id": guardada.id},
         )
     sesion_bd.rollback()
+
+
+def test_ultima_por_conductor_devuelve_la_de_alta_mas_reciente_sin_traer_las_demas(
+    repositorio, sesion_bd, fabrica_sesiones
+):
+    duenio = sembrar_conductor(sesion_bd, "30000001")
+    otro = sembrar_conductor(sesion_bd, "30000002")
+    repositorio.guardar(nueva_solicitud(duenio))
+    sesion_bd.commit()
+    ultima = repositorio.guardar(nueva_solicitud(duenio, estado=VENCIDA))
+    sesion_bd.commit()
+    repositorio.guardar(nueva_solicitud(otro))
+    sesion_bd.commit()
+
+    with fabrica_sesiones() as otra_sesion:
+        resultado = SqlRepositorioSolicitudes(otra_sesion).ultima_por_conductor(duenio)
+
+    assert resultado is not None
+    assert resultado.id == ultima.id
+
+
+def test_ultima_por_conductor_sin_ofertas_devuelve_none(repositorio):
+    assert repositorio.ultima_por_conductor(uuid4()) is None

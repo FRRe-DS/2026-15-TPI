@@ -11,6 +11,8 @@ from redis import Redis
 
 from app.api.configuracion import obtener_configuracion
 from app.api.errores import registrar_manejadores
+from app.api.integracion_m4 import crear_trabajador_avisos_m4
+from app.api.integracion_m6 import crear_consumidor_eventos_m6
 from app.api.observabilidad import habilitada
 from app.api.rate_limit import RedisRateLimiter
 from app.api.routers import (
@@ -24,6 +26,7 @@ from app.api.routers import (
     vehiculos_habilitacion,
 )
 from app.api.seguridad import requerir_usuario
+from app.api.simulacion_movimiento import crear_trabajador_movimiento
 
 # Cada PR del Stack 2 suma sus routers a esta lista.
 ROUTERS: tuple[APIRouter, ...] = (
@@ -58,9 +61,22 @@ def crear_app(*, routers: Sequence[APIRouter] | None = None) -> FastAPI:
             cliente_redis,
             settings.RATE_LIMIT_HMAC_SECRET.get_secret_value(),
         )
+        trabajadores = [
+            trabajador
+            for trabajador in (
+                crear_trabajador_avisos_m4(settings),
+                crear_trabajador_movimiento(settings),
+                crear_consumidor_eventos_m6(settings),
+            )
+            if trabajador is not None
+        ]
+        for trabajador in trabajadores:
+            trabajador.iniciar()
         try:
             yield
         finally:
+            for trabajador in trabajadores:
+                trabajador.detener()
             cliente_redis.close()
 
     app = FastAPI(

@@ -17,7 +17,7 @@ from app.api.esquemas.estado import (
 )
 from app.api.observabilidad import medir_operacion
 from app.api.seguridad import (
-    requerir_conductor_propio_operador_o_servicio,
+    requerir_conductor_propio_operador_servicio_o_m4,
     requerir_conductor_propio_u_operador,
 )
 from app.aplicacion.casos_de_uso.actualizar_estado_conductor import ActualizarEstadoConductor
@@ -33,7 +33,7 @@ router = APIRouter(tags=["Disponibilidad"])
     "/conductores/{id_conductor}/estado",
     response_model=EstadoConductor,
     operation_id="obtenerEstadoConductor",
-    dependencies=[Depends(requerir_conductor_propio_operador_o_servicio)],
+    dependencies=[Depends(requerir_conductor_propio_operador_servicio_o_m4)],
 )
 def obtener_estado(
     id_conductor: UUID,
@@ -71,7 +71,7 @@ def actualizar_estado(
     "/conductores/{id_conductor}/ubicacion",
     response_model=UbicacionConductor,
     operation_id="obtenerUbicacionConductor",
-    dependencies=[Depends(requerir_conductor_propio_operador_o_servicio)],
+    dependencies=[Depends(requerir_conductor_propio_operador_servicio_o_m4)],
 )
 def obtener_ubicacion(
     id_conductor: UUID,

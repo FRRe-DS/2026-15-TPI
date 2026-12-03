@@ -70,6 +70,16 @@ class SqlRepositorioSolicitudes(RepositorioSolicitudes):
         fila = self._sesion.get(SolicitudOrm, oferta_id)
         return None if fila is None else a_dominio(fila)
 
+    def ultima_por_conductor(self, id_conductor: UUID) -> Solicitud | None:
+        consulta = (
+            select(SolicitudOrm)
+            .where(SolicitudOrm.id_conductor == id_conductor)
+            .order_by(SolicitudOrm.fecha_alta.desc())
+            .limit(1)
+        )
+        fila = self._sesion.scalars(consulta).first()
+        return None if fila is None else a_dominio(fila)
+
     def listar_por_conductor(self, id_conductor: UUID) -> list[Solicitud]:
         consulta = (
             select(SolicitudOrm)

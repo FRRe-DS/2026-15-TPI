@@ -13,5 +13,5 @@ class RelojFijo(Reloj):
     def hoy(self) -> date:
         return self._ahora.date()
 
-    def avanzar(self, *, dias: int = 0) -> None:
-        self._ahora += timedelta(days=dias)
+    def avanzar(self, *, dias: int = 0, segundos: int = 0) -> None:
+        self._ahora += timedelta(days=dias, seconds=segundos)

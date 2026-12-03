@@ -12,6 +12,7 @@ from app.dominio.vehiculo import Vehiculo
 from app.infraestructura.db.modelos import Conductor as ConductorOrm
 from app.infraestructura.db.modelos import Solicitud as SolicitudOrm
 from app.infraestructura.db.modelos import Vehiculo as VehiculoOrm
+from app.infraestructura.repositorios.sql_avisos_m4 import SqlRepositorioAvisosM4
 from app.infraestructura.repositorios.sql_calificaciones import SqlRepositorioCalificaciones
 from app.infraestructura.repositorios.sql_conductores import (
     SqlRepositorioConductores,
@@ -23,6 +24,7 @@ from app.infraestructura.repositorios.sql_documentos import SqlRepositorioDocume
 from app.infraestructura.repositorios.sql_documentos_vehiculo import (
     SqlRepositorioDocumentosVehiculo,
 )
+from app.infraestructura.repositorios.sql_eventos_m6 import SqlRepositorioEventosM6
 from app.infraestructura.repositorios.sql_habilitaciones import (
     SqlRepositorioHabilitaciones,
 )
@@ -53,6 +55,8 @@ class SqlUnidadDeTrabajo(UnidadDeTrabajo):
         self.solicitudes = SqlRepositorioSolicitudes(self._sesion)
         self.calificaciones = SqlRepositorioCalificaciones(self._sesion)
         self.documentos_vehiculo = SqlRepositorioDocumentosVehiculo(self._sesion)
+        self.avisos_m4 = SqlRepositorioAvisosM4(self._sesion)
+        self.eventos_m6 = SqlRepositorioEventosM6(self._sesion)
         return self
 
     def __exit__(

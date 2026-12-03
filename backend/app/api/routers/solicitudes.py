@@ -16,7 +16,7 @@ from app.api.esquemas.solicitud import (
     resultado_desde_dominio,
     solicitud_desde_dominio,
 )
-from app.api.seguridad import requerir_conductor_propio_u_operador, requerir_servicio
+from app.api.seguridad import requerir_conductor_propio_u_operador, requerir_recibir_ofertas
 from app.aplicacion.casos_de_uso.listar_solicitudes_conductor import (
     ListarSolicitudesConductor,
 )
@@ -49,7 +49,7 @@ def listar_solicitudes(
     "/solicitudes/ofertas/lotes",
     response_model=ResultadoLoteOfertas,
     operation_id="recibirOfertas",
-    dependencies=[Depends(requerir_servicio)],
+    dependencies=[Depends(requerir_recibir_ofertas)],
 )
 def recibir_ofertas(
     datos: LoteOfertas,

@@ -16,8 +16,8 @@ from app.api.esquemas.calificacion import (
     calificacion_conductor_desde_dominio,
 )
 from app.api.seguridad import (
+    requerir_calificar_conductor,
     requerir_conductor_propio_u_operador,
-    requerir_servicio,
 )
 from app.aplicacion.casos_de_uso.calificar_cliente import CalificarCliente
 from app.aplicacion.casos_de_uso.calificar_conductor import CalificarConductor
@@ -30,7 +30,7 @@ router = APIRouter(tags=["Calificación"])
     response_model=CalificacionConductor,
     status_code=status.HTTP_201_CREATED,
     operation_id="calificarConductor",
-    dependencies=[Depends(requerir_servicio)],
+    dependencies=[Depends(requerir_calificar_conductor)],
 )
 def calificar_conductor(
     id_conductor: Annotated[UUID, Path()],

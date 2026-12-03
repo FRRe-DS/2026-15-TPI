@@ -1,8 +1,12 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ViajeEnCurso, type ViajeDetalle } from "./ViajeEnCurso";
+import { ViajeEnCurso, type ViajeDetalle, type ViajeEnCursoProps } from "./ViajeEnCurso";
+import type { ErrorIntegracion } from "../lib/errorIntegracion";
 import { uid } from "../mocks/ids.mock";
+import { MOCK_UBICACION } from "../mocks/conductor.mock";
+import { ErrorApi } from "../lib/api";
+import { normalizarError } from "../lib/errorIntegracion";
 
 const { pushMock } = vi.hoisted(() => ({
   pushMock: vi.fn(),
@@ -18,6 +22,7 @@ vi.mock("next/navigation", () => ({
 const viajeEjemplo: ViajeDetalle = {
   id: uid(340),
   id_viaje: uid(5521),
+  id_cliente: uid(501),
   id_conductor: uid(1),
   estado: "ACEPTADO",
   pasajero: "Laura Gómez",
@@ -31,11 +36,44 @@ afterEach(() => {
 });
 
 describe("ViajeEnCurso (T727)", () => {
-  it("muestra el viaje tras la aceptación con identificador, datos y estado OCUPADO", () => {
-    render(<ViajeEnCurso viaje={viajeEjemplo} />);
+  it.each([
+    [409, "UBICACION_NO_DISPONIBLE", false],
+    [409, "MOTIVO_INVALIDO", false],
+    [409, "REQUEST_IN_PROGRESS", true],
+    [409, "CONFLICT", true],
+    [412, "PRECONDITION_FAILED", true],
+    [422, "IDEMPOTENCY_KEY_REUSED", true],
+    [0, "TIEMPO_AGOTADO", true],
+  ])("reconciliación para el error %i %s", async (status, codigo, requiereConsulta) => {
+    const user = userEvent.setup();
+    const error = normalizarError(new ErrorApi(status, "Detalle interno", codigo), "M6");
+    const registrarLlegada = vi.fn().mockResolvedValue({ ok: false, error, mensaje: error.mensaje });
+    const consultarEstadoReal = vi.fn().mockResolvedValue({ ok: true, estado: "PENDING_ARRIVAL" });
+    render(
+      <ViajeEnCurso viaje={{ ...viajeEjemplo, estado_m6: "PENDING_ARRIVAL" }} modoSimulado={false}
+        registrarLlegada={registrarLlegada} consultarEstadoReal={consultarEstadoReal} />,
+    );
+
+    const llegada = screen.getByRole("button", { name: /registrar llegada/i });
+    await user.click(llegada);
+    expect(await screen.findByRole("alert")).toHaveTextContent(error.mensaje);
+
+    if (requiereConsulta) {
+      expect(llegada).toBeDisabled();
+      await user.click(screen.getByRole("button", { name: /consultar estado en m6/i }));
+      expect(consultarEstadoReal).toHaveBeenCalledOnce();
+      expect(llegada).toBeEnabled();
+    } else {
+      expect(llegada).toBeEnabled();
+      expect(consultarEstadoReal).not.toHaveBeenCalled();
+    }
+  });
+
+  it("muestra el viaje tras la aceptación con identificador, datos y estado inicial del viaje", () => {
+    render(<ViajeEnCurso viaje={viajeEjemplo} modoSimulado etapaInicial="en_curso" />);
 
     expect(screen.getByText(/Viaje #00005521/i)).toBeInTheDocument();
-    expect(screen.getByText("OCUPADO")).toBeInTheDocument();
+    expect(screen.getByText(/estado del viaje: viaje en curso/i)).toBeInTheDocument();
     expect(screen.getByText(/Laura Gómez/i)).toBeInTheDocument();
     expect(screen.getByText(/Av\. San Martín 1540/i)).toBeInTheDocument();
     expect(screen.getByText(/Maipú 850/i)).toBeInTheDocument();
@@ -55,9 +93,23 @@ describe("ViajeEnCurso (T727)", () => {
     expect(screen.getByRole("button", { name: /finalizar viaje/i })).toBeDisabled();
   });
 
+  it("muestra la ubicación actual dentro del viaje", () => {
+    render(
+      <ViajeEnCurso viaje={viajeEjemplo} modoSimulado ubicacion={MOCK_UBICACION} />,
+    );
+
+    expect(screen.getByText("Ubicación actual")).toBeInTheDocument();
+    expect(
+      screen.getByText(String(MOCK_UBICACION.latitud)),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(String(MOCK_UBICACION.longitud)),
+    ).toBeInTheDocument();
+  });
+
   it("«Pasajero subió» cambia el paso mostrado y habilita «Finalizar viaje»", async () => {
     const user = userEvent.setup();
-    render(<ViajeEnCurso viaje={viajeEjemplo} />);
+    render(<ViajeEnCurso viaje={viajeEjemplo} modoSimulado etapaInicial="en_curso" />);
 
     const botonSubio = screen.getByRole("button", { name: /pasajero subió/i });
     const botonFinalizar = screen.getByRole("button", { name: /finalizar viaje/i });
@@ -80,34 +132,8 @@ describe("ViajeEnCurso (T727)", () => {
     expect(botonFinalizar).toBeEnabled();
   });
 
-  it("«Finalizar viaje» pide DISPONIBLE y vuelve a las solicitudes", async () => {
-    const user = userEvent.setup();
-    const finalizarViajeMock = vi.fn().mockResolvedValue(undefined);
-
-    render(
-      <ViajeEnCurso
-        viaje={viajeEjemplo}
-        finalizarViaje={finalizarViajeMock}
-      />
-    );
-
-    const botonSubio = screen.getByRole("button", { name: /pasajero subió/i });
-    await user.click(botonSubio);
-
-    const botonFinalizar = screen.getByRole("button", { name: /finalizar viaje/i });
-    expect(botonFinalizar).toBeEnabled();
-
-    await user.click(botonFinalizar);
-
-    await waitFor(() => {
-      expect(finalizarViajeMock).toHaveBeenCalledTimes(1);
-    });
-    expect(finalizarViajeMock).toHaveBeenCalledWith({ estado: "DISPONIBLE" });
-    expect(pushMock).toHaveBeenCalledWith("/solicitudes");
-  });
-
   it("nunca utiliza el texto «quedar disponible» en los botones", () => {
-    render(<ViajeEnCurso viaje={viajeEjemplo} />);
+    render(<ViajeEnCurso viaje={viajeEjemplo} modoSimulado etapaInicial="en_curso" />);
 
     expect(screen.queryByText(/quedar disponible/i)).not.toBeInTheDocument();
     expect(
@@ -125,6 +151,8 @@ describe("ViajeEnCurso (T727)", () => {
     render(
       <ViajeEnCurso
         viaje={viajeEjemplo}
+        modoSimulado
+        etapaInicial="en_curso"
         finalizarViaje={finalizarViajeMock}
       />
     );
@@ -140,13 +168,13 @@ describe("ViajeEnCurso (T727)", () => {
   });
 
   it("muestra el estado de carga", () => {
-    render(<ViajeEnCurso cargando />);
+    render(<ViajeEnCurso modoSimulado cargando />);
 
     expect(screen.getByRole("status")).toHaveTextContent(/cargando viaje en curso/i);
   });
 
   it("muestra el estado de error", () => {
-    render(<ViajeEnCurso error="No se pudo cargar el viaje en curso" />);
+    render(<ViajeEnCurso modoSimulado error="No se pudo cargar el viaje en curso" />);
 
     expect(screen.getByRole("alert")).toHaveTextContent(
       /No se pudo cargar el viaje en curso/i
@@ -154,11 +182,404 @@ describe("ViajeEnCurso (T727)", () => {
   });
 
   it("muestra el estado vacío «Sin viaje en curso» cuando no hay viaje", () => {
-    render(<ViajeEnCurso viaje={null} />);
+    render(<ViajeEnCurso modoSimulado viaje={null} />);
 
     expect(screen.getByText(/Sin viaje en curso/i)).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: /finalizar viaje/i })
     ).not.toBeInTheDocument();
+  });
+});
+
+describe("ViajeEnCurso — flujo simulado de viaje (T016)", () => {
+  it("registra la llegada y avanza el estado", async () => {
+    const user = userEvent.setup();
+    render(<ViajeEnCurso viaje={viajeEjemplo} modoSimulado />);
+
+    expect(screen.getByRole("status")).toHaveTextContent("Oferta aceptada");
+    await user.click(screen.getByRole("button", { name: /registrar llegada/i }));
+
+    expect(screen.getByRole("status")).toHaveTextContent("Llegada registrada");
+    expect(screen.getByRole("button", { name: /iniciar viaje/i })).toBeEnabled();
+  });
+
+  it("solo permite iniciar después de registrar llegada", async () => {
+    const user = userEvent.setup();
+    render(<ViajeEnCurso viaje={viajeEjemplo} modoSimulado />);
+
+    expect(screen.queryByRole("button", { name: /iniciar viaje/i })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /registrar llegada/i }));
+    await user.click(screen.getByRole("button", { name: /iniciar viaje/i }));
+
+    expect(screen.getByRole("status")).toHaveTextContent("Viaje en curso");
+    expect(screen.getByRole("button", { name: /pasajero subió/i })).toBeEnabled();
+  });
+
+  it("no permite finalizar mientras el pasajero no haya subido", async () => {
+    const user = userEvent.setup();
+    render(<ViajeEnCurso viaje={viajeEjemplo} modoSimulado />);
+
+    await user.click(screen.getByRole("button", { name: /registrar llegada/i }));
+    await user.click(screen.getByRole("button", { name: /iniciar viaje/i }));
+
+    expect(screen.getByRole("button", { name: /finalizar viaje/i })).toBeDisabled();
+  });
+
+  it("completa el viaje, pide DISPONIBLE y ofrece calificar sin salir de la pantalla", async () => {
+    const user = userEvent.setup();
+    let resolverFinalizacion: (() => void) | undefined;
+    const finalizarViaje = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          resolverFinalizacion = resolve;
+        }),
+    );
+    const calificarCliente = vi.fn().mockResolvedValue(undefined);
+    render(
+      <ViajeEnCurso
+        viaje={viajeEjemplo}
+        modoSimulado
+        finalizarViaje={finalizarViaje}
+        calificarCliente={calificarCliente}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: /registrar llegada/i }));
+    await user.click(screen.getByRole("button", { name: /iniciar viaje/i }));
+    await user.click(screen.getByRole("button", { name: /pasajero subió/i }));
+    await user.click(screen.getByRole("button", { name: /finalizar viaje/i }));
+
+    expect(screen.getByRole("button", { name: /finalizar viaje/i })).toHaveAttribute(
+      "aria-busy",
+      "true",
+    );
+    expect(screen.getByRole("button", { name: /finalizar viaje/i })).toBeDisabled();
+    resolverFinalizacion?.();
+
+    await waitFor(() => {
+      expect(screen.getByRole("status")).toHaveTextContent("Viaje completado");
+    });
+    expect(finalizarViaje).toHaveBeenCalledWith({ estado: "DISPONIBLE" });
+    expect(screen.queryByRole("button", { name: /cancelar viaje/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /finalizar viaje/i })).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /calificá al cliente/i })).toBeInTheDocument();
+    expect(pushMock).not.toHaveBeenCalled();
+  });
+
+  it("envía la calificación del viaje completado y vuelve a solicitudes", async () => {
+    const user = userEvent.setup();
+    let resolverCalificacion: (() => void) | undefined;
+    const calificarCliente = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          resolverCalificacion = resolve;
+        }),
+    );
+    render(
+      <ViajeEnCurso
+        viaje={viajeEjemplo}
+        modoSimulado
+        etapaInicial="completado"
+        calificarCliente={calificarCliente}
+      />,
+    );
+
+    const enviar = screen.getByRole("button", { name: /enviar calificación/i });
+    expect(enviar).toBeDisabled();
+    await user.click(screen.getByRole("radio", { name: "4 estrellas" }));
+    await user.type(
+      screen.getByRole("textbox", { name: /comentario opcional/i }),
+      "Muy buen viaje",
+    );
+    expect(enviar).toBeEnabled();
+
+    await user.click(enviar);
+    await act(async () => {
+      resolverCalificacion?.();
+    });
+
+    await waitFor(() => {
+      expect(calificarCliente).toHaveBeenCalledWith({
+        id_viaje: uid(5521),
+        id_cliente: uid(501),
+        puntaje_cli: 4,
+        comentario_cli: "Muy buen viaje",
+      });
+    });
+    expect(screen.getByText(/gracias por calificar/i)).toBeInTheDocument();
+    expect(pushMock).toHaveBeenCalledWith("/solicitudes");
+  });
+
+  it("conserva el formulario y permite reintentar si falla el envío de la calificación", async () => {
+    const user = userEvent.setup();
+    const calificarCliente = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("M3 no disponible"));
+    render(
+      <ViajeEnCurso
+        viaje={viajeEjemplo}
+        modoSimulado
+        etapaInicial="completado"
+        calificarCliente={calificarCliente}
+      />,
+    );
+
+    await user.click(screen.getByRole("radio", { name: "5 estrellas" }));
+    await user.click(screen.getByRole("button", { name: /enviar calificación/i }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("M3 no disponible");
+    expect(screen.getByRole("heading", { name: /calificá al cliente/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /enviar calificación/i })).toBeEnabled();
+    expect(pushMock).not.toHaveBeenCalled();
+  });
+
+  it("permite omitir la calificación y volver a solicitudes", async () => {
+    const user = userEvent.setup();
+    render(
+      <ViajeEnCurso
+        viaje={viajeEjemplo}
+        modoSimulado
+        etapaInicial="completado"
+        calificarCliente={vi.fn()}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: /ahora no/i }));
+
+    expect(pushMock).toHaveBeenCalledWith("/solicitudes");
+  });
+
+  it("cancela el viaje y elimina los controles de acción", async () => {
+    const user = userEvent.setup();
+    const finalizarViaje = vi.fn().mockResolvedValue(undefined);
+    render(
+      <ViajeEnCurso
+        viaje={viajeEjemplo}
+        modoSimulado
+        finalizarViaje={finalizarViaje}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: /cancelar viaje/i }));
+
+    expect(screen.getByRole("status")).toHaveTextContent("Viaje cancelado");
+    expect(finalizarViaje).toHaveBeenCalledWith({ estado: "DISPONIBLE" });
+    expect(screen.queryByRole("button", { name: /registrar llegada/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /cancelar viaje/i })).not.toBeInTheDocument();
+  });
+
+  it("conserva el estado y muestra el error si falla la cancelación", async () => {
+    const user = userEvent.setup();
+    const finalizarViaje = vi.fn().mockRejectedValue(new Error("M3 no disponible"));
+    render(
+      <ViajeEnCurso
+        viaje={viajeEjemplo}
+        modoSimulado
+        finalizarViaje={finalizarViaje}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: /cancelar viaje/i }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("M3 no disponible");
+    expect(screen.getByRole("status")).toHaveTextContent("Oferta aceptada");
+    expect(screen.getByRole("button", { name: /registrar llegada/i })).toBeEnabled();
+  });
+});
+
+describe("Reintento de cancelación real", () => {
+  it.each([
+    { status: 400, incierto: false },
+    { status: 409, incierto: false },
+    { status: 503, incierto: true },
+  ])("permite corregir un motivo inválido con status $status", async ({ status, incierto }) => {
+    const cancelarViajeReal = vi.fn()
+      .mockResolvedValueOnce({
+        ok: false,
+        mensaje: "Elegí un motivo válido para cancelar el viaje.",
+        error: { modulo: "frontend", codigo: "MOTIVO_INVALIDO", status, incierto, reintentarEnSegundos: null, mensaje: "Elegí un motivo válido para cancelar el viaje." },
+      })
+      .mockResolvedValueOnce({ ok: true, estado: "CANCELLED" });
+    const consultarEstadoReal = vi.fn();
+    render(<ViajeEnCurso
+      viaje={{ ...viajeEjemplo, estado_m6: "PENDING_ARRIVAL" }}
+      cancelarViajeReal={cancelarViajeReal}
+      consultarEstadoReal={consultarEstadoReal}
+      modoSimulado={false}
+    />);
+
+    const motivo = screen.getByLabelText(/motivo de cancelación/i);
+    const cancelar = screen.getByRole("button", { name: /cancelar viaje/i });
+    fireEvent.change(motivo, { target: { value: "VEHICLE_PROBLEM" } });
+    fireEvent.click(cancelar);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/motivo válido/i);
+    expect(cancelar).toBeEnabled();
+    fireEvent.change(motivo, { target: { value: "OTHER" } });
+    fireEvent.click(cancelar);
+
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Cancelado"));
+    expect(cancelarViajeReal).toHaveBeenLastCalledWith("OTHER", expect.any(String));
+    expect(cancelarViajeReal).toHaveBeenCalledTimes(2);
+    expect(consultarEstadoReal).not.toHaveBeenCalled();
+  });
+});
+
+describe("ViajeEnCurso — calificación real (T922-T925)", () => {
+  const viajeCompletado: ViajeDetalle = {
+    id_viaje: uid(5521),
+    id_cliente: uid(501),
+    id_conductor: uid(1),
+    estado_m6: "COMPLETED",
+    pasajero: "Laura Gómez",
+    origen: "Av. San Martín 1540",
+    destino: "Maipú 850",
+  };
+
+  function errorM3(overrides: Partial<ErrorIntegracion> = {}): ErrorIntegracion {
+    return {
+      modulo: "M3",
+      status: 502,
+      codigo: "CALIFICACION_NO_CONFIRMADA",
+      mensaje: "M3 devolvió una calificación inconsistente. Podés reenviar la misma calificación.",
+      reintentarEnSegundos: null,
+      incierto: true,
+      ...overrides,
+    };
+  }
+
+  function renderizarReal(
+    calificarClienteReal: ViajeEnCursoProps["calificarClienteReal"],
+    viaje: ViajeDetalle = viajeCompletado,
+  ) {
+    render(
+      <ViajeEnCurso
+        viaje={viaje}
+        modoSimulado={false}
+        calificarClienteReal={calificarClienteReal}
+      />,
+    );
+  }
+
+  function enviarCalificacion(estrellas = 4, comentario?: string) {
+    fireEvent.click(screen.getByRole("radio", { name: `${estrellas} estrellas` }));
+    if (comentario !== undefined) {
+      fireEvent.change(
+        screen.getByRole("textbox", { name: /comentario opcional/i }),
+        { target: { value: comentario } },
+      );
+    }
+    const boton = screen.getByRole("button", { name: /enviar calificación/i });
+    fireEvent.submit(boton.closest("form")!);
+    return boton;
+  }
+
+  it("[T922] rechaza un comentario de 501 puntos de código sin llamar a la acción", async () => {
+    const calificarClienteReal = vi.fn();
+    renderizarReal(calificarClienteReal);
+
+    enviarCalificacion(4, "👍".repeat(501));
+
+    expect(
+      await screen.findByText(/no puede superar 500 caracteres/i),
+    ).toBeInTheDocument();
+    expect(calificarClienteReal).not.toHaveBeenCalled();
+  });
+
+  it("[T924] ante un conflicto de M3 muestra el error y bloquea el reenvío", async () => {
+    const calificarClienteReal = vi.fn().mockResolvedValue({
+      ok: false,
+      conflicto: true,
+      mensaje: "Este viaje ya tiene una calificación distinta.",
+      error: errorM3({
+        status: 409,
+        codigo: "CALIFICACION_DUPLICADA",
+        incierto: false,
+        mensaje: "Este viaje ya tiene una calificación distinta.",
+      }),
+    });
+    renderizarReal(calificarClienteReal);
+
+    const boton = enviarCalificacion();
+
+    expect(
+      await screen.findByText(/ya tiene una calificación distinta/i),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: /puntaje/i })).toBeDisabled();
+    expect(boton).toBeDisabled();
+
+    fireEvent.submit(boton.closest("form")!);
+    expect(calificarClienteReal).toHaveBeenCalledTimes(1);
+  });
+
+  it("[T924] con Retry-After bloquea el envío hasta que venza el plazo", async () => {
+    vi.useFakeTimers();
+    try {
+      const calificarClienteReal = vi.fn().mockResolvedValue({
+        ok: false,
+        conflicto: false,
+        mensaje:
+          "Se alcanzó el límite de solicitudes. Esperá antes de volver a consultar.",
+        error: errorM3({
+          status: 429,
+          codigo: null,
+          incierto: false,
+          reintentarEnSegundos: 60,
+          mensaje: "Se alcanzó el límite de solicitudes. Esperá antes de volver a consultar.",
+        }),
+      });
+      renderizarReal(calificarClienteReal);
+
+      let boton!: HTMLElement;
+      await act(async () => { boton = enviarCalificacion(); });
+
+      expect(
+        screen.getByText(/límite de solicitudes/i),
+      ).toBeInTheDocument();
+      expect(boton).toBeDisabled();
+
+      fireEvent.submit(boton.closest("form")!);
+      expect(calificarClienteReal).toHaveBeenCalledTimes(1);
+
+      await act(async () => { await vi.advanceTimersByTimeAsync(59_999); });
+      expect(boton).toBeDisabled();
+      await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+      expect(boton).toBeEnabled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("[T924][T925] tras una respuesta incierta bloquea el formulario y permite reenviar los mismos datos", async () => {
+    const calificarClienteReal = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: false,
+        conflicto: false,
+        mensaje:
+          "M3 devolvió una calificación inconsistente. Podés reenviar la misma calificación.",
+        error: errorM3(),
+      })
+      .mockResolvedValueOnce({ ok: true });
+    renderizarReal(calificarClienteReal);
+
+    const boton = enviarCalificacion(4, "Puntual");
+
+    expect(
+      await screen.findByText(/podés reenviar la misma calificación/i),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: /puntaje/i })).toBeDisabled();
+    expect(screen.getByRole("radio", { name: "5 estrellas" })).toBeDisabled();
+    expect(boton).toBeEnabled();
+
+    fireEvent.submit(boton.closest("form")!);
+
+    await waitFor(() => expect(calificarClienteReal).toHaveBeenCalledTimes(2));
+    expect(calificarClienteReal.mock.calls[1][0]).toEqual({
+      puntaje_cli: 4,
+      comentario_cli: "Puntual",
+    });
+    expect(
+      await screen.findByText(/gracias por calificar al cliente/i),
+    ).toBeInTheDocument();
   });
 });

@@ -42,7 +42,7 @@ def cliente_estado(
     monkeypatch.setenv("KEYCLOAK_PUBLIC_URL", "http://localhost:8080")
     monkeypatch.setenv("UBICACION_SIMULADA_LATITUD", str(LATITUD_SIMULADA))
     monkeypatch.setenv("UBICACION_SIMULADA_LONGITUD", str(LONGITUD_SIMULADA))
-    monkeypatch.setattr(dependencias, "_fabrica_de_sesiones", lambda: fabrica_sesiones)
+    monkeypatch.setattr(dependencias, "fabrica_de_sesiones", lambda: fabrica_sesiones)
     app = crear_app()
     app.dependency_overrides[obtener_cliente_jwks] = lambda: cliente_jwks
     instalar_limitador_falso(app)

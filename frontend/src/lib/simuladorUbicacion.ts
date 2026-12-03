@@ -1,3 +1,5 @@
+import { ErrorApi } from "./errorIntegracion";
+
 export interface PuntoUbicacion {
   latitud: number;
   longitud: number;
@@ -13,6 +15,26 @@ export interface OpcionesSimuladorUbicacion {
 
 export interface SimuladorUbicacion {
   detener: () => void;
+}
+
+export interface RespuestaEnvioUbicacion {
+  enviada: boolean;
+  latitud: number;
+  longitud: number;
+}
+
+export interface OpcionesEnvioUbicacion {
+  fetchImpl?: typeof fetch;
+  ruta?: string;
+}
+
+export interface OpcionesSimuladorUbicacionActiva {
+  recorrido: readonly PuntoUbicacion[];
+  estaOcupado: () => boolean;
+  intervaloMs?: number;
+  alError?: (error: unknown) => void;
+  fetchImpl?: typeof fetch;
+  ruta?: string;
 }
 
 const INTERVALO_POR_DEFECTO_MS = 5000;
@@ -51,6 +73,56 @@ export function generarRecorrido(
   }
 
   return puntos;
+}
+
+/**
+ * Envía una coordenada a la ruta server-side de M3.
+ * El contrato 3.0.1 no admite timestamp: solo viajan latitud y longitud juntas
+ * y M3 fija `fecha_act_ubic` con la hora del servidor.
+ */
+export async function enviarUbicacionM3(
+  punto: PuntoUbicacion,
+  opciones: OpcionesEnvioUbicacion = {}
+): Promise<RespuestaEnvioUbicacion> {
+  const fetchImpl = opciones.fetchImpl ?? fetch;
+
+  let response: Response;
+  try {
+    response = await fetchImpl(opciones.ruta ?? "/api/ubicacion", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
+      body: JSON.stringify({
+        latitud: punto.latitud,
+        longitud: punto.longitud,
+      }),
+    });
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    throw new ErrorApi(0, `Error de conexión al enviar la ubicación: ${msg}`);
+  }
+
+  if (!response.ok) throw await leerErrorUbicacion(response);
+  return (await response.json()) as RespuestaEnvioUbicacion;
+}
+
+async function leerErrorUbicacion(response: Response): Promise<ErrorApi> {
+  let mensaje = `Error HTTP ${response.status}`;
+  let codigo: string | undefined;
+
+  try {
+    const cuerpo = await response.json();
+    if (cuerpo && typeof cuerpo === "object") {
+      if (typeof cuerpo.mensaje === "string") mensaje = cuerpo.mensaje;
+      if (typeof cuerpo.codigo === "string") codigo = cuerpo.codigo;
+    }
+  } catch {
+    mensaje = response.statusText || mensaje;
+  }
+
+  return new ErrorApi(response.status, mensaje, codigo);
 }
 
 /**
@@ -110,4 +182,22 @@ export function iniciarSimuladorUbicacion({
   void enviarSiguiente();
 
   return { detener };
+}
+
+/** Conecta el recorrido del viaje activo con la ruta M3 de ubicación. */
+export function iniciarSimuladorUbicacionActiva(
+  opciones: OpcionesSimuladorUbicacionActiva
+): SimuladorUbicacion {
+  return iniciarSimuladorUbicacion({
+    recorrido: opciones.recorrido,
+    estaOcupado: opciones.estaOcupado,
+    intervaloMs: opciones.intervaloMs,
+    alError: opciones.alError,
+    enviar: async (punto) => {
+      await enviarUbicacionM3(punto, {
+        fetchImpl: opciones.fetchImpl,
+        ruta: opciones.ruta,
+      });
+    },
+  });
 }

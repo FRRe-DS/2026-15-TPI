@@ -322,7 +322,7 @@ def test_claims_invalidos_no_consumen_la_cuota_anonima(
         "preauth-ip",
         "auth-invalida",
     ]
-    assert all(llamada["limite"] == 1000 for llamada in limitador.llamadas)
+    assert [llamada["limite"] for llamada in limitador.llamadas] == [1000, 60]
 
 
 def test_jwt_malformado_no_consume_la_cuota_anonima(
@@ -340,6 +340,7 @@ def test_jwt_malformado_no_consume_la_cuota_anonima(
         "preauth-ip",
         "auth-invalida",
     ]
+    assert [llamada["limite"] for llamada in limitador.llamadas] == [1000, 60]
 
 
 def test_cuota_preliminar_rechaza_antes_de_consultar_jwks(

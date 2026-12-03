@@ -434,7 +434,8 @@ def test_al_salir_de_desconectado_sin_ubicacion_previa_ni_pedida_asigna_la_simul
     assert persistido.fecha_act_ubic == AHORA
 
 
-def test_si_ya_tiene_ubicacion_la_simulada_no_la_cambia(uow, actualizar):
+def test_si_ya_tiene_ubicacion_la_simulada_no_la_cambia_pero_la_renueva(uow, actualizar):
+    # Las coordenadas son las de antes; la fecha se renueva porque la anterior ya venció para M4.
     conductor = sembrar_conductor(
         uow,
         estado=DESCONECTADO,
@@ -448,7 +449,7 @@ def test_si_ya_tiene_ubicacion_la_simulada_no_la_cambia(uow, actualizar):
     persistido = guardado(uow, conductor.id)
     assert persistido.latitud == LATITUD_PREVIA
     assert persistido.longitud == LONGITUD_PREVIA
-    assert persistido.fecha_act_ubic == FECHA_UBICACION_PREVIA
+    assert persistido.fecha_act_ubic == AHORA
 
 
 def test_si_el_pedido_trae_coordenadas_usa_esas_y_no_la_simulada(uow, actualizar):

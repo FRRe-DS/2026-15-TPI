@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  enviarUbicacionM3,
   generarRecorrido,
   iniciarSimuladorUbicacion,
+  iniciarSimuladorUbicacionActiva,
   type PuntoUbicacion,
 } from "./simuladorUbicacion";
 
@@ -174,6 +176,165 @@ describe("iniciarSimuladorUbicacion", () => {
 
     await vi.advanceTimersByTimeAsync(5000);
     expect(enviar).toHaveBeenCalledTimes(2);
+
+    simulador.detener();
+  });
+});
+
+function respuestaJson(status: number, cuerpo: unknown): Response {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    statusText: "",
+    json: async () => cuerpo,
+  } as Response;
+}
+
+describe("enviarUbicacionM3", () => {
+  it("envía solo latitud y longitud juntas a /api/ubicacion, sin timestamp no soportado", async () => {
+    const fetchSimulado = vi
+      .fn()
+      .mockResolvedValue(
+        respuestaJson(200, { enviada: true, ...ORIGEN })
+      );
+
+    const resultado = await enviarUbicacionM3(ORIGEN, {
+      fetchImpl: fetchSimulado,
+    });
+
+    expect(fetchSimulado).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchSimulado.mock.calls[0];
+    expect(url).toBe("/api/ubicacion");
+    expect(init.method).toBe("POST");
+
+    const headers = new Headers(init.headers);
+    expect(headers.get("Content-Type")).toBe("application/json");
+    expect(JSON.parse(init.body as string)).toEqual(ORIGEN);
+    expect(JSON.parse(init.body as string)).not.toHaveProperty("timestamp");
+    expect(JSON.parse(init.body as string)).not.toHaveProperty(
+      "timestamp_ubicacion"
+    );
+    expect(resultado).toEqual({ enviada: true, ...ORIGEN });
+  });
+
+  it("convierte un error de la ruta en ErrorApi con status y código", async () => {
+    const fetchSimulado = vi
+      .fn()
+      .mockResolvedValue(
+        respuestaJson(422, {
+          codigo: "CONDUCTOR_NO_HABILITADO",
+          mensaje: "El conductor no está habilitado.",
+        })
+      );
+
+    await expect(
+      enviarUbicacionM3(ORIGEN, { fetchImpl: fetchSimulado })
+    ).rejects.toMatchObject({
+      name: "ErrorApi",
+      status: 422,
+      codigo: "CONDUCTOR_NO_HABILITADO",
+      message: "El conductor no está habilitado.",
+    });
+  });
+
+  it("lanza ErrorApi con status 0 si no puede conectar con la ruta", async () => {
+    const fetchSimulado = vi.fn().mockRejectedValue(new Error("sin red"));
+
+    await expect(
+      enviarUbicacionM3(ORIGEN, { fetchImpl: fetchSimulado })
+    ).rejects.toMatchObject({
+      name: "ErrorApi",
+      status: 0,
+    });
+  });
+});
+
+describe("iniciarSimuladorUbicacionActiva", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("envía mientras hay viaje activo y se detiene al perderlo", async () => {
+    let ocupado = true;
+    const fetchSimulado = vi
+      .fn()
+      .mockResolvedValue(respuestaJson(200, { enviada: true }));
+    const estaOcupado = vi.fn(() => ocupado);
+
+    const simulador = iniciarSimuladorUbicacionActiva({
+      recorrido: generarRecorrido(ORIGEN, DESTINO, 10),
+      estaOcupado,
+      intervaloMs: 5000,
+      fetchImpl: fetchSimulado,
+    });
+
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetchSimulado).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(fetchSimulado).toHaveBeenCalledTimes(2);
+
+    ocupado = false;
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(fetchSimulado).toHaveBeenCalledTimes(2);
+
+    simulador.detener();
+  });
+
+  it("detener corta los envíos a la ruta", async () => {
+    const fetchSimulado = vi
+      .fn()
+      .mockResolvedValue(respuestaJson(200, { enviada: true }));
+    const simulador = iniciarSimuladorUbicacionActiva({
+      recorrido: generarRecorrido(ORIGEN, DESTINO, 10),
+      estaOcupado: () => true,
+      intervaloMs: 5000,
+      fetchImpl: fetchSimulado,
+    });
+
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetchSimulado).toHaveBeenCalledTimes(1);
+
+    simulador.detener();
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    expect(fetchSimulado).toHaveBeenCalledTimes(1);
+  });
+
+  it("informa un fallo de la ruta y continúa con el siguiente punto", async () => {
+    const fetchSimulado = vi
+      .fn()
+      .mockResolvedValueOnce(
+        respuestaJson(503, {
+          codigo: "M3_NO_DISPONIBLE",
+          mensaje: "M3 no está disponible.",
+        })
+      )
+      .mockResolvedValue(respuestaJson(200, { enviada: true }));
+    const alError = vi.fn();
+
+    const simulador = iniciarSimuladorUbicacionActiva({
+      recorrido: generarRecorrido(ORIGEN, DESTINO, 3),
+      estaOcupado: () => true,
+      intervaloMs: 5000,
+      fetchImpl: fetchSimulado,
+      alError,
+    });
+
+    await vi.advanceTimersByTimeAsync(0);
+    expect(alError).toHaveBeenCalledTimes(1);
+    expect(alError.mock.calls[0][0]).toMatchObject({
+      name: "ErrorApi",
+      status: 503,
+      codigo: "M3_NO_DISPONIBLE",
+    });
+
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(fetchSimulado).toHaveBeenCalledTimes(2);
 
     simulador.detener();
   });

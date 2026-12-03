@@ -42,6 +42,10 @@ class Conductor:
     longitud: float | None = None
     fecha_act_ubic: datetime | None = None
     fecha_alta: datetime | None = None
+    destino_latitud: float | None = None
+    destino_longitud: float | None = None
+    id_viaje_activo: UUID | None = None
+    solicitud_viaje_activo: UUID | None = None
 
     @classmethod
     def crear(
@@ -87,3 +91,24 @@ class Conductor:
         self.latitud = latitud
         self.longitud = longitud
         self.fecha_act_ubic = ahora
+
+    @property
+    def tiene_destino(self) -> bool:
+        return self.destino_latitud is not None and self.destino_longitud is not None
+
+    def fijar_destino(self, latitud: float, longitud: float) -> None:
+        """Punto al que se dirige la ubicación simulada mientras el conductor está ocupado."""
+        self.destino_latitud = latitud
+        self.destino_longitud = longitud
+
+    def borrar_destino(self) -> None:
+        self.destino_latitud = None
+        self.destino_longitud = None
+
+    def asignar_viaje_activo(self, id_viaje: UUID, solicitud_id: UUID | None = None) -> None:
+        self.id_viaje_activo = id_viaje
+        self.solicitud_viaje_activo = solicitud_id
+
+    def limpiar_viaje_activo(self) -> None:
+        self.id_viaje_activo = None
+        self.solicitud_viaje_activo = None

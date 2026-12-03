@@ -1,11 +1,13 @@
+import { ErrorApi, leerRetryAfter } from "./errorIntegracion";
 import { obtenerToken } from "./token";
 import type {
   ConductorConUbicacion,
+  CalificacionCliente,
+  CalificacionClienteRequest,
   EstadoConductor,
   EstadoConductorRequest,
   EstadoOperativo,
   EstadoSolicitud,
-  RespuestaSolicitudRequest,
   Solicitud,
   TipoVehiculo,
   TipoServicio,
@@ -13,17 +15,7 @@ import type {
 } from "./tipos";
 import { esUuid } from "./ids";
 
-export class ErrorApi extends Error {
-  readonly status: number;
-  readonly codigo?: string;
-
-  constructor(status: number, mensaje: string, codigo?: string) {
-    super(mensaje);
-    this.name = "ErrorApi";
-    this.status = status;
-    this.codigo = codigo;
-  }
-}
+export { ErrorApi } from "./errorIntegracion";
 
 export interface FiltrosListarConductores {
   estado?: EstadoOperativo;
@@ -107,7 +99,7 @@ export async function listarConductores(
       mensaje = response.statusText || mensaje;
     }
 
-    throw new ErrorApi(response.status, mensaje, codigo);
+    throw new ErrorApi(response.status, mensaje, codigo, leerRetryAfter(response));
   }
 
   return (await response.json()) as ConductorConUbicacion[];
@@ -137,7 +129,7 @@ async function leerError(response: Response): Promise<ErrorApi> {
     mensaje = response.statusText || mensaje;
   }
 
-  return new ErrorApi(response.status, mensaje, codigo);
+  return new ErrorApi(response.status, mensaje, codigo, leerRetryAfter(response));
 }
 
 async function pedir<T>(
@@ -152,20 +144,30 @@ async function pedir<T>(
   };
   if (cuerpo !== undefined) headers["Content-Type"] = "application/json";
 
+  const signal = AbortSignal.timeout(10_000);
+  function verificarTiempoLimite() {
+    if (signal.aborted) throw new ErrorApi(0, "M3 no respondió a tiempo.", "TIEMPO_AGOTADO");
+  }
+
   let response: Response;
   try {
     response = await fetch(`${resolverApiUrl(opciones.apiUrl)}${ruta}`, {
       method: metodo,
       headers,
+      signal,
       body: cuerpo !== undefined ? JSON.stringify(cuerpo) : undefined,
     });
   } catch (err: unknown) {
+    verificarTiempoLimite();
     const msg = err instanceof Error ? err.message : String(err);
     throw new ErrorApi(0, `Error de conexión con la API: ${msg}`);
   }
 
   if (!response.ok) throw await leerError(response);
-  return (await response.json()) as T;
+  return (await response.json().catch(() => {
+    verificarTiempoLimite();
+    throw new ErrorApi(502, "M3 devolvió una respuesta inconsistente.", "RESPUESTA_INCONSISTENTE");
+  })) as T;
 }
 
 /** Corta antes de pedir: un id que no es UUID no llega a la URL (evita rutas como `../x`). */
@@ -176,8 +178,45 @@ function exigirUuid(id: string, descripcion: string): string {
   return id;
 }
 
+/** Valida las coordenadas del contrato 3.0.1: van juntas, son finitas y están en rango. */
+function validarCoordenadas(cambios: EstadoConductorRequest): void {
+  const { latitud, longitud } = cambios;
+  if ((latitud === undefined) !== (longitud === undefined)) {
+    throw new ErrorApi(
+      400,
+      "Latitud y longitud deben informarse juntas.",
+      "COORDENADAS_INCOMPLETAS"
+    );
+  }
+
+  if (latitud === undefined || longitud === undefined) return;
+
+  const latitudValida = Number.isFinite(latitud) && latitud >= -90 && latitud <= 90;
+  const longitudValida =
+    Number.isFinite(longitud) && longitud >= -180 && longitud <= 180;
+
+  if (!latitudValida || !longitudValida) {
+    throw new ErrorApi(
+      400,
+      "Latitud y longitud deben ser números finitos dentro del rango del contrato.",
+      "COORDENADAS_INVALIDAS"
+    );
+  }
+}
+
 export async function obtenerEstado(idConductor: string, opciones: OpcionesConductor) {
   return await pedir<EstadoConductor>(`/conductores/${exigirUuid(idConductor, "del conductor")}/estado`, "GET", opciones);
+}
+
+export async function obtenerConductor(
+  idConductor: string,
+  opciones: OpcionesConductor
+) {
+  return await pedir<ConductorConUbicacion>(
+    `/conductores/${exigirUuid(idConductor, "del conductor")}`,
+    "GET",
+    opciones
+  );
 }
 
 export async function actualizarEstado(
@@ -185,6 +224,7 @@ export async function actualizarEstado(
   cambios: EstadoConductorRequest,
   opciones: OpcionesConductor
 ) {
+  validarCoordenadas(cambios);
   return await pedir<EstadoConductor>(`/conductores/${exigirUuid(idConductor, "del conductor")}/estado`, "PATCH", opciones, cambios);
 }
 
@@ -196,16 +236,106 @@ export interface OpcionesListarSolicitudes extends OpcionesConductor {
   estado?: EstadoSolicitud;
 }
 
+function textoObligatorio(valor: unknown, campo: string): string {
+  if (typeof valor !== "string" || valor.trim() === "") {
+    throw new ErrorApi(400, `La oferta no tiene un ${campo} válido.`, "DATOS_INVALIDOS");
+  }
+  return valor;
+}
+
+function numeroObligatorio(valor: unknown, campo: string): number {
+  if (typeof valor !== "number" || !Number.isFinite(valor)) {
+    throw new ErrorApi(400, `La oferta no tiene un ${campo} válido.`, "DATOS_INVALIDOS");
+  }
+  return valor;
+}
+
+/** Traduce y valida una oferta de M3 3.0.1 al modelo usado por la UI. */
+export function mapearOfertaM3(cruda: unknown): Solicitud {
+  if (cruda === null || typeof cruda !== "object" || Array.isArray(cruda)) {
+    throw new ErrorApi(400, "La respuesta de ofertas no es válida.", "DATOS_INVALIDOS");
+  }
+
+  const oferta = cruda as Record<string, unknown>;
+  const oferta_id = exigirUuid(textoObligatorio(oferta.oferta_id ?? oferta.id, "oferta_id"), "de la oferta");
+  const solicitud_id = exigirUuid(textoObligatorio(oferta.solicitud_id, "solicitud_id"), "de la solicitud");
+  const id_conductor = exigirUuid(
+    textoObligatorio(oferta.id_conductor, "id_conductor"),
+    "del conductor",
+  );
+  const tipo = textoObligatorio(oferta.tipo_vehiculo, "tipo_vehiculo");
+  if (tipo !== "AUTO" && tipo !== "MOTO") {
+    throw new ErrorApi(400, "La oferta tiene un tipo_vehiculo desconocido.", "DATOS_INVALIDOS");
+  }
+
+  const estado = oferta.estado;
+  const estadosValidos: EstadoSolicitud[] = [
+    "PENDIENTE",
+    "VENCIDA",
+    "ACEPTADO",
+    "RECHAZADO",
+    "OCUPADO",
+  ];
+  if (!estadosValidos.includes(estado as EstadoSolicitud)) {
+    throw new ErrorApi(400, "La oferta tiene un estado desconocido.", "DATOS_INVALIDOS");
+  }
+
+  return {
+    oferta_id,
+    solicitud_id,
+    id_conductor,
+    tipo_vehiculo: tipo,
+    origen_latitud: numeroObligatorio(oferta.origen_latitud, "origen_latitud"),
+    origen_longitud: numeroObligatorio(oferta.origen_longitud, "origen_longitud"),
+    destino_latitud: numeroObligatorio(oferta.destino_latitud, "destino_latitud"),
+    destino_longitud: numeroObligatorio(oferta.destino_longitud, "destino_longitud"),
+    estado: estado as EstadoSolicitud,
+    vence_en: textoObligatorio(oferta.vence_en, "vence_en"),
+    // Compatibilidad con el modo demo y la pantalla de viaje heredada.
+    id: oferta_id,
+    id_viaje: typeof oferta.id_viaje === "string" ? oferta.id_viaje : null,
+  };
+}
+
 export async function listarSolicitudes(idConductor: string, opciones: OpcionesListarSolicitudes) {
   const { estado, ...base } = opciones;
   const consulta = estado ? `?${new URLSearchParams({ estado }).toString()}` : "";
-  return await pedir<Solicitud[]>(`/conductores/${exigirUuid(idConductor, "del conductor")}/solicitudes${consulta}`, "GET", base);
+  const crudas = await pedir<unknown[]>(
+    `/conductores/${exigirUuid(idConductor, "del conductor")}/solicitudes${consulta}`,
+    "GET",
+    base,
+  );
+  return crudas.map(mapearOfertaM3);
 }
 
-export async function responderSolicitud(
-  idSolicitud: string,
-  respuesta: RespuestaSolicitudRequest,
+export async function calificarCliente(
+  idConductor: string,
+  calificacion: CalificacionClienteRequest,
   opciones: OpcionesConductor
 ) {
-  return await pedir<Solicitud>(`/solicitudes/${exigirUuid(idSolicitud, "de la solicitud")}`, "POST", opciones, respuesta);
+  const conductorId = exigirUuid(idConductor, "del conductor");
+  exigirUuid(calificacion.id_viaje, "del viaje");
+  exigirUuid(calificacion.id_cliente, "del cliente");
+
+  if (
+    !Number.isInteger(calificacion.puntaje_cli) ||
+    calificacion.puntaje_cli < 1 ||
+    calificacion.puntaje_cli > 5 ||
+    (calificacion.comentario_cli !== undefined &&
+      (typeof calificacion.comentario_cli !== "string" ||
+        Array.from(calificacion.comentario_cli).length > 500))
+  ) {
+    throw new ErrorApi(
+      400,
+      "La calificación debe ser un entero entre 1 y 5 y el comentario no puede superar 500 caracteres.",
+      "DATOS_INVALIDOS"
+    );
+  }
+
+  return await pedir<CalificacionCliente>(
+    `/conductores/${conductorId}/calificaciones-cliente`,
+    "POST",
+    opciones,
+    calificacion
+  );
 }

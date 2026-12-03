@@ -60,7 +60,7 @@ def test_construye_cada_caso_de_uso_con_la_unidad_de_trabajo() -> None:
 def test_entrega_la_unidad_de_trabajo_y_cierra_la_sesion(monkeypatch) -> None:
     sesion = Mock(spec=Session)
     fabrica = Mock(return_value=sesion)
-    monkeypatch.setattr(dependencias, "_fabrica_de_sesiones", lambda: fabrica)
+    monkeypatch.setattr(dependencias, "fabrica_de_sesiones", lambda: fabrica)
 
     generador = dependencias.obtener_unidad_de_trabajo()
     unidad = next(generador)

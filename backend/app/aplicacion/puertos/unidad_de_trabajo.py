@@ -3,12 +3,14 @@ from types import TracebackType
 from typing import Self
 from uuid import UUID
 
+from app.aplicacion.puertos.repositorio_avisos_m4 import RepositorioAvisosM4
 from app.aplicacion.puertos.repositorio_calificaciones import RepositorioCalificaciones
 from app.aplicacion.puertos.repositorio_conductores import RepositorioConductores
 from app.aplicacion.puertos.repositorio_documentos import RepositorioDocumentos
 from app.aplicacion.puertos.repositorio_documentos_vehiculo import (
     RepositorioDocumentosVehiculo,
 )
+from app.aplicacion.puertos.repositorio_eventos_m6 import RepositorioEventosM6
 from app.aplicacion.puertos.repositorio_habilitaciones import (
     RepositorioHabilitaciones,
 )
@@ -27,6 +29,8 @@ class UnidadDeTrabajo(ABC):
     solicitudes: RepositorioSolicitudes
     calificaciones: RepositorioCalificaciones
     documentos_vehiculo: RepositorioDocumentosVehiculo
+    avisos_m4: RepositorioAvisosM4
+    eventos_m6: RepositorioEventosM6
 
     @abstractmethod
     def __enter__(self) -> Self:

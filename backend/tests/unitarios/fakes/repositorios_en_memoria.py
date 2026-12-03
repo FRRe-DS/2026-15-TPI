@@ -1,29 +1,39 @@
 import copy
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from types import TracebackType
 from typing import Self
 from uuid import UUID, uuid4
 
+from app.aplicacion.puertos.repositorio_avisos_m4 import RepositorioAvisosM4
 from app.aplicacion.puertos.repositorio_calificaciones import RepositorioCalificaciones
 from app.aplicacion.puertos.repositorio_conductores import RepositorioConductores
 from app.aplicacion.puertos.repositorio_documentos import RepositorioDocumentos
 from app.aplicacion.puertos.repositorio_documentos_vehiculo import (
     RepositorioDocumentosVehiculo,
 )
+from app.aplicacion.puertos.repositorio_eventos_m6 import RepositorioEventosM6
 from app.aplicacion.puertos.repositorio_habilitaciones import (
     RepositorioHabilitaciones,
 )
 from app.aplicacion.puertos.repositorio_solicitudes import RepositorioSolicitudes
 from app.aplicacion.puertos.repositorio_vehiculos import RepositorioVehiculos
 from app.aplicacion.puertos.unidad_de_trabajo import UnidadDeTrabajo
+from app.dominio.aviso_m4 import AvisoM4, EstadoAviso, TipoAviso
 from app.dominio.calificacion import Calificacion, CalificacionCliente
 from app.dominio.conductor import Conductor, EstadoConductor
 from app.dominio.documento import Documento
 from app.dominio.documento_vehiculo import DocumentoVehiculo
-from app.dominio.errores import CalificacionDuplicada, DniDuplicado, PatenteDuplicada
+from app.dominio.errores import (
+    CalificacionDuplicada,
+    DniDuplicado,
+    PatenteDuplicada,
+    SolicitudDuplicada,
+)
+from app.dominio.evento_viaje_m6 import EventoViajeM6
 from app.dominio.habilitacion import EstadoHabilitacion, EventoHabilitacion
+from app.dominio.movimiento import ESTADOS_QUE_SE_MUEVEN
 from app.dominio.solicitud import Solicitud
 from app.dominio.vehiculo import TipoServicio, TipoVehiculo, Vehiculo
 
@@ -41,6 +51,9 @@ class _Estado:
     documentos_vehiculo: dict[UUID, tuple[UUID, DocumentoVehiculo]] = field(default_factory=dict)
     eventos_conductor: dict[UUID, list[EventoHabilitacion]] = field(default_factory=dict)
     eventos_vehiculo: dict[UUID, list[EventoHabilitacion]] = field(default_factory=dict)
+    avisos_m4: dict[UUID, AvisoM4] = field(default_factory=dict)
+    reservas_avisos_m4: dict[UUID, datetime] = field(default_factory=dict)
+    eventos_m6: dict[UUID, EventoViajeM6] = field(default_factory=dict)
 
     def reemplazar_por(self, otro: "_Estado") -> None:
         self.__dict__.update(otro.__dict__)
@@ -107,6 +120,20 @@ class RepositorioConductoresEnMemoria(RepositorioConductores):
             }
             conductores = [c for c in conductores if c.id in con_servicio_habilitado]
         return conductores
+
+    def bloquear_para_mover(
+        self, *, ahora: datetime, intervalo: timedelta, limite: int
+    ) -> list[Conductor]:
+        atrasados = [
+            c
+            for c in self._estado.conductores.values()
+            if c.estado in ESTADOS_QUE_SE_MUEVEN
+            and c.tiene_ubicacion
+            and c.fecha_act_ubic is not None
+            and c.fecha_act_ubic <= ahora - intervalo
+        ]
+        atrasados.sort(key=lambda c: c.fecha_act_ubic)
+        return atrasados[:limite]
 
 
 class RepositorioVehiculosEnMemoria(RepositorioVehiculos):
@@ -202,10 +229,16 @@ class RepositorioSolicitudesEnMemoria(RepositorioSolicitudes):
         self._estado = estado
 
     def guardar(self, solicitud: Solicitud) -> Solicitud:
+        if solicitud.id is not None and solicitud.id in self._estado.solicitudes:
+            raise SolicitudDuplicada(f"Ya existe una oferta con el oferta_id {solicitud.id}")
         return _guardar(self._estado.solicitudes, solicitud)
 
     def obtener(self, id_solicitud: UUID) -> Solicitud | None:
         return self._estado.solicitudes.get(id_solicitud)
+
+    def ultima_por_conductor(self, id_conductor: UUID) -> Solicitud | None:
+        suyas = self.listar_por_conductor(id_conductor)
+        return suyas[-1] if suyas else None
 
     def listar_por_conductor(self, id_conductor: UUID) -> list[Solicitud]:
         return [s for s in self._estado.solicitudes.values() if s.id_conductor == id_conductor]
@@ -232,6 +265,9 @@ class RepositorioCalificacionesEnMemoria(RepositorioCalificaciones):
         )
 
     def guardar_cliente(self, calificacion: CalificacionCliente) -> CalificacionCliente:
+        existente = self.obtener_cliente(calificacion.id_conductor, calificacion.id_viaje)
+        if existente is not None and existente.id != calificacion.id:
+            raise CalificacionDuplicada("El viaje ya fue calificado por este conductor")
         return _guardar(self._estado.calificaciones_cliente, calificacion)
 
     def obtener_cliente(self, id_conductor: UUID, id_viaje: UUID) -> CalificacionCliente | None:
@@ -272,6 +308,89 @@ class RepositorioDocumentosVehiculoEnMemoria(RepositorioDocumentosVehiculo):
         return por_vehiculo
 
 
+class RepositorioAvisosM4EnMemoria(RepositorioAvisosM4):
+    def __init__(self, estado: _Estado) -> None:
+        self._estado = estado
+
+    def encolar(self, aviso: AvisoM4) -> AvisoM4:
+        pendiente = next(
+            (
+                existente
+                for existente in self._estado.avisos_m4.values()
+                if existente.estado is EstadoAviso.PENDIENTE
+                and existente.id_conductor == aviso.id_conductor
+                and existente.tipo is aviso.tipo
+            ),
+            None,
+        )
+        if pendiente is None:
+            guardado = replace(aviso, id=aviso.id or uuid4())
+        else:
+            guardado = replace(aviso, id=pendiente.id)
+            self._estado.reservas_avisos_m4.pop(pendiente.id, None)
+        self._estado.avisos_m4[guardado.id] = guardado
+        return copy.copy(guardado)
+
+    def reclamar(self, *, ahora: datetime, limite: int, reservado_hasta: datetime) -> list[AvisoM4]:
+        vencidos = [
+            aviso
+            for aviso in self._estado.avisos_m4.values()
+            if aviso.estado is EstadoAviso.PENDIENTE
+            and aviso.proximo_intento <= ahora
+            and self._estado.reservas_avisos_m4.get(aviso.id, ahora) <= ahora
+        ]
+        vencidos.sort(key=lambda aviso: (aviso.ocurrido_en, aviso.tipo.value))
+        tomados = vencidos[:limite]
+        for aviso in tomados:
+            self._estado.reservas_avisos_m4[aviso.id] = reservado_hasta
+        return [copy.copy(aviso) for aviso in tomados]
+
+    def registrar_resultado(self, aviso: AvisoM4) -> bool:
+        guardado = self._estado.avisos_m4.get(aviso.id)
+        if (
+            guardado is None
+            or guardado.estado is not EstadoAviso.PENDIENTE
+            or guardado.id_evento != aviso.id_evento
+        ):
+            return False
+        self._estado.avisos_m4[aviso.id] = copy.copy(aviso)
+        self._estado.reservas_avisos_m4.pop(aviso.id, None)
+        return True
+
+    def purgar_cerrados(self, *, estados_antes_de: datetime, ubicaciones_antes_de: datetime) -> int:
+        limites = {
+            TipoAviso.ESTADO_OPERATIVO: estados_antes_de,
+            TipoAviso.UBICACION: ubicaciones_antes_de,
+        }
+        a_borrar = [
+            aviso.id
+            for aviso in self._estado.avisos_m4.values()
+            if aviso.estado is not EstadoAviso.PENDIENTE and aviso.ocurrido_en < limites[aviso.tipo]
+        ]
+        for id_aviso in a_borrar:
+            del self._estado.avisos_m4[id_aviso]
+        return len(a_borrar)
+
+    def listar_por_conductor(self, id_conductor: UUID) -> list[AvisoM4]:
+        avisos = [a for a in self._estado.avisos_m4.values() if a.id_conductor == id_conductor]
+        avisos.sort(key=lambda aviso: (aviso.ocurrido_en, aviso.tipo.value))
+        return [copy.copy(aviso) for aviso in avisos]
+
+
+class RepositorioEventosM6EnMemoria(RepositorioEventosM6):
+    def __init__(self, estado: _Estado) -> None:
+        self._estado = estado
+
+    def ya_procesado(self, event_id: UUID) -> bool:
+        return event_id in self._estado.eventos_m6
+
+    def registrar(self, evento: EventoViajeM6) -> bool:
+        if evento.event_id in self._estado.eventos_m6:
+            return False
+        self._estado.eventos_m6[evento.event_id] = copy.copy(evento)
+        return True
+
+
 class UnidadDeTrabajoEnMemoria(UnidadDeTrabajo):
     def __init__(self) -> None:
         self._estado = _Estado()
@@ -283,6 +402,8 @@ class UnidadDeTrabajoEnMemoria(UnidadDeTrabajo):
         self.solicitudes = RepositorioSolicitudesEnMemoria(self._estado)
         self.calificaciones = RepositorioCalificacionesEnMemoria(self._estado)
         self.documentos_vehiculo = RepositorioDocumentosVehiculoEnMemoria(self._estado)
+        self.avisos_m4 = RepositorioAvisosM4EnMemoria(self._estado)
+        self.eventos_m6 = RepositorioEventosM6EnMemoria(self._estado)
 
     def __enter__(self) -> Self:
         return self

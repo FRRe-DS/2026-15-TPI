@@ -1,0 +1,56 @@
+# Keycloak compartido de M1 para la integración entre módulos.
+#
+# Uso:
+#   docker compose -f docker-compose.yml -f docker-compose.integracion.yml up -d
+#
+# Requiere M1_KEYCLOAK_IMAGE (tag inmutable sha-<commit>) y
+# M1_KEYCLOAK_ADMIN_PASSWORD en el .env. El issuer público es
+# M1_KEYCLOAK_PUBLIC_URL. El override de `api` mantiene el frontend en m3.
+services:
+  m1-keycloak:
+    image: ${M1_KEYCLOAK_IMAGE:?M1_KEYCLOAK_IMAGE debe estar configurada con un tag inmutable}
+    environment:
+      KEYCLOAK_ADMIN: ${M1_KEYCLOAK_ADMIN:-admin}
+      KEYCLOAK_ADMIN_PASSWORD: ${M1_KEYCLOAK_ADMIN_PASSWORD:?M1_KEYCLOAK_ADMIN_PASSWORD debe estar configurada}
+      KC_HOSTNAME_URL: ${M1_KEYCLOAK_PUBLIC_URL:-http://localhost:8082}
+      KC_HOSTNAME_STRICT: "false"
+      KC_HTTP_ENABLED: "true"
+      KC_HEALTH_ENABLED: "true"
+    ports:
+      - "${M1_KEYCLOAK_PORT:-8082}:8080"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "bash",
+          "-c",
+          "{ printf 'GET /realms/ds-2026-realm/.well-known/openid-configuration HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&0; grep -E 'HTTP/1[.][01] 200'; } 0<>/dev/tcp/localhost/8080",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 40s
+    restart: unless-stopped
+    networks:
+      - m3
+
+  api:
+    environment:
+      KEYCLOAK_URL: http://m1-keycloak:8080
+      KEYCLOAK_PUBLIC_URL: ${M1_KEYCLOAK_PUBLIC_URL:-http://localhost:8082}
+      KEYCLOAK_REALM: ds-2026-realm
+    depends_on:
+      m1-keycloak:
+        condition: service_healthy
+
+  # El frontend sigue autenticando contra el realm local `m3`, así que conserva
+  # KEYCLOAK_ISSUER/JWKS locales. Un despliegue que use el realm compartido debe
+  # sobreescribir estos valores junto con el login, sin mezclar dos issuers.
+  #   frontend:
+  #     environment:
+  #       KEYCLOAK_PUBLIC_URL: ${M1_KEYCLOAK_PUBLIC_URL:-http://localhost:8082}
+  #       KEYCLOAK_ISSUER: ${M1_KEYCLOAK_PUBLIC_URL:-http://localhost:8082}/realms/ds-2026-realm
+  #       KEYCLOAK_JWKS_URL: http://m1-keycloak:8080/realms/ds-2026-realm/protocol/openid-connect/certs
+  #       KEYCLOAK_REALM: ds-2026-realm
+  #       KEYCLOAK_CLIENT_ID: m3-bff
+  #       KEYCLOAK_CLIENT_SECRET: ${KEYCLOAK_CLIENT_SECRET:?secreto de m3-bff}

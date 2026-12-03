@@ -12,8 +12,13 @@ vale el que mas permite: un token de conductor y operador no queda limitado por 
 
 import pytest
 from app.aplicacion.politicas.acceso import (
+    ROL_M1_CLIENTES,
+    ROL_M1_SOLICITUD,
+    ROL_M1_UBICACION,
     ROLES_ALTA_CONDUCTOR,
+    ROLES_CALIFICAR_CONDUCTOR,
     ROLES_LISTAR_CONDUCTORES,
+    ROLES_RECIBIR_OFERTAS,
     Identidad,
     verificar_acceso,
     verificar_rol,
@@ -23,6 +28,7 @@ from app.dominio.errores import AccesoProhibido, RolNoAutorizado
 from tests.ids import uid
 
 LECTURA_CONDUCTOR = frozenset({"operador", "conductor", "servicio"})
+LECTURA_CONDUCTOR_M4 = LECTURA_CONDUCTOR | {"ubicacion-be"}
 ESCRITURA_CONDUCTOR = frozenset({"operador", "conductor"})
 
 
@@ -71,6 +77,16 @@ def test_el_servicio_pasa_solo_si_la_operacion_lo_admite():
         verificar_acceso(identidad("servicio"), uid(7), ESCRITURA_CONDUCTOR)
 
 
+def test_m4_pasa_solo_en_las_lecturas_que_le_corresponden():
+    verificar_acceso(identidad(ROL_M1_UBICACION), uid(7), LECTURA_CONDUCTOR_M4)
+
+    with pytest.raises(RolNoAutorizado):
+        verificar_acceso(identidad(ROL_M1_UBICACION), uid(7), LECTURA_CONDUCTOR)
+
+    with pytest.raises(RolNoAutorizado):
+        verificar_acceso(identidad(ROL_M1_UBICACION), uid(7), ESCRITURA_CONDUCTOR)
+
+
 def test_un_rol_no_admitido_lanza_rol_no_autorizado():
     with pytest.raises(RolNoAutorizado):
         verificar_acceso(identidad("admin"), uid(7), LECTURA_CONDUCTOR)
@@ -107,8 +123,8 @@ def test_conductor_y_servicio_pasa_por_el_rol_servicio_aunque_sea_otro_id():
 # --- verificar_rol: operaciones sin id de conductor ---
 
 
-@pytest.mark.parametrize("rol", ["operador", "servicio"])
-def test_listar_conductores_admite_operador_y_servicio(rol):
+@pytest.mark.parametrize("rol", ["operador", "servicio", ROL_M1_UBICACION])
+def test_listar_conductores_admite_operador_servicio_y_m4(rol):
     verificar_rol(identidad(rol), ROLES_LISTAR_CONDUCTORES)
 
 
@@ -134,3 +150,17 @@ def test_verificar_rol_pasa_si_alguno_de_varios_roles_esta_admitido():
 def test_verificar_rol_sin_roles_lanza_rol_no_autorizado():
     with pytest.raises(RolNoAutorizado):
         verificar_rol(identidad(), ROLES_ALTA_CONDUCTOR)
+
+
+def test_m5_puede_recibir_ofertas_y_m2_no():
+    verificar_rol(identidad(ROL_M1_SOLICITUD), ROLES_RECIBIR_OFERTAS)
+
+    with pytest.raises(RolNoAutorizado):
+        verificar_rol(identidad(ROL_M1_CLIENTES), ROLES_RECIBIR_OFERTAS)
+
+
+def test_m2_puede_calificar_y_m5_no():
+    verificar_rol(identidad(ROL_M1_CLIENTES), ROLES_CALIFICAR_CONDUCTOR)
+
+    with pytest.raises(RolNoAutorizado):
+        verificar_rol(identidad(ROL_M1_SOLICITUD), ROLES_CALIFICAR_CONDUCTOR)

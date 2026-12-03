@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { proxy } from "./proxy";
 import { NOMBRE_COOKIE_SESION } from "./lib/sesion";
@@ -12,6 +12,14 @@ function crearToken(payload: Record<string, unknown>): string {
 }
 
 const segundosAhora = () => Math.floor(Date.now() / 1000);
+
+beforeEach(() => {
+  vi.stubEnv("USE_MOCK", "false");
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 
 const tokenVigente = () =>
   crearToken({ id_conductor: uid(1), exp: segundosAhora() + 300 });
@@ -30,6 +38,15 @@ function destinoDe(respuesta: Response): string | null {
 }
 
 describe("proxy de sesión del conductor", () => {
+  it("en modo mock deja pasar a las pantallas sin sesión", () => {
+    vi.stubEnv("USE_MOCK", "true");
+
+    const respuesta = proxy(pedido("/estado"));
+
+    expect(respuesta.headers.get("x-middleware-next")).toBe("1");
+    expect(destinoDe(respuesta)).toBeNull();
+  });
+
   it.each(["/estado", "/solicitudes", "/viaje", "/ubicacion"])(
     "sin sesión, %s redirige al login",
     (ruta) => {

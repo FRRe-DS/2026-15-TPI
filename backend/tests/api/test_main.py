@@ -116,7 +116,10 @@ def test_toda_ruta_de_la_api_declara_una_dependencia_de_acceso() -> None:
         seguridad.requerir_operador_o_conductor,
         seguridad.requerir_conductor_propio_u_operador,
         seguridad.requerir_conductor_propio_operador_o_servicio,
+        seguridad.requerir_conductor_propio_operador_servicio_o_m4,
         seguridad.requerir_servicio,
+        seguridad.requerir_recibir_ofertas,
+        seguridad.requerir_calificar_conductor,
     }
     rutas = [ruta for router in ROUTERS for ruta in router.routes if isinstance(ruta, APIRoute)]
 

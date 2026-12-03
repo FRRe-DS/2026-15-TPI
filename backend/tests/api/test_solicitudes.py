@@ -301,6 +301,28 @@ def test_solo_el_rol_servicio_recibe_ofertas(
     assert casos_solicitudes["recibir"].llamadas == []
 
 
+def test_m5_con_rol_solicitud_be_tambien_recibe_ofertas(
+    client_solicitudes, casos_solicitudes, headers_m1
+) -> None:
+    respuesta = client_solicitudes.post(
+        OFERTAS, json=cuerpo_lote(), headers=headers_m1("solicitud-be")
+    )
+
+    assert respuesta.status_code == 200
+    assert len(casos_solicitudes["recibir"].llamadas) == 1
+
+
+@pytest.mark.parametrize("rol", ["clientes-be", "ubicacion-be", "conductores-be"])
+def test_otros_modulos_no_reciben_ofertas(
+    client_solicitudes, casos_solicitudes, headers_m1, rol
+) -> None:
+    respuesta = client_solicitudes.post(OFERTAS, json=cuerpo_lote(), headers=headers_m1(rol))
+
+    assert respuesta.status_code == 403
+    assert respuesta.json()["codigo"] == "SIN_PERMISOS"
+    assert casos_solicitudes["recibir"].llamadas == []
+
+
 def test_recibir_ofertas_con_token_de_servicio_sin_identidad_de_conductor(
     client_solicitudes, crear_token
 ) -> None:

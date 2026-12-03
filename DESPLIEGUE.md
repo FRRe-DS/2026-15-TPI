@@ -42,6 +42,7 @@ Completá todos los campos vacíos:
 | `M3_CONDUCTOR_PASSWORD` | Contraseña del usuario `conductor.m3`. |
 | `M3_SERVICIO_USERNAME` | Usuario técnico de M4 con rol `servicio`; conservá el nombre de ejemplo `servicio.m4`. |
 | `M3_SERVICIO_PASSWORD` | Contraseña del usuario técnico `servicio.m4`. |
+| `USE_MOCK` | `false` usa API y base reales; `true` usa datos simulados en las pantallas del frontend (solo desarrollo). |
 | `REDIS_URL` | Dirección interna de Redis; conservá `redis://redis:6379/0` para Compose. |
 | `REDIS_PASSWORD` | Contraseña obligatoria de Redis. Generá un valor aleatorio y no lo subas al repositorio. |
 | `RATE_LIMIT_HMAC_SECRET` | Clave aleatoria obligatoria para anonimizar las identidades de cuota; usá un secreto distinto de `REDIS_PASSWORD` y no lo versionés. |

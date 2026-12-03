@@ -133,19 +133,38 @@ services:
     image: ${M3_API_IMAGE:-m3-backend:local}
     environment:
       DATABASE_URL: *database-url
-      KEYCLOAK_URL: http://keycloak:8080
-      KEYCLOAK_PUBLIC_URL: http://localhost:${KEYCLOAK_PORT:-8081}
+      KEYCLOAK_URL: ${KEYCLOAK_URL:-http://keycloak:8080}
+      KEYCLOAK_PUBLIC_URL: ${KEYCLOAK_PUBLIC_URL:-http://localhost:${KEYCLOAK_PORT:-8081}}
       KEYCLOAK_REALM: ${KEYCLOAK_REALM:-m3}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
       REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD debe estar configurada}
       RATE_LIMIT_HMAC_SECRET: ${RATE_LIMIT_HMAC_SECRET:?RATE_LIMIT_HMAC_SECRET debe estar configurado}
       RATE_LIMIT_ANON_REQUESTS: ${RATE_LIMIT_ANON_REQUESTS:-60}
       RATE_LIMIT_PREAUTH_REQUESTS: ${RATE_LIMIT_PREAUTH_REQUESTS:-1000}
+      RATE_LIMIT_AUTH_INVALIDA_REQUESTS: ${RATE_LIMIT_AUTH_INVALIDA_REQUESTS:-60}
       RATE_LIMIT_AUTH_REQUESTS: ${RATE_LIMIT_AUTH_REQUESTS:-120}
       RATE_LIMIT_WINDOW_SECONDS: ${RATE_LIMIT_WINDOW_SECONDS:-60}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       UBICACION_SIMULADA_LATITUD: "${UBICACION_SIMULADA_LATITUD:--27.4511}"
       UBICACION_SIMULADA_LONGITUD: "${UBICACION_SIMULADA_LONGITUD:--58.9867}"
+      # Avisos a M4: apagados mientras M4_BASE_URL esté vacía.
+      M4_BASE_URL: ${M4_BASE_URL:-}
+      M4_TIMEOUT_SEGUNDOS: ${M4_TIMEOUT_SEGUNDOS:-5}
+      M4_INTERVALO_SEGUNDOS: ${M4_INTERVALO_SEGUNDOS:-1}
+      M1_TOKEN_URL: ${M1_TOKEN_URL:-}
+      M1_CLIENT_ID: ${M1_CLIENT_ID:-}
+      M1_CLIENT_SECRET: ${M1_CLIENT_SECRET:-}
+      # Eventos de viaje M6: apagados mientras M6_EVENTOS_AMQP_URL esté vacía.
+      M6_EVENTOS_AMQP_URL: ${M6_EVENTOS_AMQP_URL:-}
+      M6_EVENTOS_EXCHANGE: ${M6_EVENTOS_EXCHANGE:-m6.events}
+      M6_EVENTOS_QUEUE: ${M6_EVENTOS_QUEUE:-m3.viajes}
+      M6_EVENTOS_ROUTING_KEYS: ${M6_EVENTOS_ROUTING_KEYS:-trip.created,trip.arrived,trip.started,trip.completed,trip.cancelled}
+      M6_EVENTOS_PREFETCH: ${M6_EVENTOS_PREFETCH:-20}
+      # Movimiento simulado de la ubicación: apagado salvo SIMULACION_MOVIMIENTO_ACTIVA=true.
+      SIMULACION_MOVIMIENTO_ACTIVA: ${SIMULACION_MOVIMIENTO_ACTIVA:-false}
+      SIMULACION_INTERVALO_SEGUNDOS: ${SIMULACION_INTERVALO_SEGUNDOS:-5}
+      SIMULACION_VELOCIDAD_MERODEO_KMH: ${SIMULACION_VELOCIDAD_MERODEO_KMH:-15}
+      SIMULACION_VELOCIDAD_VIAJE_KMH: ${SIMULACION_VELOCIDAD_VIAJE_KMH:-50}
     ports:
       - "${API_PORT:-8080}:8080"
     depends_on:
@@ -178,12 +197,32 @@ services:
     environment:
       # Se resuelven desde el servidor de Next dentro de la red de Compose.
       API_URL: http://api:8080/api/v1
+      # URL interna para pedir tokens y resolver el JWKS.
       KEYCLOAK_URL: http://keycloak:8080
+      # URL pública con la que Keycloak firma el `iss` de los tokens.
+      KEYCLOAK_PUBLIC_URL: ${KEYCLOAK_PUBLIC_URL:-http://localhost:${KEYCLOAK_PORT:-8081}}
+      # Si quedan vacíos, el BFF los deriva de las URLs y del realm configurado.
+      KEYCLOAK_ISSUER: ${KEYCLOAK_ISSUER:-}
+      KEYCLOAK_JWKS_URL: ${KEYCLOAK_JWKS_URL:-}
       KEYCLOAK_REALM: ${KEYCLOAK_REALM:-m3}
       KEYCLOAK_CLIENT_ID: ${KEYCLOAK_M3_CLIENT_ID:-m3-api}
       KEYCLOAK_CLIENT_SECRET: ${KEYCLOAK_M3_CLIENT_SECRET}
+      # Keycloak compartido de M5/M6. M5_KEYCLOAK_URL es obligatorio y no cae a
+      # KEYCLOAK_URL: el secreto de servicio no debe viajar a otro emisor.
+      M5_KEYCLOAK_URL: ${M5_KEYCLOAK_URL:-}
+      M5_KEYCLOAK_REALM: ${M5_KEYCLOAK_REALM:-ds-2026-realm}
+      M5_CLIENT_ID: ${M5_CLIENT_ID:-grupo-15}
+      M5_CLIENT_SECRET: ${M5_CLIENT_SECRET:-}
+      M5_AUDIENCE: ${M5_AUDIENCE:-grupo-13}
+      M5_API_URL: ${M5_API_URL:-}
+      # Gate de #163.11: la escritura real en M5 queda apagada hasta cerrar T002.
+      M5_RESPUESTA_HABILITADA: ${M5_RESPUESTA_HABILITADA:-false}
+      M6_API_URL: ${M6_API_URL:-}
+      # #167: M1/M6 confirmaron m3-bff como audiencia/azp del token del conductor.
+      M6_AUDIENCE: ${M6_AUDIENCE:-m3-bff}
       TEST_USER: ${M3_OPERADOR_USERNAME}
       TEST_PASSWORD: ${M3_OPERADOR_PASSWORD}
+      USE_MOCK: ${USE_MOCK:-false}
     ports:
       - "${FRONTEND_PORT:-3000}:3000"
     depends_on:
