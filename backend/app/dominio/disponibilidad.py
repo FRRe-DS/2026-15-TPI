@@ -28,6 +28,25 @@ def puede_quedar_disponible(conductor: Conductor, vehiculo_activo: Vehiculo | No
     )
 
 
+def liberar_tras_viaje(
+    conductor: Conductor, vehiculo_activo: Vehiculo | None, *, ahora: datetime
+) -> bool:
+    """Saca de `OCUPADO` a quien cerró su viaje. Devuelve si hubo cambio.
+
+    Queda `DISPONIBLE` solo si todavía puede estarlo; si no (por ejemplo, lo suspendieron
+    durante el viaje), `CONECTADO`. A quien ya no estaba `OCUPADO` no se le toca el estado.
+    """
+    if conductor.estado is not EstadoConductor.OCUPADO:
+        return False
+    conductor.estado = (
+        EstadoConductor.DISPONIBLE
+        if puede_quedar_disponible(conductor, vehiculo_activo)
+        else EstadoConductor.CONECTADO
+    )
+    conductor.fecha_ultimo_cambio_estado = ahora
+    return True
+
+
 def _normalizar_estado(estado: object) -> EstadoConductor | None:
     """Acepta el enum del dominio o su texto; cualquier otro valor es un dato invalido."""
     if estado is None:
