@@ -57,7 +57,7 @@ export type CalificarClienteFn = (
   calificacion: CalificacionClienteRequest,
 ) => Promise<unknown> | unknown;
 
-type AccionIdempotente = "llegada" | "cancelar" | "finalizar";
+type AccionIdempotente = "llegada" | "iniciar" | "cancelar" | "finalizar";
 
 /** Clave estable para un intento lógico; el servidor la usa para deduplicar. */
 function nuevaClaveIdempotencia(accion: AccionIdempotente): string {
@@ -83,6 +83,8 @@ export interface ViajeEnCursoProps {
   cancelarViajeReal?: (motivo: string, idempotencyKey: string) => Promise<ResultadoAccionViaje>;
   liberarConductorReal?: () => Promise<ResultadoLiberacionConductor>;
   completarViajeReal?: (idempotencyKey: string) => Promise<ResultadoAccionViaje>;
+  /** Solo demo sin QR: inicia el viaje para ver el recorrido antes de cerrarlo. */
+  iniciarViajeReal?: (idempotencyKey: string) => Promise<ResultadoAccionViaje>;
   calificarCliente?: CalificarClienteFn;
   calificarClienteReal?: (datos: DatosCalificacionCliente) => Promise<ResultadoCalificacionCliente>;
   onFinalizado?: () => void;
@@ -102,6 +104,7 @@ export function ViajeEnCurso({
   cancelarViajeReal,
   liberarConductorReal,
   completarViajeReal,
+  iniciarViajeReal,
   calificarCliente,
   calificarClienteReal,
   onFinalizado,
@@ -150,6 +153,7 @@ export function ViajeEnCurso({
    */
   const clavesIdempotencia = useRef<Record<AccionIdempotente, string | null>>({
     llegada: null,
+    iniciar: null,
     cancelar: null,
     finalizar: null,
   });
@@ -201,7 +205,8 @@ export function ViajeEnCurso({
     ? confirmacion && (
         confirmacion.estado === "COMPLETED" ||
         confirmacion.estado === "CANCELLED" ||
-        (estadoConsultado === "PENDING_ARRIVAL" && confirmacion.estado === "DRIVER_ARRIVED")
+        (estadoConsultado === "PENDING_ARRIVAL" && confirmacion.estado === "DRIVER_ARRIVED") ||
+        (estadoConsultado === "DRIVER_ARRIVED" && confirmacion.estado === "IN_PROGRESS")
       )
       ? confirmacion.estado
       : estadoConsultado
@@ -237,7 +242,7 @@ export function ViajeEnCurso({
       setErrorFinalizar(null);
       setRequiereConsulta(false);
       // La consulta ya dio un estado definitivo: el próximo intento es nuevo.
-      clavesIdempotencia.current = { llegada: null, cancelar: null, finalizar: null };
+      clavesIdempotencia.current = { llegada: null, iniciar: null, cancelar: null, finalizar: null };
     } catch {
       setErrorFinalizar("No pudimos consultar el estado del viaje. Volvé a consultar antes de operar.");
     } finally {
@@ -288,7 +293,7 @@ export function ViajeEnCurso({
       limpiarClave(tipo);
       setEstadoRecuperado(undefined);
       setConfirmacion(resultado);
-      if (resultado.estado === "DRIVER_ARRIVED") router.refresh();
+      if (resultado.estado === "DRIVER_ARRIVED" || resultado.estado === "IN_PROGRESS") router.refresh();
     } catch {
       // Resultado incierto: se conserva la clave para el reintento.
       setRequiereConsulta(true);
@@ -606,6 +611,16 @@ export function ViajeEnCurso({
           )}
           {estadoM6 === "DRIVER_ARRIVED" && (
             <>
+              {inicioSinQr && iniciarViajeReal && (
+                <button
+                  type="button"
+                  className={styles.btnDemo}
+                  onClick={() => void enviarAccionReal("iniciar", (clave) => iniciarViajeReal(clave))}
+                  disabled={bloqueadaAccionReal}
+                >
+                  Iniciar viaje
+                </button>
+              )}
               {inicioSinQr ? (
                 <button
                   type="button"

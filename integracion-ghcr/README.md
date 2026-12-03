@@ -78,8 +78,10 @@ Los secretos de los clientes están en el realm de M1:
 
 ## 4. Orden de arranque
 
-> Atajo: `.\start.ps1` hace los pasos 4.1 a 4.3 en orden. Para eventos:
-> `.\start.ps1 -Eventos`. Para detener: `.\stop.ps1`.
+> Atajo: `.\start.ps1` hace los pasos 4.1 a 4.3 en orden, reconstruye el
+> frontend de M3 y el front de M4, y levanta el broker local de eventos
+> (`-SinEventos` para omitirlo). Para detener: `.\stop.ps1`. El recorrido de la
+> exposición está en `presentacion.ps1`.
 
 ### 4.1. Primero M1
 
@@ -176,10 +178,10 @@ docker compose up -d --force-recreate m5-init
 
 | Función | Variables | Dónde | Por defecto |
 |---|---|---|---|
-| Avisos M3 → M4 (outbox) | `M4_BASE_URL=http://m4-api:8000`, `M1_TOKEN_URL=http://m1-keycloak:8080/realms/ds-2026-realm/protocol/openid-connect/token`, `M1_CLIENT_ID=grupo-15`, `M1_CLIENT_SECRET=<secreto>` | `.env` de la raíz | apagado (`M4_BASE_URL` vacío) |
-| Movimiento simulado de ubicación | `SIMULACION_MOVIMIENTO_ACTIVA=true`, `SIMULACION_INTERVALO_SEGUNDOS=5` | `.env` de la raíz | apagado (`false`) |
-| Eventos de M6 (`m6.events`) | `M6_RABBITMQ_URL=amqp://...` | `.env` de `integracion-ghcr` | apagado (vacío) |
-| Consumo de cancelaciones en M5 | `M5_RABBITMQ_URL=amqp://...` | `.env` de `integracion-ghcr` | apagado (vacío) |
+| Avisos M3 → M4 (outbox) | `M4_BASE_URL=http://m4-api:8000`, `M1_TOKEN_URL=http://m1-keycloak:8080/realms/ds-2026-realm/protocol/openid-connect/token`, `M1_CLIENT_ID=grupo-15`, `M1_CLIENT_SECRET=<secreto>` | `.env` de la raíz | encendido por el override (falta `M1_CLIENT_SECRET`) |
+| Movimiento simulado de ubicación | `SIMULACION_MOVIMIENTO_ACTIVA=true`, `SIMULACION_INTERVALO_SEGUNDOS=5` | `.env` de la raíz | encendido por el override |
+| Eventos de M6 (`m6.events`) | `M6_RABBITMQ_URL=amqp://...` | `.env` de `integracion-ghcr` | broker local (`.env.example`) |
+| Consumo de cancelaciones en M5 | `M5_RABBITMQ_URL=amqp://...` | `.env` de `integracion-ghcr` | broker local (`.env.example`) |
 | BFF de la UI de M3 → M5 | `M5_CLIENT_SECRET=<secreto de grupo-02>` | `.env` de la raíz | encendido si está el secreto |
 | Aceptar/rechazar ofertas desde la UI | `M5_RESPUESTA_HABILITADA=true` | override de integración | encendido para la demo |
 | Iniciar/finalizar viaje sin QR en la UI | `M6_INICIO_SIN_QR=true` + `PERMITIR_DEMO=true` | override de integración | encendido para la demo |
@@ -374,7 +376,7 @@ Invoke-RestMethod `
    ofertas, pero `GET /conductores/{id}/estado` exige `ubicacion-be` (o
    `servicio`). Si M5 va a consultar el vehículo activo, agregá `ubicacion-be`
    al service account de `grupo-13` en Keycloak.
-7. **Eventos apagados por defecto.** No hay Celery ni worker aparte: M5 consume
+7. **Eventos con broker local** (`-SinEventos` los omite). No hay Celery ni worker aparte: M5 consume
    en un hilo del proceso y M6 publica desde su outbox en el mismo proceso. Para
    la demo hace falta un broker externo (`M5_RABBITMQ_URL` y `M6_RABBITMQ_URL`)
    o levantar el perfil `eventos` de este compose.
@@ -428,6 +430,8 @@ docker network rm tpi-integracion
 | `compose.yml` | M1, M2, M4, M5 y M6 con sus bases y puertos. |
 | `compose.m3-m1.yml` | Override de M3 para usar M1 y unirse a la red compartida. |
 | `compose.m3-image.yml` | Usa la imagen publicada del backend de M3 en GHCR. |
+| `m4-mapa/` | Front de M4 con una capa de solo lectura que muestra a los conductores de M3. |
+| `presentacion.ps1` | Recorrido interactivo para la exposición. |
 | `m4-proxy.conf` | Traduce `Idempotency-Key` (M5) a `idempotencyKey` (M4). |
 | `sql_avisos_m4.py` | Workaround del `ON CONFLICT` de `aviso_m4` para la imagen de M3. |
 | `GUIA-DEMO.md` | Guía paso a paso de la demo de integración. |

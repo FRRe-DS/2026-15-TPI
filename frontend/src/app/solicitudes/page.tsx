@@ -17,6 +17,7 @@ import { NOMBRE_COOKIE_SESION } from "../../lib/sesion";
 import { verificarSesion } from "../../lib/sesion-verificada";
 import { MOCK_OFERTA_FALLO_M3, MOCK_SOLICITUDES } from "../../mocks/conductor.mock";
 import { ListadoSolicitudes } from "../../components/ListadoSolicitudes";
+import { RefrescoAutomatico } from "../../components/RefrescoAutomatico";
 import type {
   RespuestaOfertaRequest,
   RespuestaOferta,
@@ -388,6 +389,7 @@ export default async function Page() {
         consultarRespuesta={usaMocks() ? undefined : consultarRespuesta}
         reintentarActualizacion={reintentarActualizacion}
       />
+      {!usaMocks() && <RefrescoAutomatico segundos={4} />}
     </main>
   );
 }

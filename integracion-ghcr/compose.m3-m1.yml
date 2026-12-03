@@ -23,7 +23,11 @@ services:
       #   M1_CLIENT_ID=grupo-15
       #   M1_CLIENT_SECRET=<secreto de grupo-15>
       # El movimiento simulado se controla con SIMULACION_MOVIMIENTO_ACTIVA.
-      M4_BASE_URL: ${M4_BASE_URL:-}
+      M4_BASE_URL: ${M4_BASE_URL:-http://m4-api:8000}
+      # Demo integrada: el vehículo se mueve y M3 consume los viajes de M6.
+      SIMULACION_MOVIMIENTO_ACTIVA: "true"
+      SIMULACION_INTERVALO_SEGUNDOS: ${SIMULACION_INTERVALO_SEGUNDOS:-3}
+      M6_EVENTOS_AMQP_URL: ${M6_EVENTOS_AMQP_URL:-amqp://m6:m6@m6-rabbitmq:5672}
       # Defaults del entorno compartido: M3 pide el token a M1 por la red interna.
       # M1_CLIENT_SECRET no tiene default: completalo en el .env de la raíz.
       M1_TOKEN_URL: ${M1_TOKEN_URL:-http://m1-keycloak:8080/realms/ds-2026-realm/protocol/openid-connect/token}

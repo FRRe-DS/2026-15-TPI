@@ -1,4 +1,4 @@
-# Guion ejecutable de la demo de integración.
+﻿# Guion ejecutable de la demo de integración.
 #
 # Uso, desde integracion-ghcr:
 #   .\demo.ps1 preparar-keycloak   # una vez por entorno (rol y scope de la demo)
@@ -26,9 +26,14 @@ param(
         'eventos',
         'token-m4',
         'token-m5',
-        'token-cliente'
+        'token-cliente',
+        'pedir',
+        'calificar'
     )]
-    [string]$Accion = 'estado'
+    [string]$Accion = 'estado',
+
+    [ValidateRange(1, 5)]
+    [int]$Puntaje = 3
 )
 
 $ErrorActionPreference = 'Stop'
@@ -50,6 +55,9 @@ $script:ConductorId = 'a1f3c5d7-2b4e-4f60-8a91-3c5e7d9f0001'
 $script:ClienteId = 'c1e00000-0000-4000-8000-000000000001'
 $script:UbicacionLat = -27.4511
 $script:UbicacionLon = -58.9867
+# El conductor arranca a unas cuadras del origen para ver el recorrido en el mapa.
+$script:InicioLat = -27.4466
+$script:InicioLon = -58.9822
 
 function Write-Step([string]$texto) {
     Write-Host ""
@@ -286,6 +294,16 @@ function Preparar-Keycloak {
         "m3-token / audiencia m3-bff: agregado"
     }
 
+    # 4. Sesion de la app del conductor: 30 minutos para no cortar la exposicion.
+    #    Solo cambia el cliente m3-desarrollo del Keycloak local.
+    if ($clientM3.attributes.'access.token.lifespan' -eq '1800') {
+        "m3-desarrollo / sesion de 30 minutos: ya estaba"
+    } else {
+        $clientM3.attributes | Add-Member -NotePropertyName 'access.token.lifespan' -NotePropertyValue '1800' -Force
+        Invoke-Api -Method Put -Url "$($script:KC)/admin/realms/$($script:Realm)/clients/$($clientM3.id)" -Token $admin -Body $clientM3 | Out-Null
+        "m3-desarrollo / sesion de 30 minutos: configurada"
+    }
+
     # M5 cachea el token de servicio: hay que reiniciarlo para que tome el rol nuevo.
     Write-Step 'Recreando m5-api para limpiar el cache de tokens'
     $prev = $ErrorActionPreference
@@ -335,8 +353,8 @@ function Reset-Demo {
     $conductor = Get-ConductorToken
     $body = @{
         estado   = 'DISPONIBLE'
-        latitud  = $script:UbicacionLat
-        longitud = $script:UbicacionLon
+        latitud  = $script:InicioLat
+        longitud = $script:InicioLon
     }
     $estado = Invoke-Api -Method Patch -Url "$($script:M3)/conductores/$($script:ConductorId)/estado" -Token $conductor -Body $body
     "M3: $($estado.estado)"
@@ -590,6 +608,30 @@ function Mostrar-Eventos {
     }
 }
 
+function Calificar-Conductor {
+    Write-Step 'M3 - ultimo viaje completado que informo M6'
+    $sql = "select trip_id from evento_viaje_m6 where tipo='trip.completed' and driver_id='$($script:ConductorId)' order by procesado_en desc limit 1"
+    $viajeId = "$(docker exec m3-postgres-1 psql -U m3 -d m3 -tAc $sql)".Trim()
+    if (-not $viajeId) { throw 'M3 todavia no recibio ningun trip.completed. Finaliza un viaje primero.' }
+    "viaje=$viajeId"
+
+    $conductor = Get-ConductorToken
+    $url = "$($script:M3)/conductores/$($script:ConductorId)"
+    $antes = Invoke-Api -Method Get -Url $url -Token $conductor
+    "promedio antes: $($antes.puntaje_promedio) ($($antes.cantidad_calificaciones) calificaciones)"
+
+    Write-Step "M2 -> M3: el cliente puntua con $Puntaje (token del backend de M2, rol clientes-be)"
+    $m2 = Get-ServiceToken 'grupo-01'
+    try {
+        Invoke-Api -Method Post -Url "$url/calificaciones" -Token $m2 -Body @{ id_viaje = $viajeId; puntaje = $Puntaje } | Out-Null
+    } catch {
+        Write-Warning "M3 rechazo la calificacion: $($_.ErrorDetails.Message)"
+        return
+    }
+    $despues = Invoke-Api -Method Get -Url $url -Token $conductor
+    "promedio despues: $($despues.puntaje_promedio) ($($despues.cantidad_calificaciones) calificaciones)"
+}
+
 function Show-TokenM4 {
     Write-Step 'Token para la UI de M4 (grupo-03)'
     Write-Host 'Pegalo en el campo Token de http://localhost:3002' -ForegroundColor DarkGray
@@ -621,4 +663,6 @@ switch ($Accion) {
     'token-m4'          { Show-TokenM4 }
     'token-m5'          { Show-TokenM5 }
     'token-cliente'     { Show-TokenCliente }
+    'pedir'             { Reset-Demo; Crear-Solicitud }
+    'calificar'         { Calificar-Conductor }
 }

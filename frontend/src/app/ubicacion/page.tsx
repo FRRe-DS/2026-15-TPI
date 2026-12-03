@@ -7,6 +7,7 @@ import { NOMBRE_COOKIE_SESION } from "../../lib/sesion";
 import { verificarSesion } from "../../lib/sesion-verificada";
 import { MOCK_UBICACION } from "../../mocks/conductor.mock";
 import { UbicacionActual } from "../../components/UbicacionActual";
+import { RefrescoAutomatico } from "../../components/RefrescoAutomatico";
 import type { UbicacionConductor } from "../../lib/tipos";
 
 export const dynamic = "force-dynamic";
@@ -71,6 +72,7 @@ export default async function Page() {
       ) : (
         <UbicacionActual ubicacion={ubicacion} />
       )}
+      {!usaMocks() && <RefrescoAutomatico segundos={3} />}
     </main>
   );
 }

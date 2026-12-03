@@ -16,6 +16,7 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({
     push: pushMock,
     replace: vi.fn(),
+    refresh: vi.fn(),
   }),
 }));
 
@@ -581,5 +582,27 @@ describe("ViajeEnCurso — calificación real (T922-T925)", () => {
     expect(
       await screen.findByText(/gracias por calificar al cliente/i),
     ).toBeInTheDocument();
+  });
+});
+
+describe("ViajeEnCurso — inicio del viaje sin QR (demo)", () => {
+  const llegado = { id_viaje: "20a158ec-0000-4000-8000-000000000001", estado_m6: "DRIVER_ARRIVED" as const };
+
+  it("ofrece Iniciar viaje tras la llegada y pasa a En viaje", async () => {
+    const iniciar = vi.fn().mockResolvedValue({ ok: true, estado: "IN_PROGRESS" });
+    render(<ViajeEnCurso viaje={llegado} modoSimulado={false} inicioSinQr iniciarViajeReal={iniciar} completarViajeReal={vi.fn()} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Iniciar viaje" }));
+
+    expect(await screen.findByText("Estado del viaje: En viaje")).toBeInTheDocument();
+    expect(iniciar).toHaveBeenCalledWith(expect.any(String));
+    expect(screen.getByRole("button", { name: "Finalizar viaje" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Iniciar viaje" })).not.toBeInTheDocument();
+  });
+
+  it("no ofrece Iniciar viaje sin el modo sin QR", () => {
+    render(<ViajeEnCurso viaje={llegado} modoSimulado={false} iniciarViajeReal={vi.fn()} />);
+
+    expect(screen.queryByRole("button", { name: "Iniciar viaje" })).not.toBeInTheDocument();
   });
 });

@@ -1,4 +1,4 @@
-# Detiene los módulos de integración y M3.
+﻿# Detiene los módulos de integración y M3.
 # Uso:
 #   .\stop.ps1
 #   .\stop.ps1 -Volumes   # además borra los volúmenes de datos
@@ -12,7 +12,7 @@ $extra = @()
 if ($Volumes) { $extra += "-v" }
 
 Set-Location $PSScriptRoot
-docker compose down @extra
+docker compose --profile eventos down @extra
 
 Set-Location $root
 docker compose `

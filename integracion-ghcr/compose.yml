@@ -118,8 +118,11 @@ services:
     networks:
       - tpi
 
+  # Front de M4 compilado desde su repo con una capa de solo lectura que muestra
+  # en el mapa a los conductores informados por M3. Ver m4-mapa/Dockerfile.
   m4-front:
-    image: ${M4_FRONT_IMAGE:-ghcr.io/frre-ds/m4-g03-front:sha-2441ad9}
+    image: m4-front-demo:local
+    build: ./m4-mapa
     restart: unless-stopped
     environment:
       API_UPSTREAM: http://m4-api:8000
@@ -127,6 +130,21 @@ services:
       - "${M4_FRONT_PORT:-3002}:8080"
     depends_on:
       m4-api:
+        condition: service_healthy
+      m4-posiciones:
+        condition: service_started
+    networks:
+      - tpi
+
+  # Lee las posiciones del Redis de M4 para la capa de demo. No escribe nada.
+  m4-posiciones:
+    image: ${M4_IMAGE:-ghcr.io/frre-ds/m4-g03:v0.1.9}
+    restart: unless-stopped
+    entrypoint: ["python", "/demo/posiciones.py"]
+    volumes:
+      - ./m4-mapa/posiciones.py:/demo/posiciones.py:ro
+    depends_on:
+      m4-redis:
         condition: service_healthy
     networks:
       - tpi
@@ -449,6 +467,9 @@ services:
     restart: unless-stopped
     profiles: ["eventos"]
     command: ["python", "publicador.py"]
+    # La imagen trae el healthcheck HTTP de la API y este proceso no escucha.
+    healthcheck:
+      disable: true
     environment:
       MONGO_URL: mongodb://m2-mongodb:27017
       MONGO_DB: ${M2_DB_NAME:-m2_clientes_db}

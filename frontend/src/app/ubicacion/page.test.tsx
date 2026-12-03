@@ -19,6 +19,7 @@ vi.mock("next/headers", () => ({
 
 vi.mock("next/navigation", () => ({
   redirect: redirectMock,
+  useRouter: () => ({ refresh: vi.fn() }),
 }));
 
 const { verificarSesionMock } = vi.hoisted(() => ({

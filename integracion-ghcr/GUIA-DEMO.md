@@ -10,6 +10,34 @@ indican con la ruta de la raíz.
 
 ---
 
+## Recorrido para la exposición (recomendado)
+
+Resumen del flujo completo: [`FLUJO-PRESENTACION.md`](./FLUJO-PRESENTACION.md).
+
+Con el stack arriba (`.\start.ps1`, y la primera vez `.\demo.ps1 preparar-keycloak`):
+
+```powershell
+.\presentacion.ps1
+```
+
+El recorrido del conductor es manual: iniciar sesión (el guion muestra usuario y
+contraseña al empezar), tocar **Disponible** y quedarse en **Pedidos**. Con Enter
+el guion hace llegar un pedido; después se acepta, **Registrar llegada**,
+**Iniciar viaje**, **Finalizar viaje** y se califica al cliente desde la app. Con
+otro Enter, M2 puntúa al conductor (por defecto 1 estrella) y al recargar
+**Inicio** se ve el nuevo promedio. Se puede repetir las veces que haga falta.
+
+- El mapa de M4 (`http://localhost:3002`) muestra a `conductor.m3` en vivo. Es
+  una capa de solo lectura agregada para la demo (`m4-mapa/`): la API de M4 no
+  permite consultar ubicaciones. No agregar a mano ese mismo conductor en la UI
+  de M4, porque su heartbeat pisaría la posición real.
+- M2 todavía no llama a M3 al puntuar: `.\demo.ps1 calificar -Puntaje 3` hace
+  esa llamada con el token del backend de M2 y muestra el promedio antes y después.
+- `preparar-keycloak` deja la sesión de la UI en 30 minutos (solo en el Keycloak
+  local); al vencer vuelve a `/login`.
+
+---
+
 ## 0. Antes de empezar (5 minutos)
 
 ### 0.1. Verificar que el entorno está arriba
@@ -26,13 +54,13 @@ Si arrancás desde cero:
 
 ```powershell
 docker network create tpi-integracion   # solo si no existe
-.\start.ps1 -Eventos
+.\start.ps1
 ```
 
-`start.ps1 -Eventos` levanta el broker de M6 y el publicador de M2. M5 consume
+`start.ps1` levanta el broker de M6 y el publicador de M2. M5 consume
 del **mismo** broker de M6; no hay un broker separado para M5.
 
-Si el broker es externo, no uses `-Eventos`: configurá en `integracion-ghcr/.env`
+Si el broker es externo, usá `-SinEventos`: configurá en `integracion-ghcr/.env`
 la misma URL en `M5_RABBITMQ_URL` y `M6_RABBITMQ_URL`.
 
 ### 0.2. Preparación obligatoria

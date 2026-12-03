@@ -578,6 +578,7 @@ describe("Acciones del viaje real", () => {
   }
 
   type AccionesViajeReales = {
+    iniciarViajeReal: (clave: string) => Promise<unknown>;
     registrarLlegada: (idempotencyKey?: string) => Promise<ResultadoAccionViaje>;
     cancelarViajeReal: (motivo: string, idempotencyKey?: string) => Promise<ResultadoAccionViaje>;
     completarViajeReal: (idempotencyKey?: string) => Promise<ResultadoAccionViaje>;
@@ -1148,6 +1149,38 @@ describe("Acciones del viaje real", () => {
       { distanceKm: expect.any(Number) },
       expect.objectContaining({ ifMatch: '"3"' }),
     );
+  });
+
+  it("sin QR inicia el viaje desde DRIVER_ARRIVED sin completarlo", async () => {
+    const { pagina } = await abrir("DRIVER_ARRIVED");
+    vi.stubEnv("M6_INICIO_SIN_QR", "true");
+    vi.stubEnv("PERMITIR_DEMO", "true");
+    const inicio = vi.spyOn(apiM6Module, "iniciarViaje").mockResolvedValue({
+      datos: viajeM6({ state: "IN_PROGRESS" }),
+      etag: '"8"',
+    });
+    const completar = vi.spyOn(apiM6Module, "completarViaje");
+
+    const resultado = await accionesDelViaje(pagina).iniciarViajeReal("clave-inicio");
+
+    expect(resultado).toEqual({ ok: true, estado: "IN_PROGRESS" });
+    expect(inicio).toHaveBeenCalledWith(
+      tripId,
+      { verificationToken: expect.any(String) },
+      expect.objectContaining({ ifMatch: '"7"', idempotencyKey: "clave-inicio" }),
+    );
+    expect(completar).not.toHaveBeenCalled();
+  });
+
+  it("sin el modo sin QR no inicia el viaje en M6", async () => {
+    vi.stubEnv("M6_INICIO_SIN_QR", "false");
+    const { pagina } = await abrir("DRIVER_ARRIVED");
+    const inicio = vi.spyOn(apiM6Module, "iniciarViaje");
+
+    const resultado = await accionesDelViaje(pagina).iniciarViajeReal("clave-inicio");
+
+    expect(resultado).toMatchObject({ ok: false, error: { codigo: "TRANSICION_INVALIDA" } });
+    expect(inicio).not.toHaveBeenCalled();
   });
 
   it("no vuelve a registrar la llegada si M6 ya está en DRIVER_ARRIVED", async () => {

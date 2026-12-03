@@ -1,13 +1,13 @@
-# Levanta M1, M3 (apuntando a M1) y los demás módulos, en orden.
+﻿# Levanta M1, M3 (apuntando a M1) y los demás módulos, en orden.
 # Por defecto M3 usa la imagen publicada en GHCR para API/migraciones/seed;
 # el frontend se sigue construyendo localmente.
 # Uso:
 #   .\start.ps1
 #   .\start.ps1 -BuildM3   # construye el backend de M3 en lugar de usar GHCR
-#   .\start.ps1 -Eventos   # además levanta RabbitMQ y el publicador de M2
+#   .\start.ps1 -SinEventos  # sin RabbitMQ (M3 no se entera de los viajes de M6)
 
 param(
-    [switch]$Eventos,
+    [switch]$SinEventos,
     [switch]$BuildM3
 )
 
@@ -59,15 +59,18 @@ if ($BuildM3) {
     & docker compose @m3Files up -d --build
 } else {
     $m3Files += @("-f", "integracion-ghcr/compose.m3-image.yml")
+    # El frontend no está publicado: se reconstruye para no reusar una imagen vieja.
+    & docker compose @m3Files build frontend
+    if ($LASTEXITCODE -ne 0) { throw "No se pudo construir el frontend de M3." }
     & docker compose @m3Files up -d
 }
 
 # 4. Resto de los módulos
 Set-Location $PSScriptRoot
-if ($Eventos) {
-    docker compose --profile eventos up -d
+if ($SinEventos) {
+    docker compose up -d --build
 } else {
-    docker compose up -d
+    docker compose --profile eventos up -d --build
 }
 
 Write-Host ""

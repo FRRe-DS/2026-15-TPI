@@ -211,7 +211,7 @@ async function consultarEstadoViajeAction(ofertaId: string, tripId: string) {
 async function ejecutarAccionViaje(
   ofertaId: string,
   tripId: string,
-  accion: "llegada" | "cancelar" | "finalizar",
+  accion: "llegada" | "iniciar" | "cancelar" | "finalizar",
   motivo?: string,
   idempotencyKey?: string,
 ) {
@@ -226,6 +226,8 @@ async function ejecutarAccionViaje(
 
     const permiteAccion = accion === "llegada"
       ? viaje.state === "PENDING_ARRIVAL"
+      : accion === "iniciar"
+      ? inicioSinQrHabilitado() && viaje.state === "DRIVER_ARRIVED"
       : accion === "cancelar"
         ? puedeCancelarViajeM6(viaje.state)
         : inicioSinQrHabilitado()
@@ -243,6 +245,14 @@ async function ejecutarAccionViaje(
       case "llegada":
         estadoEsperado = "DRIVER_ARRIVED";
         resultado = await registrarLlegada(tripId, opciones);
+        break;
+      case "iniciar":
+        estadoEsperado = "IN_PROGRESS";
+        resultado = await iniciarViaje(
+          tripId,
+          { verificationToken: process.env.M6_DEMO_QR_TOKEN?.trim() || randomUUID() },
+          opciones,
+        );
         break;
       case "cancelar":
         if (!motivosCancelacionConductor.some(({ valor }) => valor === motivo) ||
@@ -383,6 +393,15 @@ async function registrarLlegadaAction(
 ) {
   "use server";
   return ejecutarAccionViaje(ofertaId, tripId, "llegada", undefined, idempotencyKey);
+}
+
+async function iniciarViajeAction(
+  ofertaId: string,
+  tripId: string,
+  idempotencyKey: string,
+) {
+  "use server";
+  return ejecutarAccionViaje(ofertaId, tripId, "iniciar", undefined, idempotencyKey);
 }
 
 async function cancelarViajeAction(
@@ -631,6 +650,9 @@ export default async function Page({
           : undefined}
         registrarLlegada={viajeReal
           ? registrarLlegadaAction.bind(null, viajeReal.oferta, viajeReal.id)
+          : undefined}
+        iniciarViajeReal={viajeReal
+          ? iniciarViajeAction.bind(null, viajeReal.oferta, viajeReal.id)
           : undefined}
         cancelarViajeReal={viajeReal
           ? cancelarViajeAction.bind(null, viajeReal.oferta, viajeReal.id)
