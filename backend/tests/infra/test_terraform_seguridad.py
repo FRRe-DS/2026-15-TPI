@@ -40,3 +40,23 @@ def test_la_api_no_confia_en_un_x_forwarded_for_arbitrario() -> None:
     assert "--proxy-headers" not in api
     assert 'name  = "TRUST_X_FORWARDED_FOR"' in api
     assert 'value = "true"' in api
+
+
+def test_el_bootstrap_transfiere_los_objetos_existentes_al_rol_de_la_app() -> None:
+    for nombre in ("app.tf", "keycloak.tf"):
+        infraestructura = _leer(nombre)
+
+        # El administrador necesita SET ROLE para poder cambiar la propiedad.
+        assert "GRANT %I TO %I" in infraestructura
+        assert "REASSIGN OWNED BY %I TO %I" in infraestructura
+        assert "ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO %I" in (
+            infraestructura
+        )
+        assert "REVOKE %I FROM %I" in infraestructura
+
+
+def test_los_container_apps_esperan_el_dns_privado_de_postgres() -> None:
+    for nombre in ("app.tf", "keycloak.tf"):
+        infraestructura = _leer(nombre)
+
+        assert "azurerm_private_dns_zone_virtual_network_link.postgres" in infraestructura

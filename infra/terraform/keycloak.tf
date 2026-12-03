@@ -51,17 +51,27 @@ resource "azurerm_container_app" "keycloak" {
           SELECT format('CREATE ROLE %I LOGIN', :'user')
           WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'user') \gexec
           SELECT format('ALTER ROLE %I WITH LOGIN PASSWORD %L', :'user', :'pass') \gexec
+          -- El administrador necesita SET ROLE para transferir la propiedad de
+          -- los objetos creados por despliegues anteriores.
+          SELECT format('GRANT %I TO %I', :'user', current_user) \gexec
           SELECT format('REVOKE ALL ON DATABASE %I FROM PUBLIC', :'db') \gexec
           SELECT format('GRANT CONNECT, TEMP ON DATABASE %I TO %I', :'db', :'user') \gexec
           SQL
           psql --no-password --set=ON_ERROR_STOP=1 --dbname "$DB_NAME" \
             --set=user="$DB_USER" <<'SQL'
-          SELECT format('ALTER SCHEMA public OWNER TO %I', :'user') \gexec
           SELECT format('GRANT ALL ON SCHEMA public TO %I', :'user') \gexec
+          SELECT format('ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO %I', :'user') \gexec
+          SELECT format('ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO %I', :'user') \gexec
+          SELECT format('ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON FUNCTIONS TO %I', :'user') \gexec
+          -- Bases creadas por el administrador: transferir los objetos existentes
+          -- para que Alembic/Liquibase puedan ejecutar DDL con el rol de la app.
+          SELECT format('REASSIGN OWNED BY %I TO %I', current_user, :'user') \gexec
+          SELECT format('ALTER SCHEMA public OWNER TO %I', :'user') \gexec
           SQL
           psql --no-password --set=ON_ERROR_STOP=1 \
             --set=db="$DB_NAME" --set=user="$DB_USER" <<'SQL'
           SELECT format('ALTER DATABASE %I OWNER TO %I', :'db', :'user') \gexec
+          SELECT format('REVOKE %I FROM %I', :'user', current_user) \gexec
           SQL
         EOT
       ]
@@ -206,6 +216,7 @@ resource "azurerm_container_app" "keycloak" {
 
   depends_on = [
     azurerm_private_endpoint.postgres,
+    azurerm_private_dns_zone_virtual_network_link.postgres,
     azurerm_postgresql_flexible_server_database.keycloak,
   ]
 }

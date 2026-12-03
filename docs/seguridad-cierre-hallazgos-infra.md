@@ -71,8 +71,10 @@ queden incluidos en `dev` sin conflictos.
 - La API usa el rol `m3`; Keycloak usa el rol `keycloak`.
 - Las contraseñas de ambos roles se generan con `random_password`.
 - El usuario administrador de PostgreSQL queda reservado a los init containers de bootstrap,
-  que crean/actualizan los roles y ajustan ownership de schema y base.
+  que crean/actualizan los roles, transfieren la propiedad de los objetos existentes y ajustan
+  el ownership de schema y base.
 - Los init containers son idempotentes y se ejecutan antes de la API y de Keycloak.
+- Los Container Apps esperan explícitamente el enlace de la zona DNS privada a la VNet.
 
 ### Archivos principales
 
@@ -95,9 +97,13 @@ queden incluidos en `dev` sin conflictos.
 
 - En una instalación existente, revisar `terraform plan`: integrar el environment a una VNet
   puede recrear recursos.
-- La base existente conserva sus datos; los init containers crean los roles y cambian
-  ownership de forma idempotente.
-- La resolución de PostgreSQL depende de que la zona DNS privada esté enlazada a la VNet.
+- La base existente conserva sus datos. En el primer despliegue, el init container otorga
+  temporalmente el rol de la app al administrador, ejecuta `REASSIGN OWNED` para transferir
+  tablas, secuencias, vistas y funciones existentes, y luego revoca la membresía que otorgó. Sin esa
+  transferencia, Alembic y Liquibase fallan con `permission denied` al ejecutar DDL sobre
+  objetos creados por el administrador.
+- La resolución de PostgreSQL depende de que la zona DNS privada esté enlazada a la VNet;
+  los Container Apps ahora dependen de ese enlace para evitar una carrera en el primer deploy.
 
 ## 3. Keycloak: claims UUID
 
@@ -144,3 +150,7 @@ queden incluidos en `dev` sin conflictos.
 - El cambio de red del Container Apps Environment puede requerir recrear el environment.
 - La confianza en `X-Forwarded-For` debe permanecer desactivada fuera de un proxy/plataforma
   que garantice el último valor de la cadena.
+- Falta verificar en un despliegue real de Azure Container Apps que el ingress agrega la IP
+  del cliente como último valor de `X-Forwarded-For`. Las pruebas actuales simulan ese
+  comportamiento; conviene repetir la prueba con una cabecera falsificada antes de confiar
+  en la cuota por IP en producción.
