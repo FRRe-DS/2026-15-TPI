@@ -1,20 +1,84 @@
+export class ErrorApi extends Error {
+  readonly status: number;
+  readonly codigo?: string;
+
+  constructor(status: number, mensaje: string, codigo?: string, readonly reintentarEnSegundos?: number) {
+    super(mensaje);
+    this.name = "ErrorApi";
+    this.status = status;
+    this.codigo = codigo;
+  }
+}
+
 export interface ErrorIntegracion {
   modulo: "M3" | "M5" | "M6" | "frontend";
   status: number | null;
   codigo: string | null;
   motivo?: string;
   mensaje: string;
-  reintentarDesde: number | null;
+  reintentarEnSegundos: number | null;
   incierto: boolean;
+}
+
+export const MAX_RETRY_AFTER_SEGUNDOS = 900;
+
+function limitarEspera(segundos: number | null | undefined): number | null {
+  return typeof segundos === "number" && Number.isFinite(segundos) && segundos > 0
+    ? Math.min(MAX_RETRY_AFTER_SEGUNDOS, Math.ceil(segundos)) : null;
+}
+
+function leerFechaHttp(valor: string | null, referencia: number): number | undefined {
+  if (!valor) return;
+  const imf = /^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), (\d{2}) ([A-Z][a-z]{2}) (\d{4}) (\d{2}:\d{2}:\d{2}) GMT$/.exec(valor);
+  const rfc850 = /^(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), (\d{2})-([A-Z][a-z]{2})-(\d{2}) (\d{2}:\d{2}:\d{2}) GMT$/.exec(valor);
+  const asctime = /^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) ([A-Z][a-z]{2}) ( \d|\d{2}) (\d{2}:\d{2}:\d{2}) (\d{4})$/.exec(valor);
+  if (!imf && !rfc850 && !asctime) return;
+
+  const [, dia, mes, anio, hora] = imf ?? rfc850 ?? [
+    "", asctime![2], asctime![1], asctime![4], asctime![3],
+  ];
+  const meses = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const indiceMes = meses.indexOf(mes);
+  if (indiceMes === -1) return;
+  const [h, m, seg] = hora.split(":").map(Number);
+  if (h > 23 || m > 59 || seg > 60) return;
+
+  let anioCompleto = Number(anio);
+  const fecha = new Date(0);
+  fecha.setUTCHours(h, m, Math.min(seg, 59), 0);
+  if (rfc850) {
+    const limite = new Date(referencia);
+    limite.setUTCFullYear(limite.getUTCFullYear() + 50);
+    anioCompleto += Math.floor(limite.getUTCFullYear() / 100) * 100;
+    fecha.setUTCFullYear(anioCompleto, indiceMes, Number(dia));
+    if (fecha.getTime() > limite.getTime()) anioCompleto -= 100;
+  }
+  fecha.setUTCFullYear(anioCompleto, indiceMes, Number(dia));
+  if (fecha.getUTCDate() !== Number(dia) || fecha.getUTCMonth() !== indiceMes) return;
+
+  return fecha.getTime() + (seg === 60 ? 1000 : 0);
 }
 
 export function leerRetryAfter(response: Response): number | undefined {
   if (response.status !== 429 && response.status !== 503) return;
   const valor = response.headers?.get("Retry-After")?.trim();
   if (!valor) return;
+  if (/^\d+$/.test(valor)) {
+    const digitos = valor.replace(/^0+/, "");
+    if (digitos.length > 3) return MAX_RETRY_AFTER_SEGUNDOS;
+    return limitarEspera(Number(digitos)) ?? undefined;
+  }
+
   const ahora = Date.now();
-  const fecha = /^\d+$/.test(valor) ? ahora + Number(valor) * 1000 : Date.parse(valor);
-  if (Number.isSafeInteger(fecha) && Math.abs(fecha) <= 8.64e15) return Math.max(ahora, fecha);
+  const referencia = leerFechaHttp(response.headers?.get("Date")?.trim() ?? null, ahora) ?? ahora;
+  const fecha = leerFechaHttp(valor, referencia);
+  return fecha === undefined ? undefined : limitarEspera((fecha - referencia) / 1000) ?? undefined;
+}
+
+/** Llamar en el navegador al recibir un resultado, antes de guardar el bloqueo. */
+export function calcularVencimientoReintento(segundos: number | null | undefined): number | null {
+  const espera = limitarEspera(segundos);
+  return espera === null ? null : Date.now() + espera * 1000;
 }
 
 const mensajesPorEstado: Partial<Record<number, string>> = {
@@ -39,6 +103,7 @@ const mensajesPorCodigo: Record<string, string> = {
   OFERTA_NO_VERIFICADA: "No existe una oferta aceptada autorizada.",
   VIAJE_NO_AUTORIZADO: "El viaje no corresponde al conductor autenticado.",
   VIAJE_NO_CONFIRMADO: "La calificación requiere que M6 confirme el viaje como completado.",
+  CONDUCTOR_NO_HABILITADO: "El conductor debe estar habilitado y tener un vehículo activo aprobado.",
   TRANSICION_INVALIDA: "El estado actual de M6 no permite esta acción.",
   UBICACION_NO_DISPONIBLE: "Se necesita una ubicación válida del dispositivo.",
   MOTIVO_INVALIDO: "Elegí un motivo válido para cancelar el viaje.",
@@ -58,7 +123,7 @@ function noSalioLaPeticion(codigo: string | null): boolean {
 
 export function normalizarError(error: unknown, origen: ErrorIntegracion["modulo"]): ErrorIntegracion {
   const datos = error instanceof Error
-    ? error as Error & { status?: number; codigo?: string; motivo?: string; reintentarDesde?: number }
+    ? error as Error & { status?: number; codigo?: string; motivo?: string; reintentarEnSegundos?: number }
     : undefined;
   const status = typeof datos?.status === "number" && datos.status > 0 ? datos.status : null;
   const codigo = typeof datos?.codigo === "string" && /^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(datos.codigo)
@@ -67,13 +132,16 @@ export function normalizarError(error: unknown, origen: ErrorIntegracion["modulo
     datos?.name === "ErrorM5" || codigo?.startsWith("M5_") || codigo === "OFERTA_NO_VERIFICADA" ? "M5" :
     datos?.name === "ErrorM6" || codigo?.startsWith("M6_") ||
     codigo === "VIAJE_NO_AUTORIZADO" || codigo === "VIAJE_NO_CONFIRMADO" ? "M6" : origen;
-  const reintentarDesde = datos?.reintentarDesde ?? null;
+  const reintentarEnSegundos = limitarEspera(datos?.reintentarEnSegundos);
   const timeout = codigo === "TIEMPO_AGOTADO" || status === 408 || status === 504;
-  const mensaje = (codigo && Object.hasOwn(mensajesPorCodigo, codigo) ? mensajesPorCodigo[codigo] : undefined)
+  const transicionM3 = modulo === "M3" && codigo === "TRANSICION_INVALIDA"
+    ? "El estado actual del conductor no permite este cambio. Para volver a DISPONIBLE desde OCUPADO, confirmá el cierre del viaje en M6."
+    : undefined;
+  const mensaje = transicionM3 ?? (codigo && Object.hasOwn(mensajesPorCodigo, codigo) ? mensajesPorCodigo[codigo] : undefined)
     ?? (timeout ? `${modulo} no respondió dentro del tiempo límite.` : undefined)
     ?? (status && mensajesPorEstado[status] || `${modulo} no disponible. No se pudo confirmar la operación.`);
   return {
-    modulo, status, codigo, mensaje, reintentarDesde,
+    modulo, status, codigo, mensaje, reintentarEnSegundos,
     ...(modulo === "M5" && typeof datos?.motivo === "string" &&
       /^[a-z_]{1,64}$/.test(datos.motivo) ? { motivo: datos.motivo } : {}),
     incierto: !noSalioLaPeticion(codigo) &&
@@ -81,9 +149,17 @@ export function normalizarError(error: unknown, origen: ErrorIntegracion["modulo
   };
 }
 
-export function mensajeErrorIntegracion(error: ErrorIntegracion): string {
-  return error.reintentarDesde === null ? error.mensaje :
-    `${error.mensaje} Podés volver a intentar a partir de las ${new Date(error.reintentarDesde).toLocaleTimeString("es-AR", {
-      timeZone: "America/Argentina/Buenos_Aires", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
-    })}.`;
+export function horaDeReintento(vencimiento: number): string {
+  return new Date(vencimiento).toLocaleTimeString("es-AR", {
+    timeZone: "America/Argentina/Buenos_Aires", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
+  });
+}
+
+export function mensajeErrorIntegracion(error: ErrorIntegracion, vencimiento?: number | null): string {
+  if (vencimiento === undefined && error.reintentarEnSegundos !== null) {
+    return `${error.mensaje} Esperá ${error.reintentarEnSegundos} segundos antes de volver a intentar.`;
+  }
+
+  return vencimiento == null ? error.mensaje :
+    `${error.mensaje} Podés volver a intentar a partir de las ${horaDeReintento(vencimiento)}.`;
 }

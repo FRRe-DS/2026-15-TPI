@@ -1,4 +1,4 @@
-import { leerRetryAfter } from "./errorIntegracion";
+import { ErrorApi, leerRetryAfter } from "./errorIntegracion";
 import { obtenerToken } from "./token";
 import type {
   ConductorConUbicacion,
@@ -8,7 +8,6 @@ import type {
   EstadoConductorRequest,
   EstadoOperativo,
   EstadoSolicitud,
-  RespuestaSolicitudRequest,
   Solicitud,
   TipoVehiculo,
   TipoServicio,
@@ -16,17 +15,7 @@ import type {
 } from "./tipos";
 import { esUuid } from "./ids";
 
-export class ErrorApi extends Error {
-  readonly status: number;
-  readonly codigo?: string;
-
-  constructor(status: number, mensaje: string, codigo?: string, readonly reintentarDesde?: number) {
-    super(mensaje);
-    this.name = "ErrorApi";
-    this.status = status;
-    this.codigo = codigo;
-  }
-}
+export { ErrorApi } from "./errorIntegracion";
 
 export interface FiltrosListarConductores {
   estado?: EstadoOperativo;
@@ -156,6 +145,10 @@ async function pedir<T>(
   if (cuerpo !== undefined) headers["Content-Type"] = "application/json";
 
   const signal = AbortSignal.timeout(10_000);
+  function verificarTiempoLimite() {
+    if (signal.aborted) throw new ErrorApi(0, "M3 no respondió a tiempo.", "TIEMPO_AGOTADO");
+  }
+
   let response: Response;
   try {
     response = await fetch(`${resolverApiUrl(opciones.apiUrl)}${ruta}`, {
@@ -165,14 +158,14 @@ async function pedir<T>(
       body: cuerpo !== undefined ? JSON.stringify(cuerpo) : undefined,
     });
   } catch (err: unknown) {
-    if (signal.aborted) throw new ErrorApi(0, "M3 no respondió a tiempo.", "TIEMPO_AGOTADO");
+    verificarTiempoLimite();
     const msg = err instanceof Error ? err.message : String(err);
     throw new ErrorApi(0, `Error de conexión con la API: ${msg}`);
   }
 
   if (!response.ok) throw await leerError(response);
   return (await response.json().catch(() => {
-    if (signal.aborted) throw new ErrorApi(0, "M3 no respondió a tiempo.", "TIEMPO_AGOTADO");
+    verificarTiempoLimite();
     throw new ErrorApi(502, "M3 devolvió una respuesta inconsistente.", "RESPUESTA_INCONSISTENTE");
   })) as T;
 }
@@ -313,14 +306,6 @@ export async function listarSolicitudes(idConductor: string, opciones: OpcionesL
     base,
   );
   return crudas.map(mapearOfertaM3);
-}
-
-export async function responderSolicitud(
-  idSolicitud: string,
-  respuesta: RespuestaSolicitudRequest,
-  opciones: OpcionesConductor
-) {
-  return await pedir<Solicitud>(`/solicitudes/${exigirUuid(idSolicitud, "de la solicitud")}`, "POST", opciones, respuesta);
 }
 
 export async function calificarCliente(

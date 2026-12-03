@@ -1,9 +1,7 @@
-import "next/dist/compiled/server-only";
+import "server-only";
 
 import { ErrorApi } from "./api";
-import { leerIdConductor, leerRolesRealm } from "./sesion";
-import { consultarOfertaAceptadaM5 } from "./api.m5";
-import { obtenerCredencialM5 } from "./credencialM5";
+import { leerIdConductor, leerRolesRealm } from "./jwt";
 /** Rol que M6 exige para las acciones del conductor. */
 const ROL_CONDUCTOR_M6 = "CONDUCTOR";
 
@@ -12,12 +10,6 @@ export interface CredencialM6 {
   token: string;
   /** URL base opcional de M6 en el servidor; por defecto `M6_API_URL`. */
   apiUrl?: string;
-}
-
-export interface OfertaAceptadaVerificada {
-  oferta_id: string;
-  solicitud_id: string;
-  id_conductor: string;
 }
 
 /**
@@ -58,34 +50,4 @@ export function obtenerCredencialM6(
   }
 
   return { token, apiUrl: apiUrl?.trim() || process.env.M6_API_URL?.trim() || undefined };
-}
-
-/**
- * Verifica en M5 que la oferta fue aceptada por el conductor
- * autenticado antes de correlacionarla con un viaje de M6.
- *
- * Los permisos efectivos de lectura del token de servicio
- * siguen pendientes de validación en el entorno de integración.
- */
-export async function verificarOfertaAceptadaM5(
-  ofertaId: string,
-  idConductor: string,
-): Promise<OfertaAceptadaVerificada | null> {
-  const credencial = await obtenerCredencialM5();
-
-  const oferta = await consultarOfertaAceptadaM5(
-    ofertaId,
-    idConductor,
-    credencial,
-  );
-
-  if (!oferta) {
-    return null;
-  }
-
-  return {
-    oferta_id: oferta.oferta_id,
-    solicitud_id: oferta.solicitud_id,
-    id_conductor: oferta.conductor_id,
-  };
 }

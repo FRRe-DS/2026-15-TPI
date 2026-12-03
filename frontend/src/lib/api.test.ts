@@ -115,7 +115,7 @@ describe("listarConductores", () => {
     }
   });
 
-  it("propaga Retry-After de un 429 como reintentarDesde", async () => {
+  it("propaga Retry-After de un 429 como reintentarEnSegundos", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
       ok: false,
       status: 429,
@@ -126,7 +126,6 @@ describe("listarConductores", () => {
         mensaje: "Esperá antes de reintentar",
       }),
     }));
-    const antes = Date.now();
 
     const error = await listarConductores().catch((e: unknown) => e);
 
@@ -134,8 +133,7 @@ describe("listarConductores", () => {
     const apiErr = error as ErrorApi;
     expect(apiErr.status).toBe(429);
     expect(apiErr.codigo).toBe("DEMASIADAS_SOLICITUDES");
-    expect(apiErr.reintentarDesde).toBeGreaterThanOrEqual(antes + 30_000);
-    expect(apiErr.reintentarDesde).toBeLessThanOrEqual(Date.now() + 30_000);
+    expect(apiErr.reintentarEnSegundos).toBe(30);
   });
 });
 
@@ -197,7 +195,7 @@ describe("pedir (cliente M3)", () => {
     });
   });
 
-  it("propaga Retry-After de un 429 como reintentarDesde", async () => {
+  it("propaga Retry-After de un 429 como reintentarEnSegundos", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
       ok: false,
       status: 429,
@@ -208,7 +206,6 @@ describe("pedir (cliente M3)", () => {
         mensaje: "Esperá antes de reintentar",
       }),
     }));
-    const antes = Date.now();
 
     const error = await obtenerEstado(uid(1), opciones).catch((e: unknown) => e);
 
@@ -216,7 +213,6 @@ describe("pedir (cliente M3)", () => {
     const apiErr = error as ErrorApi;
     expect(apiErr.status).toBe(429);
     expect(apiErr.codigo).toBe("DEMASIADAS_SOLICITUDES");
-    expect(apiErr.reintentarDesde).toBeGreaterThanOrEqual(antes + 30_000);
-    expect(apiErr.reintentarDesde).toBeLessThanOrEqual(Date.now() + 30_000);
+    expect(apiErr.reintentarEnSegundos).toBe(30);
   });
 });

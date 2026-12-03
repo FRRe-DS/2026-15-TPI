@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { leerRetryAfter, mensajeErrorIntegracion, normalizarError } from "./errorIntegracion";
 
 describe("errores serializables de integración", () => {
@@ -31,14 +31,40 @@ describe("errores serializables de integración", () => {
     });
   });
 
-  it("interpreta Retry-After como segundos o fecha y omite encabezados ajenos", () => {
-    const ahora = Date.now();
-    const enSegundos = leerRetryAfter(new Response(null, { status: 429, headers: { "Retry-After": "60" } }));
-    expect(enSegundos).toBeGreaterThanOrEqual(ahora + 60_000);
+  it.each([
+    ["60", 60], ["900", 900], ["86400", 900], ["9".repeat(330), 900],
+    ["0", undefined], ["-60", undefined], ["1.5", undefined], ["Infinity", undefined],
+    ["NaN", undefined], ["2026-12-02", undefined], ["Wed, 30 Feb 2026 17:00:00 GMT", undefined],
+    ["mañana", undefined], [undefined, undefined],
+  ])("valida y limita Retry-After %s", (valor, esperado) => {
+    const headers = valor === undefined ? undefined : { "Retry-After": valor };
+    expect(leerRetryAfter(new Response(null, { status: 429, headers }))).toBe(esperado);
+  });
 
-    const fecha = new Date(ahora + 120_000).toUTCString();
-    expect(leerRetryAfter(new Response(null, { status: 503, headers: { "Retry-After": fecha } }))).toBe(Date.parse(fecha));
+  it("usa Date de la respuesta al interpretar una fecha HTTP con relojes desfasados", () => {
+    const date = "Wed, 02 Dec 2026 17:00:00 GMT";
+    const leer = (valor: string) => leerRetryAfter(new Response(null, {
+      status: 503, headers: { Date: date, "Retry-After": valor },
+    }));
+    expect(leer("Wed, 02 Dec 2026 17:02:00 GMT")).toBe(120);
+    expect(leer("Wednesday, 02-Dec-26 17:02:00 GMT")).toBe(120);
+    expect(leer("Wed Dec  2 17:02:00 2026")).toBe(120);
+    expect(leer("Thu, 03 Dec 2026 17:00:00 GMT")).toBe(900);
+    expect(leer(date)).toBeUndefined();
+    expect(leer("Wed, 02 Dec 2026 16:59:59 GMT")).toBeUndefined();
     expect(leerRetryAfter(new Response(null, { status: 400, headers: { "Retry-After": "60" } }))).toBeUndefined();
+  });
+
+  it("usa el reloj local del servidor si Date no está disponible", () => {
+    const ahora = Date.parse("Wed, 02 Dec 2026 17:00:00 GMT");
+    const reloj = vi.spyOn(Date, "now").mockReturnValue(ahora);
+    try {
+      expect(leerRetryAfter(new Response(null, {
+        status: 503, headers: { "Retry-After": "Wed, 02 Dec 2026 17:01:00 GMT" },
+      }))).toBe(60);
+    } finally {
+      reloj.mockRestore();
+    }
   });
 });
 
@@ -49,21 +75,21 @@ describe("mensajeErrorIntegracion", () => {
   };
 
   it("muestra la hora de reintento en hora argentina de 24 horas, sin depender de la zona del servidor", () => {
-    const texto = mensajeErrorIntegracion({ ...base, reintentarDesde: Date.UTC(2026, 11, 2, 17, 1, 5) });
+    const texto = mensajeErrorIntegracion({ ...base, reintentarEnSegundos: 60 }, Date.UTC(2026, 11, 2, 17, 1, 5));
 
     expect(texto).toContain("14:01:05");
   });
 
   it("distingue la mañana de la tarde", () => {
-    const manana = mensajeErrorIntegracion({ ...base, reintentarDesde: Date.UTC(2026, 11, 2, 8, 1, 5) });
-    const tarde = mensajeErrorIntegracion({ ...base, reintentarDesde: Date.UTC(2026, 11, 2, 20, 1, 5) });
+    const manana = mensajeErrorIntegracion({ ...base, reintentarEnSegundos: 60 }, Date.UTC(2026, 11, 2, 8, 1, 5));
+    const tarde = mensajeErrorIntegracion({ ...base, reintentarEnSegundos: 60 }, Date.UTC(2026, 11, 2, 20, 1, 5));
 
     expect(manana).toContain("05:01:05");
     expect(tarde).toContain("17:01:05");
   });
 
   it("no agrega hora si no hay espera", () => {
-    expect(mensajeErrorIntegracion({ ...base, reintentarDesde: null })).toBe("Se alcanzó el límite.");
+    expect(mensajeErrorIntegracion({ ...base, reintentarEnSegundos: null })).toBe("Se alcanzó el límite.");
   });
 });
 

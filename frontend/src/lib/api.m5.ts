@@ -1,5 +1,5 @@
 // Marcador que Next resuelve a vacío en servidor y a error en cliente.
-import "next/dist/compiled/server-only";
+import "server-only";
 
 import { leerRetryAfter } from "./errorIntegracion";
 import { ErrorApi } from "./api";
@@ -66,10 +66,10 @@ export class ErrorM5 extends ErrorApi {
       tipo?: string;
       motivo?: string;
       origen?: OrigenErrorM5;
-      reintentarDesde?: number;
+      reintentarEnSegundos?: number;
     } = {}
   ) {
-    super(status, mensaje, detalles.codigo, detalles.reintentarDesde);
+    super(status, mensaje, detalles.codigo, detalles.reintentarEnSegundos);
     this.name = "ErrorM5";
     this.tipo = detalles.tipo;
     this.motivo = detalles.motivo;
@@ -115,7 +115,7 @@ function exigirToken(token: string | undefined): string {
   if (typeof token !== "string" || !token.trim()) {
     throw new ErrorM5(
       401,
-      "Se requiere un token explícito para responder la oferta en M5.",
+      "Se requiere un token explícito para llamar a M5.",
       { codigo: "TOKEN_REQUERIDO" }
     );
   }
@@ -160,8 +160,39 @@ async function leerError(response: Response): Promise<ErrorM5> {
     tipo,
     motivo,
     origen,
-    reintentarDesde: leerRetryAfter(response),
+    reintentarEnSegundos: leerRetryAfter(response),
   });
+}
+
+async function pedirM5<T>(
+  url: string,
+  init: RequestInit,
+  leer: (response: Response, signal: AbortSignal) => Promise<T>,
+): Promise<T> {
+  const controlador = new AbortController();
+  const { signal } = controlador;
+  const temporizador = setTimeout(() => controlador.abort(), TIEMPO_LIMITE_MS);
+
+  try {
+    const response = await fetch(url, { ...init, signal });
+    if (!response.ok) {
+      const error = await leerError(response);
+      if (signal.aborted) throw errorTiempoAgotado();
+      throw error;
+    }
+    return await leer(response, signal);
+  } catch (err: unknown) {
+    if (err instanceof ErrorM5) throw err;
+    if (signal.aborted) throw errorTiempoAgotado();
+
+    const mensaje = err instanceof Error ? err.message : String(err);
+    throw new ErrorM5(0, `Error de conexión con M5: ${mensaje}`, {
+      codigo: "ERROR_CONEXION",
+      origen: "incierto",
+    });
+  } finally {
+    clearTimeout(temporizador);
+  }
 }
 
 async function leerResultado(
@@ -195,7 +226,7 @@ async function leerResultado(
 }
 
 /**
- * Cliente server-only para responder una oferta en M5.
+ * Cliente server-only para llamar a M5.
  *
  * Recibe el token como argumento explícito: no obtiene credenciales ni decide si el
  * conductor puede responder la oferta (autorización pendiente de T002). El llamador
@@ -232,39 +263,15 @@ export async function responderOferta(
     respuesta: cuerpo.respuesta,
   };
 
-  const controlador = new AbortController();
-  const temporizador = setTimeout(
-    () => controlador.abort(),
-    TIEMPO_LIMITE_MS
-  );
-
-  try {
-    const response = await fetch(`${apiUrl}/ofertas/${ofertaId}/responder`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        Accept: "application/json",
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(cuerpoContrato),
-      signal: controlador.signal,
-    });
-
-    if (!response.ok) throw await leerError(response);
-    return await leerResultado(response, controlador.signal);
-  } catch (err: unknown) {
-    if (err instanceof ErrorM5) throw err;
-
-    if (controlador.signal.aborted) throw errorTiempoAgotado();
-
-    const msg = err instanceof Error ? err.message : String(err);
-    throw new ErrorM5(0, `Error de conexión con M5: ${msg}`, {
-      codigo: "ERROR_CONEXION",
-      origen: "incierto",
-    });
-  } finally {
-    clearTimeout(temporizador);
-  }
+  return pedirM5(`${apiUrl}/ofertas/${ofertaId}/responder`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      Accept: "application/json",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(cuerpoContrato),
+  }, leerResultado);
 }
 
 /** Alias explícito para el llamador que quiera distinguir el cliente de M5. */
@@ -291,31 +298,18 @@ export async function consultarRespuestaOfertaM5(
   const token = exigirToken(opciones?.token);
   const apiUrl = resolverApiUrl(opciones?.apiUrl);
 
-  const controlador = new AbortController();
-  const temporizador = setTimeout(
-    () => controlador.abort(),
-    TIEMPO_LIMITE_MS
-  );
-
-  try {
-    const response = await fetch(
-      `${apiUrl}/conductores/${conductorId}/ofertas?estado=${estado}`,
-      {
-        method: "GET",
-        headers: {
-          Authorization: `Bearer ${token}`,
-          Accept: "application/json",
-        },
-        cache: "no-store",
-        signal: controlador.signal,
-      }
-    );
-
-    if (!response.ok) {
-      throw await leerError(response);
-    }
-
-    const datos: unknown = await response.json().catch(() => null);
+  return pedirM5(`${apiUrl}/conductores/${conductorId}/ofertas?estado=${estado}`, {
+    method: "GET",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      Accept: "application/json",
+    },
+    cache: "no-store",
+  }, async (response, signal) => {
+    const datos: unknown = await response.json().catch(() => {
+      if (signal.aborted) throw errorTiempoAgotado();
+      return null;
+    });
 
     if (!Array.isArray(datos)) {
       throw new ErrorM5(
@@ -353,27 +347,7 @@ export async function consultarRespuestaOfertaM5(
       conductor_id: coincidencias[0].conductor_id,
       estado,
     };
-  } catch (error: unknown) {
-    if (error instanceof ErrorM5) throw error;
-
-    if (controlador.signal.aborted) {
-      throw new ErrorM5(
-        0,
-        "M5 no respondió dentro del tiempo límite.",
-        { codigo: "TIEMPO_AGOTADO" }
-      );
-    }
-
-    const mensaje =
-      error instanceof Error ? error.message : String(error);
-
-    throw new ErrorM5(
-      0,
-      `Error de conexión con M5: ${mensaje}`
-    );
-  } finally {
-    clearTimeout(temporizador);
-  }
+  });
 }
 export type OfertaAceptadaM5 = OfertaRespondidaM5 & { estado: "aceptada" };
 

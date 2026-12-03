@@ -2,8 +2,14 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { mensajeErrorIntegracion, type ErrorIntegracion } from "../lib/errorIntegracion";
-import { ErrorApi } from "../lib/api";
+import {
+  calcularVencimientoReintento,
+  ErrorApi,
+  horaDeReintento,
+  MAX_RETRY_AFTER_SEGUNDOS,
+  mensajeErrorIntegracion,
+  type ErrorIntegracion,
+} from "../lib/errorIntegracion";
 import type {
   EstadoSolicitud,
   RespuestaOferta,
@@ -97,17 +103,22 @@ function claveDecision(solicitud: Solicitud): string {
 }
 
 function leerDecision(solicitud: Solicitud): {
-  decisionIncierta: RespuestaOferta;
-  reintentarDesde: number | null;
+  decisionIncierta: RespuestaOferta | null;
+  bloqueoHasta: number | null;
 } | null {
   try {
     const valor = sessionStorage.getItem(claveDecision(solicitud));
     if (valor === null) return null;
-    const { decisionIncierta, reintentarDesde } = JSON.parse(valor);
-    return decisionIncierta === "aceptado" || decisionIncierta === "rechazado"
-      ? { decisionIncierta, reintentarDesde: Number.isSafeInteger(reintentarDesde) &&
-          reintentarDesde <= 8.64e15 ? reintentarDesde : null }
-      : null;
+    const guardado = JSON.parse(valor);
+    const decision = guardado.decisionIncierta;
+    const decisionIncierta = decision === "aceptado" || decision === "rechazado" ? decision : null;
+    const ahora = Date.now();
+    // Las entradas anteriores usaban una fecha calculada por el servidor.
+    // Se conserva la decisión incierta aunque se descarte ese vencimiento.
+    const vence = guardado.bloqueoHasta;
+    const bloqueoHasta = guardado.version === 2 && Number.isSafeInteger(vence) &&
+      vence > ahora && vence <= ahora + MAX_RETRY_AFTER_SEGUNDOS * 1000 ? vence : null;
+    return decisionIncierta || bloqueoHasta !== null ? { decisionIncierta, bloqueoHasta } : null;
   } catch {
     return null;
   }
@@ -116,11 +127,16 @@ function leerDecision(solicitud: Solicitud): {
 function guardarDecision(
   solicitud: Solicitud,
   decisionIncierta: RespuestaOferta | null,
-  reintentarDesde: number | null = null,
+  bloqueoHasta: number | null = null,
 ) {
   try {
-    if (decisionIncierta === null) sessionStorage.removeItem(claveDecision(solicitud));
-    else sessionStorage.setItem(claveDecision(solicitud), JSON.stringify({ decisionIncierta, reintentarDesde }));
+    if (decisionIncierta === null && bloqueoHasta === null) {
+      sessionStorage.removeItem(claveDecision(solicitud));
+    } else {
+      sessionStorage.setItem(claveDecision(solicitud), JSON.stringify({
+        version: 2, decisionIncierta, bloqueoHasta,
+      }));
+    }
   } catch {
     // El bloqueo en memoria sigue activo cuando el navegador restringe el almacenamiento.
   }
@@ -131,7 +147,7 @@ const falloSinConfirmacion: ErrorIntegracion = {
   status: null,
   codigo: null,
   mensaje: "No se pudo confirmar la respuesta de la oferta.",
-  reintentarDesde: null,
+  reintentarEnSegundos: null,
   incierto: true,
 };
 
@@ -152,8 +168,9 @@ export function ListadoSolicitudes({
   const [fallos, setFallos] = useState<Record<string, {
     fallo: ErrorIntegracion;
     decisionIncierta: RespuestaOferta | null;
+    bloqueoHasta: number | null;
   }>>({});
-  const [fallosEstado, setFallosEstado] = useState<Record<string, ErrorIntegracion>>({});
+  const [fallosEstado, setFallosEstado] = useState<Record<string, { modulo: ErrorIntegracion["modulo"]; bloqueoHasta: number | null }>>({});
   const consultaEnCurso = useRef(false);
   const [consultando, setConsultando] = useState(false);
   const [errores, setErrores] = useState<Record<string, string>>({});
@@ -170,8 +187,11 @@ export function ListadoSolicitudes({
     const guardadas = solicitudes.flatMap((solicitud) => {
       const guardada = leerDecision(solicitud);
       if (!guardada) return [];
-      const { decisionIncierta, reintentarDesde } = guardada;
-      return [[solicitud.oferta_id, { fallo: { ...falloSinConfirmacion, reintentarDesde }, decisionIncierta }] as const];
+      const fallo = guardada.decisionIncierta ? falloSinConfirmacion : {
+        ...falloSinConfirmacion, modulo: "M5" as const,
+        mensaje: "M5 indicó una espera antes de responder la oferta.", incierto: false,
+      };
+      return [[solicitud.oferta_id, { ...guardada, fallo }] as const];
     });
     if (guardadas.length) {
       setFallos((previas) => ({ ...Object.fromEntries(guardadas), ...previas }));
@@ -207,7 +227,7 @@ export function ListadoSolicitudes({
     const anterior = fallos[solicitud.oferta_id];
     if (!responder || envioEnCurso.current || anterior?.decisionIncierta ||
       (modoReal && leerDecision(solicitud)) ||
-      (anterior?.fallo.reintentarDesde ?? 0) > Date.now()) return;
+      (anterior?.bloqueoHasta ?? 0) > Date.now()) return;
 
     const cuerpo: RespuestaOfertaRequest = {
       solicitud_id: solicitud.solicitud_id,
@@ -220,19 +240,27 @@ export function ListadoSolicitudes({
     if (modoReal) guardarDecision(solicitud, respuesta);
     setRespondiendo(solicitud.oferta_id);
     limpiarError(solicitud.oferta_id);
+    setFallos((previos) => {
+      const siguientes = { ...previos };
+      delete siguientes[solicitud.oferta_id];
+      return siguientes;
+    });
 
     try {
       const resultado = await responder(solicitud.oferta_id, cuerpo);
       if ("fallo" in resultado) {
-        if (modoReal) guardarDecision(solicitud, resultado.decisionIncierta, resultado.fallo.reintentarDesde);
-        setFallos((previos) => ({ ...previos, [solicitud.oferta_id]: resultado }));
-        setErrores((previos) => ({ ...previos, [solicitud.oferta_id]: mensajeErrorIntegracion(resultado.fallo) }));
+        const bloqueoHasta = calcularVencimientoReintento(resultado.fallo.reintentarEnSegundos);
+        if (modoReal) guardarDecision(solicitud, resultado.decisionIncierta, bloqueoHasta);
+        setFallos((previos) => ({ ...previos, [solicitud.oferta_id]: { ...resultado, bloqueoHasta } }));
         return;
       }
       if (modoReal) guardarDecision(solicitud, null);
       if (resultado.falloEstado) {
         const falloEstado = resultado.falloEstado;
-        setFallosEstado((previos) => ({ ...previos, [solicitud.oferta_id]: falloEstado }));
+        const bloqueoHasta = calcularVencimientoReintento(falloEstado.reintentarEnSegundos);
+        setFallosEstado((previos) => ({
+          ...previos, [solicitud.oferta_id]: { modulo: falloEstado.modulo, bloqueoHasta },
+        }));
       }
       const actualizada = fusionar(solicitud, resultado);
       setRespuestas((anteriores) => ({
@@ -253,6 +281,7 @@ export function ListadoSolicitudes({
           [solicitud.oferta_id]: {
             fallo: falloSinConfirmacion,
             decisionIncierta: respuesta,
+            bloqueoHasta: null,
           },
         }));
       }
@@ -269,20 +298,21 @@ export function ListadoSolicitudes({
   async function verificarRespuesta(solicitud: Solicitud) {
     const pendiente = fallos[solicitud.oferta_id];
     if (!consultarRespuesta || !pendiente?.decisionIncierta || consultaEnCurso.current ||
-      (pendiente.fallo.reintentarDesde ?? 0) > Date.now()) return;
+      (pendiente.bloqueoHasta ?? 0) > Date.now()) return;
 
     consultaEnCurso.current = true;
     setConsultando(true);
+    limpiarError(solicitud.oferta_id);
     try {
       const resultado = await consultarRespuesta(
         solicitud.oferta_id, solicitud.solicitud_id, pendiente.decisionIncierta,
       );
       if ("fallo" in resultado) {
-        guardarDecision(solicitud, pendiente.decisionIncierta, resultado.fallo.reintentarDesde);
+        const bloqueoHasta = calcularVencimientoReintento(resultado.fallo.reintentarEnSegundos);
+        guardarDecision(solicitud, pendiente.decisionIncierta, bloqueoHasta);
         setFallos((previos) => ({
-          ...previos, [solicitud.oferta_id]: { ...pendiente, fallo: resultado.fallo },
+          ...previos, [solicitud.oferta_id]: { ...pendiente, fallo: resultado.fallo, bloqueoHasta },
         }));
-        setErrores((previos) => ({ ...previos, [solicitud.oferta_id]: mensajeErrorIntegracion(resultado.fallo) }));
         return;
       }
       guardarDecision(solicitud, null);
@@ -312,12 +342,13 @@ export function ListadoSolicitudes({
   }
 
   async function reintentar(solicitud: Solicitud) {
-    if (!reintentarActualizacion || reintentando !== null) return;
+    if (!reintentarActualizacion || reintentando !== null ||
+      (fallosEstado[solicitud.oferta_id]?.bloqueoHasta ?? 0) > Date.now()) return;
 
     setReintentando(solicitud.oferta_id);
     limpiarError(solicitud.oferta_id);
-    // No se limpia el error de sincronización antes de reintentar: si M5 no
-    // confirma o M3 vuelve a fallar, la asignación sigue visible como pendiente.
+    // Mantiene visible el fallo mientras el servidor verifica la aceptación por
+    // lectura y reintenta el PATCH a M3. El reintento no vuelve a enviar la decisión.
 
     try {
       const resultado = await reintentarActualizacion(
@@ -326,7 +357,10 @@ export function ListadoSolicitudes({
       );
       if (resultado.falloEstado) {
         const falloEstado = resultado.falloEstado;
-        setFallosEstado((previos) => ({ ...previos, [solicitud.oferta_id]: falloEstado }));
+        const bloqueoHasta = calcularVencimientoReintento(falloEstado.reintentarEnSegundos);
+        setFallosEstado((previos) => ({
+          ...previos, [solicitud.oferta_id]: { modulo: falloEstado.modulo, bloqueoHasta },
+        }));
       } else {
         setFallosEstado((previos) => {
           const siguientes = { ...previos };
@@ -360,9 +394,9 @@ export function ListadoSolicitudes({
           pendiente && vencidaPorTiempo ? "VENCIDA" : actual.estado;
         const respondiendoEsta = respondiendo === actual.oferta_id;
         const fallo = fallos[actual.oferta_id];
-        const esperaIndicada = (fallo?.fallo.reintentarDesde ?? 0) > ahora;
+        const esperaIndicada = (fallo?.bloqueoHasta ?? 0) > ahora;
         const decisionIncierta = fallo?.decisionIncierta;
-        const esperaM3 = fallosEstado[actual.oferta_id]?.reintentarDesde;
+        const esperaM3 = fallosEstado[actual.oferta_id]?.bloqueoHasta;
         const moduloEspera = fallosEstado[actual.oferta_id]?.modulo ?? "M3";
         const reintentandoEsta = reintentando === actual.oferta_id;
 
@@ -449,7 +483,7 @@ export function ListadoSolicitudes({
             )}
 
             {esperaM3 != null && esperaM3 > ahora && (
-              <p>La espera hasta las {new Date(esperaM3).toLocaleTimeString("es-AR")} aplica a {moduloEspera}.</p>
+              <p>La espera hasta las {horaDeReintento(esperaM3)} aplica a {moduloEspera}.</p>
             )}
 
             {actual.estado === "ACEPTADO" &&
@@ -468,9 +502,9 @@ export function ListadoSolicitudes({
                 </div>
               )}
 
-            {(errores[actual.oferta_id] || decisionIncierta) && (
+            {(errores[actual.oferta_id] || fallo) && (
               <p className={styles.errorAccion} role="alert">
-                {errores[actual.oferta_id] ?? (fallo && mensajeErrorIntegracion(fallo.fallo))}
+                {errores[actual.oferta_id] ?? (fallo && mensajeErrorIntegracion(fallo.fallo, esperaIndicada ? fallo.bloqueoHasta : null))}
               </p>
             )}
           </li>
