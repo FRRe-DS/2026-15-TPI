@@ -5,6 +5,7 @@ import * as apiModule from "../../lib/api";
 import { NOMBRE_COOKIE_SESION } from "../../lib/sesion";
 import { MOCK_UBICACION } from "../../mocks/conductor.mock";
 import { uid } from "../../mocks/ids.mock";
+import { verificarSesionDePrueba } from "../../mocks/sesionVerificada.mock";
 
 const { cookiesMock, getCookieMock, redirectMock } = vi.hoisted(() => ({
   cookiesMock: vi.fn(),
@@ -27,18 +28,6 @@ const { verificarSesionMock } = vi.hoisted(() => ({
 vi.mock("../../lib/sesion-verificada", () => ({
   verificarSesion: verificarSesionMock,
 }));
-
-function verificarSesionDePrueba(token: string | null | undefined) {
-  if (!token) return null;
-  try {
-    const payload = JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString("utf8"));
-    if (typeof payload.exp !== "number" || payload.exp * 1000 <= Date.now()) return null;
-    if (typeof payload.id_conductor !== "string") return null;
-    return { idConductor: payload.id_conductor, token, roles: ["CONDUCTOR"] };
-  } catch {
-    return null;
-  }
-}
 
 function crearToken(payload: Record<string, unknown>): string {
   const parte = (objeto: unknown) =>

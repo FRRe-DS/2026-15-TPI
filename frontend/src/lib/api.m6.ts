@@ -8,11 +8,11 @@ import { esUuid } from "./ids";
 /**
  * Cliente HTTP aislado de M6, para usar solo desde el BFF (servidor).
  *
- * Las acciones de T017 y la correlación de T018-A reciben explícitamente el
- * token JWT de M1 con rol DRIVER: T001 (emisor, claims y obtención de la
- * credencial) sigue pendiente y no se resuelve aquí. La correlación solo usa
- * una coincidencia exacta entre requestId y solicitud_id; no elige viajes
- * arbitrariamente.
+ * Las acciones de T017 y la correlación de T018-A reciben la credencial que
+ * resuelve `obtenerCredencialM6`: la sesión ya verificada del conductor, con
+ * rol `CONDUCTOR` y emisor/audiencia de M6 validados (#163.4, #167). La
+ * correlación solo usa una coincidencia exacta entre requestId y solicitud_id;
+ * no elige viajes arbitrariamente.
  */
 export interface OpcionesM6 {
   token: string;

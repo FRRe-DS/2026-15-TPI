@@ -18,6 +18,7 @@ import {
   MOCK_M5_RESPUESTAS,
 } from "../../mocks/conductor.mock";
 import { uid } from "../../mocks/ids.mock";
+import { verificarSesionDePrueba } from "../../mocks/sesionVerificada.mock";
 import type {
   RespuestaOfertaRequest,
   ResultadoResponderOferta,
@@ -49,24 +50,6 @@ const { verificarSesionMock } = vi.hoisted(() => ({
 vi.mock("../../lib/sesion-verificada", () => ({
   verificarSesion: verificarSesionMock,
 }));
-
-function leerPayload(token: string | null | undefined): Record<string, unknown> | null {
-  if (!token) return null;
-  try {
-    return JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString("utf8"));
-  } catch {
-    return null;
-  }
-}
-
-/** Simula la verificación criptográfica: acepta el token vigente y rechaza el vencido. */
-function verificarSesionDePrueba(token: string | null | undefined) {
-  const payload = leerPayload(token);
-  const exp = payload?.exp;
-  if (!payload || typeof exp !== "number" || exp * 1000 <= Date.now()) return null;
-  if (typeof payload.id_conductor !== "string") return null;
-  return { idConductor: payload.id_conductor, token: token!, roles: ["CONDUCTOR"] };
-}
 
 function crearToken(payload: Record<string, unknown>): string {
   const parte = (objeto: unknown) =>

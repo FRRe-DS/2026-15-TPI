@@ -9,6 +9,7 @@ import { NOMBRE_COOKIE_SESION } from "../../lib/sesion";
 import type { ResultadoAccionViaje } from "../../lib/accionesViaje";
 import { MOCK_UBICACION } from "../../mocks/conductor.mock";
 import { uid } from "../../mocks/ids.mock";
+import { verificarSesionDePrueba } from "../../mocks/sesionVerificada.mock";
 
 const { cookiesMock, getCookieMock, redirectMock, pushMock, refreshMock } = vi.hoisted(
   () => ({
@@ -36,23 +37,6 @@ const { verificarSesionMock } = vi.hoisted(() => ({
 vi.mock("../../lib/sesion-verificada", () => ({
   verificarSesion: verificarSesionMock,
 }));
-
-function leerPayload(token: string | null | undefined): Record<string, unknown> | null {
-  if (!token) return null;
-  try {
-    return JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString("utf8"));
-  } catch {
-    return null;
-  }
-}
-
-function verificarSesionDePrueba(token: string | null | undefined) {
-  const payload = leerPayload(token);
-  const exp = payload?.exp;
-  if (!payload || typeof exp !== "number" || exp * 1000 <= Date.now()) return null;
-  if (typeof payload.id_conductor !== "string") return null;
-  return { idConductor: payload.id_conductor, token: token!, roles: ["CONDUCTOR"] };
-}
 
 function crearToken(payload: Record<string, unknown>): string {
   const parte = (objeto: unknown) =>

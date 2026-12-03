@@ -250,8 +250,9 @@ async function consultarRespuesta(
     const credencial = await obtenerCredencialM5();
     const estadoBuscado = decision === "aceptado" ? "aceptada" : "rechazada";
     const oferta = await consultarRespuestaOfertaM5(ofertaId, sesion.idConductor, credencial, estadoBuscado);
-    if (!oferta || oferta.oferta_id !== ofertaId || oferta.conductor_id !== sesion.idConductor ||
-      oferta.solicitud_id !== solicitudId || oferta.estado !== estadoBuscado) {
+    if (!oferta || !mismoUuid(oferta.oferta_id, ofertaId) ||
+      !mismoUuid(oferta.conductor_id, sesion.idConductor) ||
+      !mismoUuid(oferta.solicitud_id, solicitudId) || oferta.estado !== estadoBuscado) {
       return { fallo: {
         modulo: "M5", status: null, codigo: null, reintentarEnSegundos: null, incierto: true,
         mensaje: "M5 aún no confirma la respuesta. La falta de coincidencia no permite reenviar ni cambiar la decisión con seguridad.",

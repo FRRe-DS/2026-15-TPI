@@ -87,8 +87,8 @@ function correspondeAlViaje(
   conductorId: string,
 ): viaje is ViajeM6 {
   return !!viaje &&
-    viaje.requestId === solicitudId &&
-    viaje.driverId === conductorId;
+    mismoUuid(viaje.requestId, solicitudId) &&
+    mismoUuid(viaje.driverId, conductorId);
 }
 
 async function verificarOfertaParaViaje(ofertaId: string, conductorId: string) {
@@ -146,7 +146,7 @@ async function autorizarAccionViaje(ofertaId: string, tripId: string) {
 
   if (
     !correspondeAlViaje(actual.datos, aceptada.solicitud_id, sesion.idConductor) ||
-    actual.datos.id !== tripId
+    !mismoUuid(actual.datos.id, tripId)
   ) {
     throw new ErrorApi(
       403,
@@ -244,7 +244,7 @@ async function ejecutarAccionViaje(
 
     if (
       !correspondeAlViaje(resultado.datos, viaje.requestId, viaje.driverId) ||
-      resultado.datos.id !== tripId ||
+      !mismoUuid(resultado.datos.id, tripId) ||
       resultado.datos.state !== estadoEsperado
     ) {
       throw new ErrorApi(502, "M6 devolvió una confirmación inconsistente. Verificá el estado del viaje.", "TRANSICION_NO_CONFIRMADA");
