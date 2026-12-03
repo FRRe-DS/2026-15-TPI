@@ -1,0 +1,72 @@
+# Levanta M1, M3 (apuntando a M1) y los demás módulos, en orden.
+# Uso:
+#   .\start.ps1
+#   .\start.ps1 -Eventos   # además levanta RabbitMQ y el publicador de M2
+
+param(
+    [switch]$Eventos
+)
+
+$ErrorActionPreference = "Continue"
+$root = Split-Path -Parent $PSScriptRoot
+
+if (-not (Test-Path (Join-Path $PSScriptRoot ".env"))) {
+    throw "Falta integracion-ghcr/.env. Copiá .env.example y completá los secretos."
+}
+
+# 1. Red compartida (respeta INTEGRACION_NETWORK del .env)
+$network = "tpi-integracion"
+$envPath = Join-Path $PSScriptRoot ".env"
+$lineaRed = Get-Content $envPath | Where-Object { $_ -match '^\s*INTEGRACION_NETWORK\s*=' } | Select-Object -First 1
+if ($lineaRed) {
+    $network = ($lineaRed -split '=', 2)[1].Trim()
+}
+$filtroRed = "name=^" + [regex]::Escape($network) + "$"
+$red = docker network ls --filter $filtroRed --format '{{.Name}}'
+if ($red -notcontains $network) {
+    docker network create $network | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        throw "No se pudo crear la red $network."
+    }
+}
+
+# 2. M1
+Set-Location $PSScriptRoot
+docker compose up -d m1-keycloak
+
+Write-Host "Esperando a que M1 responda en http://localhost:8082 ..."
+$listo = $false
+for ($i = 0; $i -lt 60; $i++) {
+    try {
+        $config = Invoke-RestMethod "http://localhost:8082/realms/ds-2026-realm/.well-known/openid-configuration" -TimeoutSec 3
+        if ($config.issuer) { $listo = $true; break }
+    } catch {
+        Start-Sleep -Seconds 2
+    }
+}
+if (-not $listo) {
+    throw "M1 no respondió. Revisá 'docker compose logs m1-keycloak'."
+}
+
+# 3. M3 con el override de M1
+Set-Location $root
+docker compose -f docker-compose.yml -f integracion-ghcr/compose.m3-m1.yml up -d
+
+# 4. Resto de los módulos
+Set-Location $PSScriptRoot
+if ($Eventos) {
+    docker compose --profile eventos up -d
+} else {
+    docker compose up -d
+}
+
+Write-Host ""
+Write-Host "Listo. Servicios:"
+Write-Host "  M1 Keycloak : http://localhost:8082"
+Write-Host "  M3 API      : http://localhost:8080/salud"
+Write-Host "  M3 front    : http://localhost:3000"
+Write-Host "  M4 API      : http://localhost:8004/health/ready"
+Write-Host "  M4 front    : http://localhost:3002"
+Write-Host "  M5 API      : http://localhost:8005/health/ready"
+Write-Host "  M6 API      : http://localhost:3006/health"
+Write-Host "  M2 API      : http://localhost:8002/health"

@@ -1,0 +1,50 @@
+# Override de M3 para la integración con M1 (Keycloak compartido) y para
+# conectarse a la red "tpi-integracion" que usan los demás módulos.
+#
+# Uso, desde la raíz del repo:
+#   docker network create tpi-integracion
+#   docker compose -f docker-compose.yml -f integracion-ghcr/compose.m3-m1.yml up -d
+#
+# No uses este override junto con docker-compose.integracion.yml: ese archivo
+# levanta su propio m1-keycloak y habría dos instancias en el puerto 8082.
+
+services:
+  api:
+    environment:
+      # M1 se resuelve por nombre dentro de la red compartida.
+      KEYCLOAK_URL: http://m1-keycloak:8080
+      # El issuer público debe coincidir con el iss del token.
+      KEYCLOAK_PUBLIC_URL: http://localhost:8082
+      KEYCLOAK_REALM: ds-2026-realm
+      # El flujo confirmado es M4 -> M3 (lectura). Si querés habilitar el
+      # empuje M3 -> M4, cambiá esto por http://m4-api:8000 y configurá
+      # M1_TOKEN_URL, M1_CLIENT_ID y M1_CLIENT_SECRET en el .env de la raíz.
+      M4_BASE_URL: ""
+    networks:
+      - m3
+      - tpi
+
+  frontend:
+    environment:
+      # El login de la UI también pasa a M1. `m3-desarrollo` es el cliente
+      # público de password grant del realm compartido.
+      KEYCLOAK_URL: http://m1-keycloak:8080
+      KEYCLOAK_REALM: ds-2026-realm
+      KEYCLOAK_CLIENT_ID: m3-desarrollo
+      KEYCLOAK_CLIENT_SECRET: ""
+      # BFF de la UI hacia M5/M6 dentro de la red compartida.
+      M5_KEYCLOAK_URL: http://m1-keycloak:8080
+      M5_KEYCLOAK_REALM: ds-2026-realm
+      M5_CLIENT_ID: ${M5_CLIENT_ID:-grupo-02}
+      M5_CLIENT_SECRET: ${M5_CLIENT_SECRET:-}
+      M5_AUDIENCE: ${M5_AUDIENCE:-grupo-13}
+      M5_API_URL: http://m5-api:8000
+      M6_API_URL: http://m6-api:3006
+    networks:
+      - m3
+      - tpi
+
+networks:
+  tpi:
+    external: true
+    name: ${INTEGRACION_NETWORK:-tpi-integracion}

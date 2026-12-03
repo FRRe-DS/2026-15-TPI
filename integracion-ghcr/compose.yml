@@ -1,0 +1,484 @@
+# Módulos M1, M2, M4, M5 y M6 usando las imágenes publicadas en GHCR.
+#
+# M3 sigue levantándose desde el compose de la raíz del repo.
+# Este compose se conecta a la red externa "tpi-integracion" para que los
+# módulos puedan hablar con M3 (servicio "api") y con M1.
+#
+# Uso:
+#   1) docker network create tpi-integracion
+#   2) copy .env.example .env   (y completar secretos)
+#   3) docker compose up -d
+#
+# Ver README.md para el orden completo y las pruebas.
+
+name: tpi-integracion
+
+services:
+  # ---------------------------------------------------------------------------
+  # M1 - Keycloak compartido (una sola instancia para todos los módulos)
+  # ---------------------------------------------------------------------------
+  m1-keycloak:
+    image: ${M1_KEYCLOAK_IMAGE:-ghcr.io/lucasbarbagallo/2026-tpi-m1/keycloak:sha-8961ea2}
+    restart: unless-stopped
+    environment:
+      KEYCLOAK_ADMIN: ${M1_KEYCLOAK_ADMIN:-admin}
+      KEYCLOAK_ADMIN_PASSWORD: ${M1_KEYCLOAK_ADMIN_PASSWORD:-admin}
+      # El issuer público queda fijo en localhost:8082, aunque los módulos
+      # pidan tokens internamente por http://m1-keycloak:8080.
+      KC_HOSTNAME_URL: ${M1_KEYCLOAK_PUBLIC_URL:-http://localhost:8082}
+      KC_HOSTNAME_STRICT: "false"
+      KC_HTTP_ENABLED: "true"
+      KC_HEALTH_ENABLED: "true"
+    ports:
+      - "${M1_KEYCLOAK_PORT:-8082}:8080"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "bash",
+          "-c",
+          "{ printf 'GET /realms/ds-2026-realm/.well-known/openid-configuration HTTP/1.0\r\nHost: localhost\r\n\r\n' >&0; grep -E 'HTTP/1[.][01] 200'; } 0<>/dev/tcp/localhost/8080",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 40s
+    networks:
+      - tpi
+
+  # ---------------------------------------------------------------------------
+  # M4 - Ubicación y Disponibilidad (imagen + front propio)
+  # ---------------------------------------------------------------------------
+  m4-api:
+    image: ${M4_IMAGE:-ghcr.io/frre-ds/m4-g03:v0.1.9}
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql+psycopg2://${M4_DB_USER:-m4user}:${M4_DB_PASSWORD:-m4pass}@m4-db:5432/${M4_DB_NAME:-m4db}
+      REDIS_HOST: m4-redis
+      REDIS_PORT: "6379"
+      KEYCLOAK_JWKS_URL: http://m1-keycloak:8080/realms/ds-2026-realm/protocol/openid-connect/certs
+      KEYCLOAK_TOKEN_URL: http://m1-keycloak:8080/realms/ds-2026-realm/protocol/openid-connect/token
+      LOG_LEVEL: ${M4_LOG_LEVEL:-INFO}
+      # M3 real: el servicio "api" del compose de la raíz, en la red compartida.
+      M3_BASE_URL: http://api:8080/api/v1
+      # Vacío para que M4 pida su propio token a Keycloak con el cliente de M3.
+      M3_SERVICE_TOKEN: ""
+      # M4 entra a M3 con el rol "ubicacion-be". En el realm de M1 ese rol lo
+      # tiene el cliente grupo-03 (o grupo-14).
+      M3_KEYCLOAK_CLIENT_ID: ${M4_M3_CLIENT_ID:-grupo-03}
+      M3_CLIENT_ID2: ""
+      G2_CLIENT_SECRET: ""
+      # M4 usa el slot "G15" para el secreto del cliente actual.
+      G15_CLIENT_SECRET: ${M4_M3_CLIENT_SECRET:-}
+      RL_UBICACION_MAX: "1000000"
+      RL_ESTADO_MAX: "1000000"
+      RL_CERCANOS_MAX: "1000000"
+      RL_RESERVA_MAX: "1000000"
+      RL_ESTIMACION_MAX: "1000000"
+      RL_GEOCODIF_MAX: "1000000"
+      OTEL_SDK_DISABLED: "true"
+      LOG_DIR: /var/log/m4
+    ports:
+      - "${M4_API_PORT:-8004}:8000"
+    volumes:
+      - m4_logs:/var/log/m4
+    depends_on:
+      m4-db:
+        condition: service_healthy
+      m4-redis:
+        condition: service_healthy
+      m1-keycloak:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/ready', timeout=3)",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    networks:
+      - tpi
+
+  m4-front:
+    image: ${M4_FRONT_IMAGE:-ghcr.io/frre-ds/m4-g03-front:sha-2441ad9}
+    restart: unless-stopped
+    environment:
+      API_UPSTREAM: http://m4-api:8000
+    ports:
+      - "${M4_FRONT_PORT:-3002}:8080"
+    depends_on:
+      m4-api:
+        condition: service_healthy
+    networks:
+      - tpi
+
+  m4-db:
+    image: postgres:15-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${M4_DB_USER:-m4user}
+      POSTGRES_PASSWORD: ${M4_DB_PASSWORD:-m4pass}
+      POSTGRES_DB: ${M4_DB_NAME:-m4db}
+    ports:
+      - "${M4_DB_PORT:-5434}:5432"
+    volumes:
+      - m4_db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    networks:
+      - tpi
+
+  m4-redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: redis-server --maxmemory 256mb --maxmemory-policy allkeys-lru
+    ports:
+      - "${M4_REDIS_PORT:-6380}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    networks:
+      - tpi
+
+  # ---------------------------------------------------------------------------
+  # M5 - Solicitud y Despacho (Grupo 13)
+  # ---------------------------------------------------------------------------
+  m5-init:
+    image: ${M5_IMAGE:-ghcr.io/frre-ds/2026-13-tpi:74d9d6885e892de6f35405875f4888d1dcbcbb40}
+    restart: "no"
+    command: ["python", "crear_tablas.py"]
+    environment:
+      MYSQL_HOST: m5-mysql
+      MYSQL_PORT: "3306"
+      MYSQL_USER: ${M5_DB_USER:-m5_user}
+      MYSQL_PASSWORD: ${M5_DB_PASSWORD:-m5pass}
+      MYSQL_DATABASE: ${M5_DB_NAME:-m5_db}
+    depends_on:
+      m5-mysql:
+        condition: service_healthy
+    networks:
+      - tpi
+
+  m5-api:
+    image: ${M5_IMAGE:-ghcr.io/frre-ds/2026-13-tpi:74d9d6885e892de6f35405875f4888d1dcbcbb40}
+    restart: unless-stopped
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000
+    environment:
+      MYSQL_HOST: m5-mysql
+      MYSQL_PORT: "3306"
+      MYSQL_USER: ${M5_DB_USER:-m5_user}
+      MYSQL_PASSWORD: ${M5_DB_PASSWORD:-m5pass}
+      MYSQL_DATABASE: ${M5_DB_NAME:-m5_db}
+      REDIS_HOST: m5-redis
+      REDIS_PORT: "6379"
+      # Vacío = sin consumidor de eventos de M6. Ver perfil "eventos".
+      RABBITMQ_URL: ${M5_RABBITMQ_URL:-}
+      RABBITMQ_QUEUE: ${M5_RABBITMQ_QUEUE:-m5.g13.trip.cancelled}
+      KEYCLOAK_ISSUER: http://localhost:8082/realms/ds-2026-realm
+      KEYCLOAK_INTERNAL_URL: http://m1-keycloak:8080/realms/ds-2026-realm
+      KEYCLOAK_AUDIENCE: ${M5_KEYCLOAK_AUDIENCE:-grupo-13}
+      KEYCLOAK_CLIENT_ID: ${M5_KEYCLOAK_CLIENT_ID:-grupo-13}
+      KEYCLOAK_CLIENT_SECRET: ${M5_KEYCLOAK_CLIENT_SECRET:-}
+      M2_URL: http://m2-api:8000
+      M3_URL: http://api:8080
+      M4_URL: http://m4-api:8000
+      M6_URL: http://m6-api:3006
+      M7_URL: ""
+      M8_URL: ""
+      BUSQUEDA_PLAZO_SEG: "120"
+      BUSQUEDA_MAX_INTENTOS: "3"
+      BUSQUEDA_ESPERA_REINTENTO_SEG: "30"
+      BUSQUEDA_REVISION_SEG: "5"
+      OTEL_SDK_DISABLED: "true"
+    ports:
+      - "${M5_API_PORT:-8005}:8000"
+    depends_on:
+      m5-init:
+        condition: service_completed_successfully
+      m5-redis:
+        condition: service_started
+      m1-keycloak:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/ready', timeout=3)",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    networks:
+      - tpi
+
+  m5-mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${M5_DB_ROOT_PASSWORD:-m5root}
+      MYSQL_DATABASE: ${M5_DB_NAME:-m5_db}
+      MYSQL_USER: ${M5_DB_USER:-m5_user}
+      MYSQL_PASSWORD: ${M5_DB_PASSWORD:-m5pass}
+    ports:
+      - "${M5_DB_PORT:-3307}:3306"
+    volumes:
+      - m5_mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u root -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    networks:
+      - tpi
+
+  m5-redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    ports:
+      - "${M5_REDIS_PORT:-6381}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    networks:
+      - tpi
+
+  m5-rabbitmq:
+    image: rabbitmq:4-management
+    restart: unless-stopped
+    profiles: ["eventos"]
+    environment:
+      RABBITMQ_DEFAULT_USER: ${M5_RABBITMQ_USER:-m5}
+      RABBITMQ_DEFAULT_PASS: ${M5_RABBITMQ_PASSWORD:-m5}
+    ports:
+      - "${M5_RABBITMQ_PORT:-5673}:5672"
+      - "${M5_RABBITMQ_UI_PORT:-15673}:15672"
+    volumes:
+      - m5_rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - tpi
+
+  # ---------------------------------------------------------------------------
+  # M6 - Viajes y Ciclo de Vida (Grupo 12)
+  # ---------------------------------------------------------------------------
+  m6-api:
+    image: ${M6_IMAGE:-ghcr.io/frre-ds/m6-viajes-g12:sha-2dc7b57}
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql://${M6_DB_USER:-m6user}:${M6_DB_PASSWORD:-m6pass}@m6-db:5432/${M6_DB_NAME:-m6_trips}?schema=public
+      # Vacío = sin publicación de eventos. Ver perfil "eventos".
+      RABBITMQ_URL: ${M6_RABBITMQ_URL:-}
+      PORT: "3006"
+      ENABLE_DEMO_AUTH: ${M6_ENABLE_DEMO_AUTH:-false}
+      AUTH_ISSUER: http://localhost:8082/realms/ds-2026-realm
+      AUTH_JWKS_URI: http://m1-keycloak:8080/realms/ds-2026-realm/protocol/openid-connect/certs
+      AUTH_JWKS_TIMEOUT_MS: "3000"
+      AUTH_CLIENT_ID: ${M6_CLIENT_ID:-grupo-12}
+      AUTH_CLIENT_SECRET: ${M6_CLIENT_SECRET:-}
+      AUTH_TOKEN_URL: http://m1-keycloak:8080/realms/ds-2026-realm/protocol/openid-connect/token
+      M8_API_URL: ""
+      OTEL_SDK_DISABLED: "true"
+    ports:
+      - "${M6_API_PORT:-3006}:3006"
+    depends_on:
+      m6-db:
+        condition: service_healthy
+      m1-keycloak:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://localhost:3006/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    networks:
+      - tpi
+
+  m6-db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${M6_DB_USER:-m6user}
+      POSTGRES_PASSWORD: ${M6_DB_PASSWORD:-m6pass}
+      POSTGRES_DB: ${M6_DB_NAME:-m6_trips}
+    ports:
+      - "${M6_DB_PORT:-5433}:5432"
+    volumes:
+      - m6_db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    networks:
+      - tpi
+
+  m6-rabbitmq:
+    image: rabbitmq:4-management-alpine
+    restart: unless-stopped
+    profiles: ["eventos"]
+    hostname: m6-rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: ${M6_RABBITMQ_USER:-m6}
+      RABBITMQ_DEFAULT_PASS: ${M6_RABBITMQ_PASSWORD:-m6}
+    ports:
+      - "${M6_RABBITMQ_PORT:-5674}:5672"
+      - "${M6_RABBITMQ_UI_PORT:-15674}:15672"
+    volumes:
+      - m6_rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+    networks:
+      - tpi
+
+  # ---------------------------------------------------------------------------
+  # M2 - Clientes (Grupo 1)
+  # ---------------------------------------------------------------------------
+  m2-api:
+    image: ${M2_IMAGE:-ghcr.io/frre-ds/2026-01-tpi-api:sha-4d7d2ea}
+    restart: unless-stopped
+    environment:
+      MONGO_URL: mongodb://m2-mongodb:27017
+      MONGO_DB: ${M2_DB_NAME:-m2_clientes_db}
+      JWKS_URL: http://m1-keycloak:8080/realms/ds-2026-realm/protocol/openid-connect/certs
+      JWT_ISSUER: http://localhost:8082/realms/ds-2026-realm
+      JWT_AUDIENCE: ""
+      EXIGIR_SCOPES: "false"
+      CORS_ORIGINS: ${M2_CORS_ORIGINS:-http://localhost:5173}
+      M6_URL: http://m6-api:3006
+      M6_TIMEOUT_SEGUNDOS: "2"
+      REDIS_URL: redis://m2-redis:6379/0
+      OTEL_EXPORTER_OTLP_ENDPOINT: ""
+    ports:
+      - "${M2_API_PORT:-8002}:8000"
+    depends_on:
+      m2-mongodb:
+        condition: service_healthy
+      m2-redis:
+        condition: service_started
+      m1-keycloak:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=4)",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    networks:
+      - tpi
+
+  m2-mongodb:
+    image: mongo:7.0
+    restart: unless-stopped
+    ports:
+      - "${M2_MONGO_PORT:-27018}:27017"
+    volumes:
+      - m2_mongo_data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - tpi
+
+  m2-redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    ports:
+      - "${M2_REDIS_PORT:-6382}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - tpi
+
+  m2-rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    restart: unless-stopped
+    profiles: ["eventos"]
+    environment:
+      RABBITMQ_DEFAULT_USER: ${M2_RABBITMQ_USER:-m2}
+      RABBITMQ_DEFAULT_PASS: ${M2_RABBITMQ_PASSWORD:-m2}
+    ports:
+      - "${M2_RABBITMQ_PORT:-5675}:5672"
+      - "${M2_RABBITMQ_UI_PORT:-15675}:15672"
+    volumes:
+      - m2_rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+    networks:
+      - tpi
+
+  m2-publicador:
+    image: ${M2_IMAGE:-ghcr.io/frre-ds/2026-01-tpi-api:sha-4d7d2ea}
+    restart: unless-stopped
+    profiles: ["eventos"]
+    command: ["python", "publicador.py"]
+    environment:
+      MONGO_URL: mongodb://m2-mongodb:27017
+      MONGO_DB: ${M2_DB_NAME:-m2_clientes_db}
+      RABBITMQ_URL: amqp://${M2_RABBITMQ_USER:-m2}:${M2_RABBITMQ_PASSWORD:-m2}@m2-rabbitmq:5672/
+    depends_on:
+      m2-mongodb:
+        condition: service_healthy
+      m2-rabbitmq:
+        condition: service_healthy
+    networks:
+      - tpi
+
+networks:
+  tpi:
+    external: true
+    name: ${INTEGRACION_NETWORK:-tpi-integracion}
+
+volumes:
+  m4_logs:
+  m4_db_data:
+  m4_redis_data:
+  m5_mysql_data:
+  m5_rabbitmq_data:
+  m6_db_data:
+  m6_rabbitmq_data:
+  m2_mongo_data:
+  m2_redis_data:
+  m2_rabbitmq_data:
