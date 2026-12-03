@@ -75,7 +75,7 @@ Todas las dependencias apuntan hacia el interior (`api` $\rightarrow$ `aplicacio
 
 ### 2.2 Diagrama UML de Paquetes y Capas
 
-> **Recurso visual para exposición:** `diagramas/m3_arquitectura_capas.png`
+> **Recurso visual:** `diagramas/m3_arquitectura_capas.png`
 
 ![Diagrama UML de Paquetes y Capas — Módulo M3](diagramas/m3_arquitectura_capas.png)
 
